@@ -1,49 +1,14 @@
 #!/usr/bin/env node
 // Claude Code hook: run Portolan soundings.
 //   post  PostToolUse (Edit/Write): `portolan check --files <edited file>`
-//   stop  Stop: `portolan render`, then `portolan check --changed`
+//   stop  Stop: `portolan render`, then `portolan check --changed`; hands back errors, and any
+//         changed file no box covers, so Claude moves it into the right box before finishing
 // Does nothing outside a Portolan repo (no `.portolan/`) or when the CLI isn't installed.
 // Dependency-free on purpose: it runs from the plugin cache, with no node_modules.
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { findCli, findRoot, portolan, readInput } from "./portolan-cli.mjs";
 
 const MAX_LISTED = 10;
-
-function readInput() {
-  try {
-    return JSON.parse(readFileSync(0, "utf8") || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function findRoot(start) {
-  let dir = resolve(start);
-  for (;;) {
-    if (existsSync(join(dir, ".portolan"))) return dir;
-    const up = dirname(dir);
-    if (up === dir) return undefined;
-    dir = up;
-  }
-}
-
-/** The pinned CLI first (see `pnpm install:local`), so a broken workspace build can't break the hook. */
-function findCli(root) {
-  const candidates = [
-    process.env.PORTOLAN_BIN,
-    join(process.env.PORTOLAN_HOME ?? join(homedir(), ".portolan"), "bin", "portolan"),
-    join(root, "node_modules", ".bin", "portolan"),
-    ...(process.env.PATH ?? "").split(delimiter).filter(Boolean).map((d) => join(d, "portolan")),
-  ];
-  return candidates.find((c) => c && existsSync(c));
-}
-
-function portolan(cli, root, args) {
-  const r = spawnSync(cli, [...args, "--repo", root], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return { code: r.status ?? 2, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-}
 
 function report(findings) {
   const errors = findings.filter((f) => f.severity === "error");
@@ -88,14 +53,37 @@ function post(input, root, cli) {
   return 0;
 }
 
+const PLACEMENT =
+  "Move each into the box it belongs to (under that box's covers) and fix the imports, or, if it starts a genuinely " +
+  "new area, propose a box or a `covers` change to the user. Don't widen another box's covers just to absorb it.";
+
+/** Where each box's code lives, from the card `portolan brief --file` gives for an uncharted path. */
+function boxLocations(cli, root, file) {
+  const r = portolan(cli, root, ["brief", "--file", join(root, file)]);
+  const lines = r.stdout.split("\n").filter((l) => l.startsWith("- "));
+  return lines.length ? `Where each box's code lives:\n${lines.join("\n")}` : "Run `portolan brief` to see where each box's code lives.";
+}
+
 function stop(input, root, cli) {
   // Claude is already continuing because of this hook; don't block it twice in a row.
   if (input.stop_hook_active) return 0;
   portolan(cli, root, ["render"]);
   const result = checkJson(cli, root, ["--changed"]);
-  if (result.crashed || result.ok) return 0;
-  const reason = `Portolan soundings failed on this session's changes:\n${report(result.findings)}\n\n${GUIDANCE}`;
-  process.stdout.write(JSON.stringify({ decision: "block", reason }));
+  if (result.crashed) return 0;
+  const findings = result.findings ?? [];
+  const uncharted = findings.filter((f) => f.check === "uncharted" && f.file).map((f) => f.file);
+  if (result.ok && !uncharted.length) return 0;
+
+  const parts = [];
+  if (!result.ok) parts.push(`Portolan soundings failed on this session's changes:\n${report(findings)}\n\n${GUIDANCE}`);
+  if (uncharted.length) {
+    const listed = uncharted.slice(0, MAX_LISTED).map((f) => `- ${f}`);
+    if (uncharted.length > MAX_LISTED) listed.push(`- … and ${uncharted.length - MAX_LISTED} more`);
+    parts.push(
+      `Before finishing, check where your changes landed. These files aren't in any box of the architecture chart:\n${listed.join("\n")}\n\n${PLACEMENT}\n\n${boxLocations(cli, root, uncharted[0])}`,
+    );
+  }
+  process.stdout.write(JSON.stringify({ decision: "block", reason: parts.join("\n\n---\n\n") }));
   return 0;
 }
 

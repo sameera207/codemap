@@ -1,6 +1,28 @@
 {
-  "description": "Portolan soundings: check each edited file, and changed files before Claude stops.",
+  "description": "Portolan: put the architecture chart in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" session",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" prompt",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
