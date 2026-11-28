@@ -7,5 +7,6 @@ Launch the Codemap editor for this repo by running `codemap open`. Use `~/.codem
 if `codemap` is not on PATH. The editor shows the map, file ownership and checks, and
 updates live as files change.
 
-If the command reports that the editor isn't installed, tell the user to run
+If the command reports that the editor isn't installed, tell the user to install a release
+(`gh release download --repo sameera207/codemap --pattern install.sh --output - | sh`), or to run
 `pnpm install:local` in their Codemap checkout.

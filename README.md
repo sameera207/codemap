@@ -39,6 +39,18 @@ Other adapters live in their own repos: `codemap-adapter-ruby`, `codemap-adapter
 - [DECISIONS.md](docs/DECISIONS.md): why, and what was rejected
 - [ROADMAP.md](docs/ROADMAP.md): build order and milestones
 - [Guide: repo layout](docs/guides/repo-layout.md): where maps and mappings are saved in your repo
+- [Guide: installing, updating and releasing](docs/guides/releasing.md): install on another machine, auto-update, `pnpm release`
+
+## Install a release
+
+On a machine where you don't develop Codemap (macOS, Apple Silicon; Node 20+; `gh auth login`):
+
+```sh
+gh release download --repo sameera207/codemap --pattern install.sh --output - | sh
+```
+
+It installs the CLI, editor app and Claude Code plugin into `~/.codemap`. They then keep themselves up
+to date. See [releasing](docs/guides/releasing.md).
 
 ## Getting started (local)
 

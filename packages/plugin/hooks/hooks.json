@@ -1,5 +1,5 @@
 {
-  "description": "Codemap: put the architecture map in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
+  "description": "Codemap: put the architecture map in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers; keep a release install up to date in the background.",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" session",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/update-hook.mjs\"",
+            "timeout": 10
           }
         ]
       }

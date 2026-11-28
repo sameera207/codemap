@@ -3,6 +3,7 @@
 //   bin/codemap              the CLI the Claude Code hooks run
 //   adapters/node@<version>/    the Node adapter, in the global adapter cache (D15)
 //   editor-path               where `codemap open` finds the editor checkout
+// It's a dev install (install.json source "local"): auto-update skips it.
 // Hooks run this copy, not the workspace build, so a broken edit to core can't break
 // the check that guards it. Re-run after changing core or the adapter.
 import { execFileSync } from "node:child_process";
@@ -30,6 +31,12 @@ mkdirSync(adapterDir, { recursive: true });
 copyFileSync(join(repo, "adapters/node/bundle/adapter.mjs"), join(adapterDir, "adapter.mjs"));
 
 writeFileSync(join(home, "editor-path"), join(repo, "apps/editor") + "\n");
+// Marks this as a dev install: the auto-updater (plugin hook, editor) leaves it alone.
+const version = JSON.parse(readFileSync(join(repo, "packages/core/package.json"), "utf8")).version;
+writeFileSync(
+  join(home, "install.json"),
+  JSON.stringify({ source: "local", version, checkout: repo, installedAt: new Date().toISOString() }, null, 2) + "\n",
+);
 
 console.log(`
 Installed into ${home}

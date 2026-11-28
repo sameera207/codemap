@@ -24,6 +24,7 @@ import {
   type BoxUpdate,
   type NewBox, listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
 import type { CoverResult, EditorState } from "../shared/state.js";
+import { startAutoUpdate } from "./update.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Changes under these never affect the map or checks.
@@ -220,7 +221,10 @@ ipcMain.handle("codemap:pick-covers", async () => {
   return r.canceled ? { covers: [], errors: [] } : covers(r.filePaths);
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  await createWindow();
+  startAutoUpdate(() => win);
+});
 app.on("window-all-closed", () => {
   watcher?.close();
   app.quit();

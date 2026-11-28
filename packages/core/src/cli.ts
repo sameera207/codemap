@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -36,6 +36,8 @@ Commands:
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
+  update             Install the latest Codemap release if it's newer (CLI, editor, plugin)
+    --check            only report the installed and latest versions
 
 Options:
   --repo <dir>       Repo root (default: nearest directory with .codemap/)
@@ -205,26 +207,58 @@ function init(args: Args): number {
   return 0;
 }
 
-/** Where `install:local` recorded the editor checkout. */
-function editorDir(): string | undefined {
-  if (process.env.CODEMAP_EDITOR) return process.env.CODEMAP_EDITOR;
-  const home = process.env.CODEMAP_HOME ?? join(homedir(), ".codemap");
-  const pointer = join(home, "editor-path");
-  return existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : undefined;
+function codemapHome(): string {
+  return process.env.CODEMAP_HOME ?? join(homedir(), ".codemap");
+}
+
+/**
+ * How to launch the editor: CODEMAP_EDITOR (an app or a checkout), else the checkout
+ * `install:local` recorded, else the app a release installed (~/.codemap/editor/Codemap.app).
+ */
+function editorCommand(root: string): { cmd: string; args: string[] } | undefined {
+  const pointer = join(codemapHome(), "editor-path");
+  const candidates = [
+    process.env.CODEMAP_EDITOR,
+    existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : undefined,
+    join(codemapHome(), "editor", "Codemap.app"),
+  ];
+  for (const dir of candidates) {
+    if (!dir) continue;
+    if (dir.endsWith(".app")) {
+      const exe = join(dir, "Contents", "MacOS", "Codemap");
+      if (existsSync(exe)) return { cmd: exe, args: ["--repo", root] };
+      continue;
+    }
+    const electron = join(dir, "node_modules", ".bin", "electron");
+    if (existsSync(electron)) return { cmd: electron, args: [dir, "--repo", root] };
+  }
+  return undefined;
 }
 
 function open(args: Args): number {
   const root = repoRoot(args);
-  const dir = editorDir();
-  const electron = dir && join(dir, "node_modules", ".bin", "electron");
-  if (!dir || !electron || !existsSync(electron)) {
-    console.error("codemap: editor not installed. Run `pnpm install:local` in the Codemap checkout, or set CODEMAP_EDITOR.");
+  const editor = editorCommand(root);
+  if (!editor) {
+    console.error(
+      "codemap: editor not installed. Install a release (see docs/releasing.md), run `pnpm install:local` in the Codemap checkout, or set CODEMAP_EDITOR.",
+    );
     return 2;
   }
-  const child = spawn(electron, [dir, "--repo", root], { detached: true, stdio: "ignore" });
+  const child = spawn(editor.cmd, editor.args, { detached: true, stdio: "ignore" });
   child.unref();
   console.log(`opened editor for ${root}`);
   return 0;
+}
+
+/** Hand off to the updater a release installed (~/.codemap/update.mjs). */
+function update(args: Args): number {
+  const updater = join(codemapHome(), "update.mjs");
+  if (!existsSync(updater)) {
+    console.error("codemap: no release install to update (this CLI came from `pnpm install:local` or a checkout).");
+    return 2;
+  }
+  const r = spawnSync(process.execPath, [updater, args.flags.has("check") ? "check" : "update"], { stdio: "inherit" });
+  return r.status ?? 1;
 }
 
 async function brief(args: Args): Promise<number> {
@@ -286,6 +320,8 @@ async function main(argv: string[]): Promise<number> {
       return init(args);
     case "open":
       return open(args);
+    case "update":
+      return update(args);
     case undefined:
     case "help":
       console.log(HELP);
