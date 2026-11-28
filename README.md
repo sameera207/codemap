@@ -40,9 +40,58 @@ Other pilots live in their own repos: `portolan-pilot-ruby`, `portolan-pilot-eli
 - [ROADMAP.md](docs/ROADMAP.md): build order and milestones
 - [Guide: repo layout](docs/guides/repo-layout.md): where charts and mappings are saved in your repo
 
-## Development
+## Getting started (local)
+
+Requires Node 20+ and pnpm 9.
 
 ```sh
 pnpm install
+pnpm install:local      # build, then install a pinned CLI + Node pilot into ~/.portolan
+```
+
+`install:local` puts a known-good copy of the CLI in `~/.portolan/bin/portolan` and the Node pilot
+in the pilot cache `~/.portolan/pilots/node@<version>/`. The Claude Code hooks run that copy, not
+the workspace build, so a broken edit to core can't break the check that guards it. Re-run it
+after changing core or the pilot.
+
+### CLI
+
+```sh
+portolan check [--changed | --files <f...>] [--strict] [--format json]
+portolan render [--check]
+portolan which <file>
+portolan chart            # full analysis as JSON
+portolan pilots           # where each configured pilot resolves
+portolan init             # set up .portolan/ in a new repo
+portolan open             # launch the editor
+```
+
+Use `~/.portolan/bin/portolan` or add `~/.portolan/bin` to your PATH. Inside this repo,
+`pnpm portolan <command>` runs the workspace build.
+
+### Claude Code plugin
+
+In Claude Code:
+
+```
+/plugin marketplace add ~/workspace/portolan
+/plugin install portolan@portolan
+```
+
+This installs the **rutter** skill, the soundings hooks (after every Edit/Write, and on your
+uncommitted changes before Claude stops), and `/portolan:check`, `/portolan:open` and `/portolan:init`.
+The hooks do nothing in repos without `.portolan/`.
+
+### Editor
+
+`portolan open` (or `/portolan:open`) launches the read-only editor for the current repo. It
+shows the chart, file ownership, ports and soundings, and updates live as files change. To run
+it from the checkout instead: `pnpm --filter @portolan/editor start -- --repo <path>`.
+
+## Development
+
+```sh
 pnpm build
+pnpm test                 # Vitest; fixtures/node-sample has known violations
+pnpm portolan check       # Portolan checks itself (see docs/arch/)
 ```

@@ -111,6 +111,7 @@ Frontmatter is the **source of truth**. The Mermaid block is **generated** and n
 portolan: 1
 id: payments
 label: Payments
+description: Charges customers and keeps the ledger   # one line, shown on the canvas
 kind: component
 covers:
   - "app/services/payments/**"
@@ -195,10 +196,14 @@ named object types (declared under `types:` in the port file), `optional: true` 
 
 ```yaml
 portolan: 1
+chart_root: docs/arch
 pilots:
-  - ruby@^1.0
+  - ruby@^1.0                      # resolved from ~/.portolan/pilots/ruby@<version>/
   - node@^1.0
+  - { name: python, command: "bin/my-pilot" }   # explicit command, relative to the repo root
 strict: false            # true = uncharted files and skipped rules fail
+include: ["app/**", "lib/**"]      # files that should be charted (default: everything)
+exclude: ["vendor/**"]             # never charted (chart root and .portolan/ always excluded)
 baseline: .portolan/baseline.json
 generated_interfaces:
   ruby: { dir: app/ports, rbs: true }
@@ -297,7 +302,8 @@ version and hash to `ports.lock`. The PR diff on `ports.lock` makes contract cha
 
 ### 7.4 Where soundings run
 - Claude Code `PostToolUse` hook on Edit/Write → `portolan check --changed` (fast, touched files only).
-- Claude Code `Stop` hook → full `portolan check` + `portolan render`.
+- Claude Code `Stop` hook → `portolan render` + `portolan check --changed` (uncommitted changes;
+  a chart change forces a full check). Blocks once per stop so Claude fixes or reports it.
 - Git pre-commit hook.
 - CI (GitHub Action), which also posts the before/after Mermaid PR comment (§10).
 
