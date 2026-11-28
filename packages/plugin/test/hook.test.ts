@@ -1,6 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const hook = fileURLToPath(new URL("../scripts/soundings-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -39,3 +42,45 @@ describe("soundings hook", () => {
     expect(runHook("stop", { stop_hook_active: true })).toMatchObject({ code: 0, stdout: "" });
   });
 });
+
+describe("stop hook: verify where changes landed", () => {
+  let repo: string;
+  const pilot = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+  const stop = () => {
+    const r = spawnSync(process.execPath, [hook, "stop"], {
+      input: "{}",
+      encoding: "utf8",
+      env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: repo },
+    });
+    return r.stdout ? JSON.parse(r.stdout) : undefined;
+  };
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "portolan-stop-"));
+    cpSync(fixture, repo, { recursive: true });
+    const config = join(repo, ".portolan/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${pilot}`));
+    git("init", "-q");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("lets a stop through when changes stay inside their boxes", () => {
+    appendFileSync(join(repo, "src/notifications/email.ts"), "\nexport const x = 1;\n");
+    expect(stop()).toBeUndefined();
+  });
+
+  it("hands back new files no box covers, with where each box's code lives", () => {
+    mkdirSync(join(repo, "src/reports"));
+    writeFileSync(join(repo, "src/reports/weekly.ts"), "export const weekly = 1;\n");
+    const out = stop();
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain("These files aren't in any box of the architecture chart:\n- src/reports/weekly.ts");
+    expect(out.reason).toContain("Move each into the box it belongs to");
+    expect(out.reason).toContain("- **Orders** `orders`: `src/orders/**`");
+    expect(out.reason).not.toContain("soundings failed");
+  });
+});
+

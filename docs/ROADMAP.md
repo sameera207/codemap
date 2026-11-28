@@ -94,6 +94,11 @@ editing in the editor, `plan.json` handoff, MCP server.
       overlap preview, file/folder picker, Finder drop and uncharted suggestions
 - [x] Delete boxes (chart folder + lines to it; source files stay and become uncharted)
 - [x] Move boxes inside others (Edit form or sidebar drag); folder and every ID reference follow
+- [x] Planned boxes: `status: planned` + `goal`, created and edited in the editor, built by
+      Claude with `/portolan:build <id>` (proposes files, ports and lines; marks built when clear)
+- [x] `portolan brief [box]` + context hooks: a box index at session start, and the briefs of the
+      area a prompt is about (named boxes, mentioned paths), so any planning skill works in context; editor **Copy brief** alongside **Build with Portolan**; the Stop hook hands
+      back changed files no box covers so Claude moves them into place
 - [ ] Edit kinds; rename box IDs
 - [ ] Ports as border handles; port-to-port rhumb lines
 - [ ] Port contract editor

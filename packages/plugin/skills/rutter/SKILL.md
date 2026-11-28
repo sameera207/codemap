@@ -22,6 +22,9 @@ This repo has an architecture chart that lives in `docs/arch/` (or `chart_root` 
   before their parent does.
 - **Here be dragons** (`dragons: true`): risky, not yet understood. Move carefully, and ask
   before restructuring.
+- **Planned box** (`status: planned` + `goal`): agreed in the chart but not built yet. The `goal`
+  is the brief (what it does, what it offers, what it uses); `covers` says where its code will
+  go, and may match nothing yet. `/portolan:build <id>` builds one.
 
 ## Commands
 
@@ -34,8 +37,15 @@ Use `portolan` if it is on PATH, otherwise `~/.portolan/bin/portolan`.
 | `portolan check --changed` | Run soundings for your uncommitted changes |
 | `portolan render` | Regenerate the Mermaid blocks after any edit to `docs/arch/**` |
 | `portolan chart` | Dump the full chart, ownership and observed references as JSON |
+| `portolan brief [box]` | Markdown for planning: a map of every box, or one box's goal, location, ports, dependencies and rules |
 
-Soundings also run automatically: after every Edit/Write on the edited file, and on your
+You get the architecture by area, not all at once. A session starts with just an index of the
+boxes. When a prompt names a box or points at a file or folder, that box's brief is added (once
+per session). When you find the work involves another area (from a plan, a ticket or the code
+you're reading), load that area yourself with `portolan brief <box>` before changing it; use
+`portolan brief --file <path>` to find a file's box. Load the whole map (`portolan brief`) only
+when the work spans most of the chart. Before you finish, any file you changed that no box covers
+is handed back to you: move it into the box it belongs to, or propose a box or `covers` change. Soundings also run automatically: after every Edit/Write on the edited file, and on your
 uncommitted changes before you finish. When they report errors, fix them before moving on.
 
 ## Rules
@@ -57,6 +67,21 @@ uncommitted changes before you finish. When they report errors, fix them before 
    them. If a new file ends up uncharted, tell the user and suggest which box should cover it.
 6. **Report honestly.** When you finish, say whether soundings are clear. If you proposed a
    chart change, list it.
+7. **Plan with the brief, whatever skill is planning.** Before planning or building work in a box
+   (an epic, a feature, a refactor), whether through `/portolan:build`, an epic planner or any
+   other skill, make sure you have that box's brief (from the prompt or `portolan brief <box>`)
+   and use it: put the code under its covers, depend only
+   on what it lists (or propose new lines and ports), and follow its rules. Plans and tickets you
+   write should name the box, where the code goes and the lines/ports involved.
+8. **Planned boxes are built on request.** Don't put code into a planned box unless the user
+   asked you to build it (usually via `/portolan:build`). When you build one:
+   - write its code only inside its `covers`;
+   - propose every rhumb line and port it needs (in it and in the boxes that will use it),
+     derived from the goal and the code you'll write, and wait for approval;
+   - remove `status: planned` only once your changes add no soundings errors and the box owns
+     files.
+   If other work needs a planned box that isn't built yet (e.g. Orders should call Billing),
+   say so and suggest building it, rather than putting that code somewhere else.
 
 ## When soundings fail
 

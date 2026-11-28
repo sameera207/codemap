@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { boxBrief, fileBrief, findBox, loadBriefInput, systemBrief } from "./brief.js";
 import { loadChart } from "./chart.js";
 import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
@@ -26,6 +27,12 @@ Commands:
     --check            don't write; exit 1 if anything is out of date
   which <file>       Print the box that owns a file
   chart              Print the full analysis as JSON (chart, ownership, edges, findings)
+  brief [box]        Print the chart as markdown for planners and agents: a map of every box,
+                     or one box's goal, location, ports, dependencies and rules (ID or label)
+    --out <file>       write it to a file instead
+    --list             list boxes (id, label, status); with --format json for scripts
+    --file <path>      a short card for a file: its box, what it may depend on, who uses it
+                       (or, if no box covers it, where each box's code lives); --format json
   pilots             Show configured pilots and where they resolve
   init               Create .portolan/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
@@ -40,7 +47,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format"]);
+const VALUE_FLAGS = new Set(["repo", "format", "out", "file"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -220,6 +227,42 @@ function open(args: Args): number {
   return 0;
 }
 
+async function brief(args: Args): Promise<number> {
+  const root = repoRoot(args);
+  const input = loadBriefInput(root);
+  const file = flag(args, "file");
+  if (file) {
+    const rel = toPosix(relative(root, isAbsolute(file) ? file : resolve(process.cwd(), file)));
+    const card = rel.startsWith("..") ? undefined : fileBrief(input, loadConfig(root), rel);
+    if (flag(args, "format") === "json") console.log(JSON.stringify(card ?? null));
+    else if (card) process.stdout.write(card.text);
+    return 0;
+  }
+  if (args.flags.has("list")) {
+    const boxes = input.chart.boxes.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
+    if (flag(args, "format") === "json") console.log(JSON.stringify(boxes));
+    else for (const b of boxes) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
+    return 0;
+  }
+  const ref = args.positional[0];
+  let text: string;
+  if (ref) {
+    const box = findBox(input.chart, ref);
+    if (!box) {
+      console.error(`portolan: no box ${ref}. Boxes: ${input.chart.boxes.map((b) => b.id).join(", ")}`);
+      return 2;
+    }
+    text = boxBrief(input, box.id);
+  } else text = systemBrief(input);
+  const out = flag(args, "out");
+  if (out) {
+    const path = isAbsolute(out) ? out : resolve(process.cwd(), out);
+    writeFileSync(path, text);
+    console.log(`wrote ${path}`);
+  } else process.stdout.write(text);
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (args.flags.has("version")) {
@@ -235,6 +278,8 @@ async function main(argv: string[]): Promise<number> {
       return which(args);
     case "chart":
       return chart(args);
+    case "brief":
+      return brief(args);
     case "pilots":
       return pilots(args);
     case "init":

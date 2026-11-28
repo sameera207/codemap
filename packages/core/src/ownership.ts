@@ -78,7 +78,10 @@ export function resolveOwnership(chart: Chart, files: string[], config: Config):
   for (const file of uncharted) {
     findings.push({ check: "uncharted", severity: "warning", file, message: `${file} is not covered by any box` });
   }
+  // A planned box isn't built yet, so its covers matching nothing is expected.
+  const planned = new Set(chart.boxes.filter((b) => b.status === "planned").map((b) => b.id));
   for (const box of boxes) {
+    if (planned.has(box.id)) continue;
     for (const p of box.positives) {
       if (p.hits === 0) {
         const file = chart.boxes.find((b) => b.id === box.id)?.file;

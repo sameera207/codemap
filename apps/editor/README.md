@@ -20,6 +20,10 @@ else (lines, ports, kinds) is still edited in the chart files.
 - Delete a box (Delete in the inspector, or Delete/Backspace on a selected box): removes its
   chart folder and other boxes' lines to it after a confirmation that lists both. Source files
   are never touched; they become uncharted. A box with nested boxes must be emptied first.
+- Planned boxes: tick **Planned** and write a **Goal** when creating (or editing) a box. They're
+  drawn dashed with a "planned" badge. **Build with Portolan** copies `/portolan:build <id>`;
+  **Copy brief** copies `portolan brief <id>` (goal, location, ports it can use, rules) to hand
+  to an epic planner or any other skill.
 - Move a box inside another (the Edit form's "Inside" picker, or drag it onto a box in the sidebar;
   drop on "Boxes" for the top level). Its folder moves to match the hierarchy, and every use of
   its ID follows: its and its nested boxes' `id`, other boxes' lines, `adapter`/`owner`/queue

@@ -988,3 +988,92 @@ ul.pilots {
   padding: 4px 12px;
   font-size: 12px;
 }
+
+/* Planned boxes */
+.box.planned {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--panel) 70%, var(--canvas));
+}
+.box.planned .box-label {
+  color: var(--muted);
+}
+.planned-badge,
+.planned-mark {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 15px;
+}
+.planned-mark {
+  margin-left: auto;
+  margin-right: 6px;
+}
+.swatch-box-planned {
+  display: inline-block;
+  width: 16px;
+  height: 10px;
+  border: 1.5px dashed var(--line-declared);
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.planned-panel {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.planned-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.goal-text {
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
+.goal-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.goal-details .goal-text {
+  margin-top: 4px;
+}
+.goal-input {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.goal-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 13px !important;
+  color: var(--text) !important;
+  margin-top: 4px;
+}
+.check-row input {
+  margin-top: 3px;
+}
+.planned-note {
+  margin-top: 6px;
+}

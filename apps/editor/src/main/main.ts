@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
 import {
   analyze,
+  boxBrief,
+  loadBriefInput,
   checkNewBoxId,
   createBox,
   deleteBox,
@@ -144,6 +146,8 @@ async function createWindow(): Promise<void> {
 ipcMain.on("portolan:ready", send);
 ipcMain.handle("portolan:refresh", () => refresh());
 ipcMain.handle("portolan:open-repo", () => pickRepo());
+ipcMain.handle("portolan:copy-text", (_e, text: string) => clipboard.writeText(text));
+ipcMain.handle("portolan:copy-brief", (_e, id: string) => clipboard.writeText(boxBrief(loadBriefInput(repoRoot()), id)));
 ipcMain.handle("portolan:reveal-file", (_e, file: string) => {
   if (state) shell.showItemInFolder(join(state.root, file));
 });

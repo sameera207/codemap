@@ -15,6 +15,10 @@ export interface BoxUpdate {
   description?: string;
   /** Replaces the box's `covers` list. */
   covers?: string[];
+  /** Multi-line brief for a planned box; an empty string removes it. */
+  goal?: string;
+  /** `planned` marks the box as not built yet; null removes the status (the box is built). */
+  status?: "planned" | null;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -26,11 +30,15 @@ function oneLine(name: string, v: string): string {
 }
 
 /** Set `key` in a frontmatter mapping, keeping its position; new keys go right after `after`. */
-function setKey(doc: ReturnType<typeof parseDocument>, key: string, value: string | YAMLSeq, after: string): void {
+function setKey(doc: ReturnType<typeof parseDocument>, key: string, value: string | YAMLSeq | Scalar, after: string): void {
   const map = doc.contents;
   if (!isMap(map)) throw new Error("frontmatter must be a YAML mapping");
   const existing = map.items.find((p) => isScalar(p.key) && p.key.value === key);
   const node = typeof value === "string" ? new Scalar(value) : value;
+  if (existing && node instanceof Scalar && typeof value !== "string") {
+    existing.value = node;
+    return;
+  }
   if (existing) {
     if (typeof value === "string" && isScalar(existing.value)) existing.value.value = value;
     else existing.value = node;
@@ -67,6 +75,15 @@ export function applyBoxUpdate(text: string, update: BoxUpdate): string {
     else doc.delete("description");
   }
 
+  if (update.status !== undefined) {
+    if (update.status === "planned") setKey(doc, "status", "planned", doc.has("description") ? "description" : "label");
+    else doc.delete("status");
+  }
+  if (update.goal !== undefined) {
+    const goal = cleanGoal(update.goal);
+    if (goal) setKey(doc, "goal", goalScalar(goal), doc.has("status") ? "status" : doc.has("description") ? "description" : "label");
+    else doc.delete("goal");
+  }
   if (update.covers !== undefined) {
     const seq = new YAMLSeq();
     for (const c of normalizeCovers(update.covers)) {
@@ -95,6 +112,22 @@ export function updateBox(root: string, id: string, update: BoxUpdate): string[]
   return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderChart(root, chart))])];
 }
 
+/** Normalise a goal: trim each line's end and the whole text. */
+function cleanGoal(goal: string): string {
+  return goal
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .join("\n")
+    .trim();
+}
+
+/** A goal as a YAML literal block (`|`), so multi-line briefs stay readable in the file. */
+function goalScalar(goal: string): Scalar {
+  const s = new Scalar(goal);
+  s.type = goal.includes("\n") ? Scalar.BLOCK_LITERAL : Scalar.PLAIN;
+  return s;
+}
+
 /** Trim, drop empties and duplicates, and strip a leading `./` from each cover. */
 export function normalizeCovers(covers: string[]): string[] {
   const out: string[] = [];
@@ -112,6 +145,9 @@ export interface NewBox {
   kind?: BoxKind;
   description?: string;
   covers?: string[];
+  /** Create the box as planned: agreed but not built yet. */
+  status?: "planned";
+  goal?: string;
 }
 
 const ID_SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
@@ -146,6 +182,9 @@ export function createBox(root: string, spec: NewBox): string[] {
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
   const lines = ["---", "portolan: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
   if (description) lines.push(`description: ${scalar(description)}`);
+  if (spec.status === "planned") lines.push("status: planned");
+  const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
+  if (goal) lines.push(goal.includes("\n") ? `goal: |\n${goal.split("\n").map((l) => (l ? `  ${l}` : "")).join("\n")}` : `goal: ${scalar(goal)}`);
   lines.push(`kind: ${kind}`);
   lines.push(covers.length ? "covers:" : "covers: []", ...covers.map((c) => `  - ${JSON.stringify(c)}`));
   lines.push("---", "", `# ${label}`, "");

@@ -17,6 +17,9 @@ export interface BoxEdit {
   label?: string;
   description?: string;
   covers?: string[];
+  goal?: string;
+  /** `planned`, or null to mark the box built. */
+  status?: "planned" | null;
 }
 
 export interface NewBoxSpec {
@@ -25,6 +28,8 @@ export interface NewBoxSpec {
   kind: BoxKind;
   description?: string;
   covers: string[];
+  status?: "planned";
+  goal?: string;
 }
 
 export interface CoverResult {
@@ -39,6 +44,9 @@ export interface PortolanBridge {
   refresh(): Promise<void>;
   openRepo(): Promise<void>;
   revealFile(file: string): Promise<void>;
+  copyText(text: string): Promise<void>;
+  /** Copy `portolan brief <id>` for a box to the clipboard, for any planning skill. */
+  copyBrief(id: string): Promise<void>;
   /** Change a box's label, description and/or covers; rejects with the error message on failure. */
   updateBox(id: string, update: BoxEdit): Promise<void>;
   createBox(spec: NewBoxSpec): Promise<void>;

@@ -28,11 +28,12 @@ const CLASS_DEFS: Record<string, string> = {
   focus: "stroke-width:3px",
   external: "stroke-dasharray:5 5",
   dragons: "fill:#fff4e5,stroke:#d97706,stroke-width:2px",
+  planned: "stroke-dasharray:3 3,fill:#f6f8fb,color:#555",
 };
 
 function node(box: Box): string {
   const [open, close] = SHAPES[box.kind];
-  const label = box.dragons ? `${box.label} ⚠` : box.label;
+  const label = box.status === "planned" ? `${box.label} (planned)` : box.dragons ? `${box.label} ⚠` : box.label;
   return `${nodeId(box.id)}${open}${quote(label)}${close}`;
 }
 
@@ -72,6 +73,7 @@ function renderView(view: View): string {
     if (box.id === view.focus) tag("focus", box.id);
     if (box.kind === "external") tag("external", box.id);
     if (box.dragons) tag("dragons", box.id);
+    if (box.status === "planned") tag("planned", box.id);
   };
   for (const box of tops) emit(box, "  ");
 
