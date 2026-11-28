@@ -1,0 +1,9 @@
+{
+  "name": "@portolan/contract",
+  "version": "0.0.0",
+  "description": "Pilot (language adapter) JSON schema and conformance suite.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p ." }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@portolan/pilot-node",
+  "version": "0.0.0",
+  "description": "Reference Node/TypeScript pilot. Lives here until the contract is proven, then moves out.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p ." }
+}

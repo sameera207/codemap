@@ -1,0 +1,9 @@
+{
+  "name": "@portolan/editor",
+  "version": "0.0.0",
+  "description": "Electron editor: pan/zoom canvas for charting boxes, ports and rhumb lines.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p ." }
+}

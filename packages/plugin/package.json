@@ -1,0 +1,9 @@
+{
+  "name": "@portolan/plugin",
+  "version": "0.0.0",
+  "description": "Claude Code plugin: the rutter skill, hooks, commands and MCP server.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p ." }
+}

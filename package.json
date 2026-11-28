@@ -1,0 +1,17 @@
+{
+  "name": "portolan",
+  "private": true,
+  "description": "Chart your codebase. Mermaid architecture diagrams that drive code.",
+  "packageManager": "pnpm@9.12.0",
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "changeset": "changeset"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.0",
+    "turbo": "^2.1.0",
+    "typescript": "^5.6.0"
+  }
+}

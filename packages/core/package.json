@@ -1,0 +1,9 @@
+{
+  "name": "@portolan/core",
+  "version": "0.0.0",
+  "description": "Chart model, file format, renderer and soundings (the deterministic boundary checker).",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": { "build": "tsc -p ." }
+}
