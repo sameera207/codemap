@@ -1,4 +1,5 @@
 import picomatch from "picomatch";
+import { isExternalBox } from "./codebases.js";
 import type { CodeMap, Config, Finding } from "./types.js";
 
 export interface Ownership {
@@ -40,7 +41,8 @@ export function resolveOwnership(map: CodeMap, files: string[], config: Config):
   const included = matcher(config.include);
   const candidates = files.filter((f) => !excluded(f));
 
-  const boxes: BoxMatcher[] = map.boxes.map((b) => ({
+  // Boxes in another codebase cover files in that repo, not this one: leave them out.
+  const boxes: BoxMatcher[] = map.boxes.filter((b) => !isExternalBox(map, b)).map((b) => ({
     id: b.id,
     positives: b.covers.filter((g) => !g.startsWith("!")).map((glob) => ({ glob, test: picomatch(glob, OPTS), hits: 0 })),
     negated: matcher(b.covers.filter((g) => g.startsWith("!")).map((g) => g.slice(1))),

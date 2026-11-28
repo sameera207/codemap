@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from "react";
-import type { Analysis, Box } from "@codemap/core";
+import type { Analysis, Box, Codebase } from "@codemap/core";
+import { codebaseColor, isExternal } from "./graph";
 import type { Selection } from "./App";
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
   onNewBox(): void;
   /** Box `id` was moved; select it under its new ID. */
   onMoved(id: string): void;
+  /** Open the codebase dialog: edit `codebase`, or add one when undefined. */
+  onCodebase(codebase?: Codebase): void;
 }
 
 const DRAG_TYPE = "application/x-codemap-box";
@@ -16,7 +19,7 @@ const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking 
 
 const MAX_UNMAPPED = 300;
 
-export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Props) {
+export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved, onCodebase }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
   const [dragging, setDragging] = useState<string>();
   // Drop target: a box ID, "" for the top level, or undefined for none.
@@ -80,6 +83,9 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
         >
           <span className={`dot ${errors(b.id) ? "dot-error" : "dot-ok"}`} />
           <span className="tree-label">{b.label}</span>
+          {!b.parent && isExternal(analysis.map.codebases, b) && (
+            <span className="codebase-mark" style={{ background: codebaseColor(analysis.map.codebases, b.codebase) }} title={`In ${analysis.map.codebases.find((c) => c.id === b.codebase)?.name}`} />
+          )}
           {b.dragons && <span className="dragons-mark">⚠</span>}
           {b.status === "planned" && (
             <span className="planned-mark" title="Planned: not built yet">
@@ -102,6 +108,28 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
       <nav className="tree">{tree(undefined, 0)}</nav>
       {dragging && <div className="drop-hint tree-hint">Drop on a box to nest it there, or on “Boxes” for the top level.</div>}
       {moveError && <div className="text-error tree-hint">{moveError}</div>}
+      <div className="section-title section-row">
+        <span>Codebases</span>
+        <button className="icon-button" onClick={() => onCodebase()} title="Add a codebase (a repo boxes can live in)">
+          +
+        </button>
+      </div>
+      <div className="codebase-list">
+        {analysis.map.codebases.length === 0 && <div className="empty">All boxes are in this repo. Add a codebase to map boxes in other repos.</div>}
+        {analysis.map.codebases.map((c) => (
+          <button key={c.id} className="tree-item" onClick={() => onCodebase(c)} title={[c.repo, c.resolvedPath].filter(Boolean).join("\n") || c.id}>
+            <span className="codebase-mark" style={{ background: c.home ? "var(--muted)" : codebaseColor(analysis.map.codebases, c.id) }} />
+            <span className="tree-label">{c.name}</span>
+            {c.home && <span className="planned-mark">this repo</span>}
+            {!c.home && !c.found && (
+              <span className="count" title={c.resolvedPath ? `${c.resolvedPath} doesn't exist on this machine` : "No local checkout set for this machine"}>
+                not here
+              </span>
+            )}
+            <span className="count">{analysis.map.boxes.filter((b) => b.codebase === c.id).length}</span>
+          </button>
+        ))}
+      </div>
       <button className="section-title section-toggle" onClick={() => setShowUnmapped(!showUnmapped)}>
         <span>{showUnmapped ? "▾" : "▸"} Unmapped</span>
         <span className="count">{analysis.unmapped.length}</span>

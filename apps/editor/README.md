@@ -29,6 +29,12 @@ else (lines, ports, kinds) is still edited in the map files.
   is saved as `{ to, via?, note }` in the using box's `lines`, drawn purple and dotted, and handed
   to whoever builds the box. Lines between built boxes can't be drawn: they come from the code.
   Click a line to edit its note, or to remove a planned connection.
+- Codebases: the sidebar's **Codebases** section lists the repos boxes can live in. **+** adds one: a
+  name, an ID, its git URL (saved in `system.md`) and where it's checked out on this machine (saved
+  in the gitignored `.codemap/local.yaml`). Pick a codebase when creating or editing a top-level box.
+  Nested boxes always use their parent's. Boxes in another repo get a coloured badge, show "other
+  repo" instead of a file count, and are left out of checks. Lines to them are drawn by hand with a
+  note, and shown teal and dash-dotted.
 - Move a box inside another (the Edit form's "Inside" picker, or drag it onto a box in the sidebar;
   drop on "Boxes" for the top level). Its folder moves to match the hierarchy, and every use of
   its ID follows: its and its nested boxes' `id`, other boxes' lines, `adapter`/`owner`/queue

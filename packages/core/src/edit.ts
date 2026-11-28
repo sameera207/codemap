@@ -19,6 +19,8 @@ export interface BoxUpdate {
   goal?: string;
   /** `planned` marks the box as not built yet; null removes the status (the box is built). */
   status?: "planned" | null;
+  /** Codebase ID for a top-level box; null puts it back in this repo. Nested boxes inherit theirs. */
+  codebase?: string | null;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -84,6 +86,10 @@ export function applyBoxUpdate(text: string, update: BoxUpdate): string {
     if (goal) setKey(doc, "goal", goalScalar(goal), doc.has("status") ? "status" : doc.has("description") ? "description" : "label");
     else doc.delete("goal");
   }
+  if (update.codebase !== undefined) {
+    if (update.codebase) setKey(doc, "codebase", update.codebase, doc.has("description") ? "description" : "label");
+    else doc.delete("codebase");
+  }
   if (update.covers !== undefined) {
     const seq = new YAMLSeq();
     for (const c of normalizeCovers(update.covers)) {
@@ -104,12 +110,27 @@ export function updateBox(root: string, id: string, update: BoxUpdate): string[]
   const config = loadConfig(root);
   const box = loadMap(root, config.mapRoot).map.boxes.find((b) => b.id === id);
   if (!box) throw new Error(`no box ${id}`);
+  if (update.codebase !== undefined) checkCodebaseChoice(root, box.parent, update.codebase);
   const path = join(root, box.file);
   const before = readFileSync(path, "utf8");
   const after = applyBoxUpdate(before, update);
   if (after !== before) writeFileSync(path, after);
   const { map } = loadMap(root, config.mapRoot);
   return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderMap(root, map))])];
+}
+
+/** A top-level box can name any declared codebase; a nested box always uses its parent's. */
+function checkCodebaseChoice(root: string, parent: string | undefined, codebase: string | null | undefined): void {
+  if (!codebase) {
+    if (parent && codebase === null) throw new Error("a nested box uses its parent's codebase; move it to the top level to change it");
+    return;
+  }
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  if (!map.codebases.some((c) => c.id === codebase)) throw new Error(`no codebase ${codebase}; add it under Codebases first`);
+  if (parent) {
+    const inherited = map.boxes.find((b) => b.id === parent)?.codebase;
+    if (inherited !== codebase) throw new Error(`a nested box uses its parent's codebase (${inherited ?? "this repo"})`);
+  }
 }
 
 /** Normalise a goal: trim each line's end and the whole text. */
@@ -148,6 +169,8 @@ export interface NewBox {
   /** Create the box as planned: agreed but not built yet. */
   status?: "planned";
   goal?: string;
+  /** Codebase ID (top-level boxes; a nested box inherits its parent's and this must match or be left out). */
+  codebase?: string;
 }
 
 const ID_SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
@@ -178,10 +201,14 @@ export function createBox(root: string, spec: NewBox): string[] {
   if (!BOX_KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
   const description = spec.description === undefined ? "" : oneLine("description", spec.description);
   const covers = normalizeCovers(spec.covers ?? []);
+  const parentId = posix.dirname(spec.id) === "." ? undefined : posix.dirname(spec.id);
+  if (spec.codebase) checkCodebaseChoice(root, parentId, spec.codebase);
 
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
   const lines = ["---", "codemap: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
   if (description) lines.push(`description: ${scalar(description)}`);
+  // Nested boxes inherit the codebase, so only a top-level box writes it.
+  if (spec.codebase && !parentId) lines.push(`codebase: ${spec.codebase}`);
   if (spec.status === "planned") lines.push("status: planned");
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
   if (goal) lines.push(goal.includes("\n") ? `goal: |\n${goal.split("\n").map((l) => (l ? `  ${l}` : "")).join("\n")}` : `goal: ${scalar(goal)}`);
@@ -490,6 +517,14 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
   for (const box of map.boxes.filter((b) => remap(b.id) !== b.id)) {
     changed.add(posix.join(config.mapRoot, remap(box.id), `${basename(box.id)}.md`));
   }
+
+  // Nested boxes inherit the codebase: drop the moved box's own when it goes inside another box,
+  // and write down the one it had when it comes out to the top level.
+  const movedFile = join(root, config.mapRoot, to, `${basename(to)}.md`);
+  const codebase = map.boxes.find((b) => b.id === id)?.codebase;
+  const text = readFileSync(movedFile, "utf8");
+  const fixed = applyBoxUpdate(text, { codebase: parent ? null : (codebase ?? null) });
+  if (fixed !== text) writeFileSync(movedFile, fixed);
 
   editLayout(root, (layout) => {
     for (const key of Object.keys(layout)) {

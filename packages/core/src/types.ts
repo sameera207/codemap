@@ -65,6 +65,29 @@ export interface Box {
   file: string;
   /** Kind-specific fields (SPEC §5.2), e.g. `packages` and `adapter` for `external`. */
   extra: Record<string, unknown>;
+  /**
+   * ID of the codebase the box's code lives in (SPEC §5.1.2). Nested boxes inherit their parent's.
+   * Undefined means the repo the map lives in.
+   */
+  codebase?: string;
+}
+
+/** A codebase (repo) that boxes can live in; declared in `system.md` (SPEC §5.1.2). */
+export interface Codebase {
+  /** Short ID that boxes refer to, e.g. `billing`. */
+  id: string;
+  /** Display name, e.g. `Billing service`. */
+  name: string;
+  /** Git URL, shared with everyone who uses the map. */
+  repo?: string;
+  /** Where it's checked out on this machine, as written in `.codemap/local.yaml`. */
+  localPath?: string;
+  /** `localPath` resolved against the repo root. */
+  resolvedPath?: string;
+  /** Whether `resolvedPath` exists on this machine. */
+  found?: boolean;
+  /** True when this is the repo the map lives in: its boxes are checked like any other. */
+  home: boolean;
 }
 
 export interface CodeMap {
@@ -73,6 +96,8 @@ export interface CodeMap {
   /** Repo-relative path of `system.md`, if present. */
   systemFile?: string;
   systemLabel: string;
+  /** Codebases declared in `system.md`; boxes without one live in this repo. */
+  codebases: Codebase[];
   boxes: Box[];
   lines: Line[];
   ports: Port[];

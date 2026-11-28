@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Analysis, BoxKind } from "@codemap/core";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
+import { CodebaseSelect } from "./Inspector";
+import { isExternal } from "./graph";
 
 export interface NewBoxSeed {
   /** Nest the new box inside this box. */
@@ -42,6 +44,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
   const [planned, setPlanned] = useState(!!seed.planned);
   const [goal, setGoal] = useState("");
   const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
+  const [ownCodebase, setOwnCodebase] = useState("");
   const [idProblem, setIdProblem] = useState<string>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -53,6 +56,11 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
   }, [label, nameEdited]);
 
   const id = parent ? `${parent}/${name}` : name;
+  const { codebases, boxes } = analysis.map;
+  // A nested box lives in its parent's codebase; a top-level box picks one.
+  const codebase = parent ? (boxes.find((b) => b.id === parent)?.codebase ?? "") : ownCodebase;
+  const codebaseName = codebases.find((c) => c.id === codebase)?.name;
+  const external = isExternal(codebases, { codebase: codebase || undefined }) ? codebaseName : undefined;
   useEffect(() => {
     if (!name) return setIdProblem(undefined);
     let live = true;
@@ -71,7 +79,15 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.codemap.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
+      await window.codemap.createBox({
+        id,
+        label,
+        kind,
+        description,
+        covers,
+        ...(planned ? { status: "planned" as const, goal } : {}),
+        ...(!parent && ownCodebase ? { codebase: ownCodebase } : {}),
+      });
       onCreated(id);
     } catch (e) {
       setError(errorText(e));
@@ -132,6 +148,18 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
                 </select>
               </div>
             </div>
+            {codebases.length > 0 && (
+              <>
+                <label htmlFor="nb-codebase">Codebase</label>
+                {parent ? (
+                  <div className="field-note">
+                    Same as the box it's inside: <b>{codebaseName ?? "this repo"}</b>.
+                  </div>
+                ) : (
+                  <CodebaseSelect id="nb-codebase" codebases={codebases} value={ownCodebase} onChange={setOwnCodebase} disabled={saving} />
+                )}
+              </>
+            )}
             <label htmlFor="nb-id">ID</label>
             <div className="id-input">
               <span className="id-prefix">
@@ -182,6 +210,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             disabled={saving}
             labels={Object.fromEntries(analysis.map.boxes.map((b) => [b.id, b.label]))}
             onNestInside={setParent}
+            external={external}
           />
         </div>
         <footer className="modal-foot">

@@ -86,6 +86,7 @@ docs/arch/
       fulfilment.md
 .codemap/
   config.yaml                  # adapters, enabled rules, strictness
+  local.yaml                   # where other codebases are checked out here (gitignored)
   layout.json                  # box x/y positions (kept out of map diffs)
   ports.lock                   # hash + version per port signature
   baseline.json                # frozen legacy violations (monolith adoption)
@@ -112,6 +113,7 @@ codemap: 1
 id: payments
 label: Payments
 description: Charges customers and keeps the ledger   # one line, shown on the canvas
+# codebase: billing                                   # code lives in another repo (see 5.1.2)
 # status: planned                                     # agreed but not built yet (see 5.1.1)
 # goal: |                                             # the brief Claude builds a planned box from
 #   Charge customers through Stripe; Orders calls it.
@@ -161,6 +163,48 @@ tell whoever builds the box to build each connection as its note says. Once both
 it is an ordinary line, checked against the code. Lines between two built boxes are never drawn
 by hand: they come from the code, and checks show what it actually references. `note` is
 allowed on any line.
+
+### 5.1.2 Codebases
+
+A map can describe code that lives in more than one repo: for example a monolith and the
+services around it. Each repo is a **codebase**, declared once in `system.md`:
+
+```yaml
+---
+codemap: 1
+label: Shop
+codebases:
+  - id: billing                      # boxes refer to it by this ID
+    name: Billing service            # shown in the editor and briefs
+    repo: git@github.com:acme/billing.git
+---
+```
+
+Where each codebase is checked out differs per machine, so local paths go in
+`.codemap/local.yaml`, which `codemap init` adds to `.gitignore`:
+
+```yaml
+codebases:
+  billing: ../billing                # relative to this repo, or absolute
+```
+
+- A top-level box names its codebase with `codebase: billing`. A box without one lives in the
+  repo the map is in.
+- **Nested boxes inherit** their parent's codebase and don't write it. A nested box that names a
+  different codebase is an error. Moving a box inside another drops its own `codebase`. Moving it
+  out to the top level writes down the one it had.
+- A codebase is **this repo** when its local path resolves to the repo root, or its `repo` URL
+  matches one of this repo's git remotes. SSH, HTTPS and `scp` forms are treated as equal. Its
+  boxes are checked like any other, so a team can list every codebase, this one included.
+- Boxes in **another** codebase are labels for now. Their `covers` are paths in that repo, so
+  checks here don't match them against this repo's files. They get no unmapped, overlap or
+  stale-cover findings, and their briefs say which repo the code is in and where it's checked out.
+- Lines to a box in another codebase can't be seen in this repo's code (they're HTTP calls, queues
+  and the like), so they're drawn by hand with a `note`, like planned connections (§5.1.1).
+- Errors: an unknown codebase ID, a codebase declared twice, or a nested box naming a different
+  codebase from its parent. A codebase still used by a box can't be removed.
+
+Checking the other repos (resolving covers in each checkout, running their adapters) is future work.
 
 ### 5.2 Kind-specific fields
 

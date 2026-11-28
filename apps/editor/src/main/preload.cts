@@ -27,6 +27,10 @@ const bridge: CodemapBridge = {
   previewCovers: (covers, boxId) => ipcRenderer.invoke("codemap:preview-covers", covers, boxId),
   pickCovers: () => ipcRenderer.invoke("codemap:pick-covers"),
   // Dropped File objects only carry their path on this side of the bridge.
+  saveCodebase: (spec) => ipcRenderer.invoke("codemap:save-codebase", spec),
+  removeCodebase: (id) => ipcRenderer.invoke("codemap:remove-codebase", id),
+  checkCodebaseId: (id) => ipcRenderer.invoke("codemap:check-codebase-id", id),
+  pickFolder: () => ipcRenderer.invoke("codemap:pick-folder"),
   dropCovers: (files) => ipcRenderer.invoke("codemap:paths-to-covers", files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
 };
 

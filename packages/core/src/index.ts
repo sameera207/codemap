@@ -1,6 +1,7 @@
 export * from "./types.js";
 export { boxBrief, fileBrief, findBox, loadBriefInput, systemBrief, type BriefInput, type FileBrief } from "./brief.js";
-export { checkConnect, connectBoxes, connectProblem, disconnectBoxes, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
+export { checkConnect, connectBoxes, connectProblem, disconnectBoxes, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
+export { LOCAL_FILE, checkCodebaseId, isExternalBox, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
 export { CONFIG_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
 export { checkMoveBox, checkNewBoxId, createBox, deleteBox, moveBox, movedId, planDeleteBox, type DeletePlan, normalizeCovers, previewCovers, toCover, updateBox, type BoxUpdate, type CoverPreview, type NewBox } from "./edit.js";

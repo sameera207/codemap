@@ -9,6 +9,7 @@ import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
+import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
 import { analyze, whichBox, type Analysis } from "./analyze.js";
 import type { Finding } from "./types.js";
 import { VERSION } from "./version.js";
@@ -195,12 +196,9 @@ function init(args: Args): number {
     );
     console.log(`created ${CONFIG_FILE}`);
   }
-  const gitignore = join(root, ".gitignore");
-  const ignoreLine = `${STATE_DIR}/pending/`;
-  const current = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
-  if (!current.split("\n").includes(ignoreLine)) {
-    writeFileSync(gitignore, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${ignoreLine}\n`);
-  }
+  // Pending handoffs and per-machine codebase paths stay out of git.
+  ensureIgnored(root, `${STATE_DIR}/pending/`);
+  ensureIgnored(root, LOCAL_FILE);
   const config = loadConfig(root);
   const changed = writeRendered(root, renderMap(root, loadMap(root, config.mapRoot).map));
   for (const f of changed) console.log(`rendered ${f}`);

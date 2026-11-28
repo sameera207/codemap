@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Analysis, Box, Finding, PortField } from "@codemap/core";
+import type { Analysis, Box, Codebase, Finding, PortField } from "@codemap/core";
 import type { BoxEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewBoxSeed } from "./NewBoxDialog";
-import { covers, isPlanned, type LineStatus } from "./graph";
+import { codebaseColor, covers, isCross, isExternal, isPlanned, type LineStatus } from "./graph";
 
 interface Props {
   onNewBox(seed: NewBoxSeed): void;
@@ -22,6 +22,7 @@ const STATUS_LABEL: Record<LineStatus, string> = {
   present: "declared · present in code",
   declared: "declared · not yet in code",
   planned: "planned connection · not built yet",
+  cross: "connection to another codebase · not checked here",
   violation: "undeclared · violation",
   uses: "library use",
 };
@@ -58,9 +59,11 @@ function BoxHeader({
   setEditing,
   onDelete,
   boxes,
+  codebases,
   mapRoot,
   onMoved,
 }: {
+  codebases: Codebase[];
   box: Box;
   files: number;
   editing: boolean;
@@ -74,6 +77,7 @@ function BoxHeader({
   const [parent, setParent] = useState(box.parent ?? "");
   const [planned, setPlanned] = useState(box.status === "planned");
   const [goal, setGoal] = useState(box.goal ?? "");
+  const [codebase, setCodebase] = useState(box.codebase ?? "");
   const [copied, setCopied] = useState<"build" | "brief">();
   const [moveProblem, setMoveProblem] = useState<string>();
   const moving = parent !== (box.parent ?? "");
@@ -90,6 +94,7 @@ function BoxHeader({
     setParent(box.parent ?? "");
     setPlanned(box.status === "planned");
     setGoal(box.goal ?? "");
+    setCodebase(box.codebase ?? "");
     setError(undefined);
     labelRef.current?.select();
   }, [editing]);
@@ -109,6 +114,8 @@ function BoxHeader({
     if (description.trim() !== (box.description ?? "")) update.description = description;
     if (planned !== (box.status === "planned")) update.status = planned ? "planned" : null;
     if (goal.trim() !== (box.goal ?? "")) update.goal = goal;
+    // Only a box at the top level picks its codebase; inside another box it takes that box's.
+    if (!parent && codebase !== (box.codebase ?? "")) update.codebase = codebase || null;
     if (!Object.keys(update).length && !moving) return setEditing(false);
     if (moving && moveProblem) return;
     setSaving(true);
@@ -181,6 +188,16 @@ function BoxHeader({
                 </option>
               ))}
           </select>
+          <label htmlFor="box-codebase">Codebase</label>
+          {parent ? (
+            <div className="field-note">
+              Same as {boxes.find((b) => b.id === parent)?.label ?? parent}:{" "}
+              <b>{codebases.find((c) => c.id === boxes.find((b) => b.id === parent)?.codebase)?.name ?? "this repo"}</b>. Nested boxes use their
+              parent's codebase.
+            </div>
+          ) : (
+            <CodebaseSelect id="box-codebase" codebases={codebases} value={codebase} onChange={setCodebase} disabled={saving} />
+          )}
           {moving && (
             <div className={moveProblem ? "text-error field-note" : "field-note"}>
               {moveProblem ?? (
@@ -224,8 +241,9 @@ function BoxHeader({
         </button>
       </div>
       <div className="inspector-sub">
-        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} file{files === 1 ? "" : "s"}
+        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {isExternal(codebases, box) ? "other repo" : `${files} file${files === 1 ? "" : "s"}`}
       </div>
+      {box.codebase && <CodebaseLine codebases={codebases} box={box} />}
       <div className={`inspector-desc ${box.description ? "" : "empty-desc"}`}>{box.description ?? "No description."}</div>
       {box.status === "planned" && (
         <div className="planned-panel">
@@ -285,6 +303,65 @@ function BoxHeader({
   );
 }
 
+/** "This repo" plus each declared codebase. */
+export function CodebaseSelect({
+  id,
+  codebases,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  codebases: Codebase[];
+  value: string;
+  onChange(v: string): void;
+  disabled?: boolean;
+}) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">This repo</option>
+      {codebases
+        .filter((c) => !c.home)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      {codebases
+        .filter((c) => c.home)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} (this repo)
+          </option>
+        ))}
+    </select>
+  );
+}
+
+/** Where a box's code lives when it names a codebase: its name, repo URL and local checkout. */
+function CodebaseLine({ codebases, box }: { codebases: Codebase[]; box: Box }) {
+  const c = codebases.find((x) => x.id === box.codebase);
+  if (!c) return null;
+  return (
+    <div className="inspector-sub codebase-chip">
+      <span className="codebase-mark" style={{ margin: 0, background: c.home ? "var(--muted)" : codebaseColor(codebases, c.id) }} />
+      <span>
+        {c.home ? "In" : "Code lives in"} <b>{c.name}</b>
+        {c.home ? " (this repo)" : ""}
+        {c.repo ? <> · <code>{c.repo}</code></> : null}
+        {!c.home &&
+          (c.found ? (
+            <> · checked out at <code>{c.localPath}</code></>
+          ) : c.localPath ? (
+            <> · <code>{c.localPath}</code> not found on this machine</>
+          ) : (
+            " · not checked out on this machine"
+          ))}
+      </span>
+    </div>
+  );
+}
+
 function BoxInspector({
   state,
   analysis,
@@ -311,13 +388,20 @@ function BoxInspector({
   const box = analysis.map.boxes.find((b) => b.id === id);
   if (!box) return <div className="empty">Box {id} no longer exists.</div>;
   const files = analysis.filesByBox[id] ?? [];
+  const externalName = isExternal(analysis.map.codebases, box) ? (analysis.map.codebases.find((c) => c.id === box.codebase)?.name ?? box.codebase) : undefined;
   const own = analysis.findings.filter((f) => f.box === id);
   const incoming = analysis.findings.filter((f) => f.target === id && f.box !== id);
   const outLines = analysis.map.lines.filter((l) => l.from === id);
   const inLines = analysis.map.lines.filter((l) => l.to === id);
   const lineStatus = (from: string, to: string) => {
     const l = analysis.map.lines.find((x) => x.from === from && x.to === to)!;
-    return analysis.observed.some((o) => covers(l, o)) ? "present" : isPlanned(analysis.map.boxes, l) ? "planned" : "declared";
+    return analysis.observed.some((o) => covers(l, o))
+      ? "present"
+      : isPlanned(analysis.map.boxes, l)
+        ? "planned"
+        : isCross(analysis.map.boxes, analysis.map.codebases, l)
+          ? "cross"
+          : "declared";
   };
 
   return (
@@ -329,6 +413,7 @@ function BoxInspector({
         setEditing={setEditing}
         onDelete={onDelete}
         boxes={analysis.map.boxes}
+        codebases={analysis.map.codebases}
         mapRoot={analysis.config.mapRoot}
         onMoved={(newId) => onSelect({ kind: "box", id: newId })}
       />
@@ -355,6 +440,7 @@ function BoxInspector({
                 <CoversEditor
                   covers={draftCovers}
                   onChange={setDraftCovers}
+                  external={externalName}
                   boxId={id}
                   unmapped={analysis.unmapped}
                   disabled={savingCovers}
@@ -388,11 +474,12 @@ function BoxInspector({
             ) : (
               <>
                 {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
+                {externalName && box.covers.length > 0 && <div className="field-note">Paths in the {externalName} repo; not checked from here.</div>}
                 <ul className="covers">
                   {(state.coverStats[id] ?? []).map((c) => (
-                    <li key={c.glob} className={c.count === 0 && box.status !== "planned" ? "stale" : ""}>
+                    <li key={c.glob} className={c.count === 0 && box.status !== "planned" && !externalName ? "stale" : ""}>
                       <code>{c.glob}</code>
-                      <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
+                      {!externalName && <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>}
                     </li>
                   ))}
                 </ul>
@@ -490,12 +577,15 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
       ? "present"
       : isPlanned(analysis.map.boxes, line)
         ? "planned"
-        : "declared"
+        : isCross(analysis.map.boxes, analysis.map.codebases, line)
+          ? "cross"
+          : "declared"
     : observed.some((o) => !o.declared)
       ? "violation"
       : "uses";
   const refs = observed.flatMap((o) => o.refs);
-  const planned = !!line && isPlanned(analysis.map.boxes, line);
+  // Drawn by hand (planned, or across codebases): its note can be required and it can be removed here.
+  const planned = !!line && (isPlanned(analysis.map.boxes, line) || isCross(analysis.map.boxes, analysis.map.codebases, line));
 
   return (
     <>
@@ -527,7 +617,8 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           </p>
         )}
         {status === "declared" && <p className="hint">Declared in the map; no code references it yet.</p>}
-        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} onRemoved={() => onSelect({ kind: "box", id: from })} />}
+        {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
+        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} cross={status === "cross"} onRemoved={() => onSelect({ kind: "box", id: from })} />}
         <div className="label">References ({refs.length})</div>
         <ul className="refs">
           {refs.map((r, i) => (
@@ -546,7 +637,23 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
 }
 
 /** What a line means: shown, edited in place, and (for planned connections) removable. */
-function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; to: string; via?: string; note?: string; planned: boolean; onRemoved(): void }) {
+function LineNote({
+  from,
+  to,
+  via,
+  note,
+  planned,
+  cross,
+  onRemoved,
+}: {
+  from: string;
+  to: string;
+  via?: string;
+  note?: string;
+  planned: boolean;
+  cross?: boolean;
+  onRemoved(): void;
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note ?? "");
   const [error, setError] = useState<string>();
@@ -613,7 +720,7 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
           </div>
         </>
       )}
-      {planned && !editing && <p className="field-note">Planned: building the planned box makes this connection real in the code, as the note says.</p>}
+      {planned && !editing && !cross && <p className="field-note">Planned: building the planned box makes this connection real in the code, as the note says.</p>}
       {error && <div className="text-error field-note">{error}</div>}
     </>
   );

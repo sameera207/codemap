@@ -22,7 +22,12 @@ import {
   toCover,
   updateBox,
   type BoxUpdate,
-  type NewBox, listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
+  type NewBox,
+  saveCodebase,
+  removeCodebase,
+  checkCodebaseId,
+  type CodebaseSpec,
+  listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
 import type { CoverResult, EditorState } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 
@@ -208,6 +213,20 @@ ipcMain.handle("codemap:set-line-note", async (_e, line: LineRef, note: string) 
 ipcMain.handle("codemap:disconnect-boxes", async (_e, line: LineRef) => {
   disconnectBoxes(repoRoot(), line);
   await refresh();
+});
+ipcMain.handle("codemap:save-codebase", async (_e, spec: CodebaseSpec) => {
+  saveCodebase(repoRoot(), spec);
+  await refresh();
+});
+ipcMain.handle("codemap:remove-codebase", async (_e, id: string) => {
+  const root = repoRoot();
+  removeCodebase(root, id, loadMap(root, loadConfig(root).mapRoot).map.boxes);
+  await refresh();
+});
+ipcMain.handle("codemap:check-codebase-id", (_e, id: string) => checkCodebaseId(repoRoot(), id));
+ipcMain.handle("codemap:pick-folder", async () => {
+  const r = await dialog.showOpenDialog(win!, { title: "Where is this codebase checked out?", defaultPath: dirname(repoRoot()), properties: ["openDirectory"] });
+  return r.canceled ? undefined : r.filePaths[0];
 });
 ipcMain.handle("codemap:check-new-box-id", (_e, id: string) => checkNewBoxId(repoRoot(), id));
 ipcMain.handle("codemap:preview-covers", (_e, list: string[], boxId?: string) => previewCovers(repoRoot(), list, boxId));

@@ -1139,3 +1139,69 @@ ul.adapters {
   height: 11px;
   background: var(--line-planned);
 }
+
+/* Codebases */
+:root {
+  --line-cross: #2f7d8c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --line-cross: #5fb8c7;
+  }
+}
+.line-cross .react-flow__edge-path {
+  stroke: var(--line-cross);
+  stroke-dasharray: 8 3 2 3;
+  stroke-width: 2px;
+}
+.line-cross .react-flow__edge-text {
+  fill: var(--line-cross);
+  font-style: italic;
+}
+.swatch-cross {
+  border-top: 2px dashed var(--line-cross);
+}
+.box.external-codebase {
+  border-left: 4px solid var(--codebase);
+}
+.codebase-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--codebase);
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+  white-space: nowrap;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codebase-mark {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-left: 6px;
+}
+.codebase-list {
+  padding-bottom: 6px;
+}
+.codebase-list .tree-item {
+  padding-left: 12px;
+}
+.codebase-list .codebase-mark {
+  margin: 0 8px 0 0;
+}
+.codebase-list .count + .count {
+  margin-left: 6px;
+}
+.modal-narrow {
+  width: min(460px, calc(100vw - 48px));
+}
+.codebase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

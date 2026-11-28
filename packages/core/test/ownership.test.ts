@@ -14,7 +14,7 @@ const box = (id: string, covers: string[], parent?: string): Box => ({
   file: `docs/arch/${id}/x.md`,
   extra: {},
 });
-const map = (boxes: Box[]): CodeMap => ({ mapRoot: "docs/arch", systemLabel: "S", boxes, lines: [], ports: [] });
+const map = (boxes: Box[]): CodeMap => ({ mapRoot: "docs/arch", systemLabel: "S", codebases: [], boxes, lines: [], ports: [] });
 const config: Config = { mapRoot: "docs/arch", adapters: [], strict: false, include: ["app/**"], exclude: ["docs/arch/**"] };
 
 describe("resolveOwnership", () => {

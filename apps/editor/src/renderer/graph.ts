@@ -1,12 +1,36 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Box, ObservedLine, Line } from "@codemap/core";
+import type { Analysis, Box, Codebase, ObservedLine, Line } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
-export type LineStatus = "present" | "declared" | "planned" | "violation" | "uses";
+export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
+
+const CODEBASE_COLORS = ["#2f7d8c", "#b5651d", "#8a4fa3", "#3f7a3a", "#b0446a", "#4a62b5"];
+
+/** A stable colour per codebase (by its position in system.md). */
+export function codebaseColor(codebases: Codebase[], id: string | undefined): string | undefined {
+  const i = id ? codebases.findIndex((c) => c.id === id) : -1;
+  return i < 0 ? undefined : CODEBASE_COLORS[i % CODEBASE_COLORS.length];
+}
+
+/** True when the box's code lives in another repo (same rule as core's `isExternalBox`). */
+export const isExternal = (codebases: Codebase[], box: Pick<Box, "codebase">) =>
+  !!box.codebase && !codebases.find((c) => c.id === box.codebase)?.home;
+
+/** Same rule as core's `isCrossCodebaseLine`: different codebases, at least one in another repo. */
+export function isCross(boxes: Box[], codebases: Codebase[], l: { from: string; to: string }): boolean {
+  const a = boxes.find((b) => b.id === l.from);
+  const b = boxes.find((x) => x.id === l.to);
+  if (!a || !b || (a.codebase ?? "") === (b.codebase ?? "")) return false;
+  return isExternal(codebases, a) || isExternal(codebases, b);
+}
 
 export interface BoxNodeData extends Record<string, unknown> {
   box: Box;
+  /** Set for a top-level box in another codebase: its name and colour, for the badge. */
+  codebase?: { name: string; color: string };
+  /** The box's code is in another repo (top-level or nested), so it has no file count here. */
+  external: boolean;
   files: number;
   errors: number;
   warnings: number;
@@ -129,7 +153,18 @@ export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; ed
         parentId: box.parent,
         extent: box.parent ? "parent" : undefined,
         style: group ? { width: p.w, height: p.h } : { width: LEAF_W, height: leafHeight(box) },
-        data: { box, files: a.filesByBox[box.id]?.length ?? 0, errors: count(box.id, "error"), warnings: count(box.id, "warning"), group },
+        data: {
+          box,
+          files: a.filesByBox[box.id]?.length ?? 0,
+          errors: count(box.id, "error"),
+          warnings: count(box.id, "warning"),
+          group,
+          external: isExternal(a.map.codebases, box),
+          // Badge top-level boxes only; nested ones sit inside the badged box.
+          ...(box.codebase && !box.parent && isExternal(a.map.codebases, box)
+            ? { codebase: { name: a.map.codebases.find((c) => c.id === box.codebase)?.name ?? box.codebase, color: codebaseColor(a.map.codebases, box.codebase)! } }
+            : {}),
+        },
       };
     });
 
@@ -140,7 +175,7 @@ export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; ed
     if (!byId.has(l.to)) continue;
     const observed = a.observed.filter((o) => covers(l, o));
     const n = observed.reduce((s, o) => s + o.count, 0);
-    const status: LineStatus = n ? "present" : isPlanned(boxes, l) ? "planned" : "declared";
+    const status: LineStatus = n ? "present" : isPlanned(boxes, l) ? "planned" : isCross(boxes, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
     edges.push({
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,

@@ -1,4 +1,4 @@
-import type { Analysis, BoxKind, CoverPreview, DeletePlan, LineRef } from "@codemap/core";
+import type { Analysis, BoxKind, CodebaseSpec, CoverPreview, DeletePlan, LineRef } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -20,6 +20,8 @@ export interface BoxEdit {
   goal?: string;
   /** `planned`, or null to mark the box built. */
   status?: "planned" | null;
+  /** Codebase ID for a top-level box, or null for this repo. */
+  codebase?: string | null;
 }
 
 export interface NewBoxSpec {
@@ -30,6 +32,8 @@ export interface NewBoxSpec {
   covers: string[];
   status?: "planned";
   goal?: string;
+  /** Codebase ID; nested boxes inherit their parent's. */
+  codebase?: string;
 }
 
 export interface CoverResult {
@@ -74,4 +78,12 @@ export interface CodemapBridge {
   pickCovers(): Promise<CoverResult>;
   /** Covers for files or folders dropped onto the editor. */
   dropCovers(files: File[]): Promise<CoverResult>;
+  /** Add or update a codebase: name and repo go in system.md, the local path in .codemap/local.yaml. */
+  saveCodebase(spec: CodebaseSpec): Promise<void>;
+  /** Remove a codebase no box uses any more. */
+  removeCodebase(id: string): Promise<void>;
+  /** Why `id` can't be used for a new codebase, or undefined if it can. */
+  checkCodebaseId(id: string): Promise<string | undefined>;
+  /** Pick a folder (a codebase's local checkout); undefined if cancelled. */
+  pickFolder(): Promise<string | undefined>;
 }

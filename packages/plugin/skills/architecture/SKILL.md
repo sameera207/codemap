@@ -28,6 +28,11 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Planned connection**: a line to or from a planned box, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
+- **Codebase** (`codebase: <id>` on a top-level box; nested boxes inherit it): the repo the box's
+  code lives in, declared in `system.md` with its git URL. A box in another codebase isn't in this
+  repo: its `covers` are paths in that repo, checks here skip it, and its brief says where it's
+  checked out. Don't create its code in this repo. Lines to it ("across codebases") are HTTP calls,
+  queues and the like, described by their `note`.
 
 ## Commands
 

@@ -2,14 +2,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { splitFrontmatter } from "./markdown.js";
-import { BOX_KINDS, type Box, type BoxKind, type CodeMap, type Finding, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { parseCodebases, resolveBoxCodebases } from "./codebases.js";
+import { BOX_KINDS, type Box, type Codebase, type BoxKind, type CodeMap, type Finding, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
   findings: Finding[];
 }
 
-const KNOWN_BOX_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons"]);
+const KNOWN_BOX_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -117,7 +118,7 @@ function parseLines(v: unknown, from: string, file: string, findings: Finding[])
   return lines;
 }
 
-function loadBox(root: string, mapRoot: string, id: string, findings: Finding[]): Box | undefined {
+function loadBox(root: string, mapRoot: string, id: string, findings: Finding[], declared: Map<string, string>): Box | undefined {
   const file = posix.join(mapRoot, id, `${basename(id)}.md`);
   let fm: Record<string, unknown> | undefined;
   try {
@@ -150,6 +151,10 @@ function loadBox(root: string, mapRoot: string, id: string, findings: Finding[])
       box: id,
       message: `id ${String(fm.id)} does not match the folder path ${id} (box ID = folder path)`,
     });
+  }
+  if (fm.codebase !== undefined) {
+    if (typeof fm.codebase === "string" && fm.codebase.trim()) declared.set(id, fm.codebase.trim());
+    else findings.push({ check: "parse", severity: "error", file, box: id, message: "`codebase` must be the ID of a codebase in system.md" });
   }
   const kind = (fm.kind ?? "component") as BoxKind;
   if (!BOX_KINDS.includes(kind)) {
@@ -206,8 +211,9 @@ function boxIds(root: string, mapRoot: string): string[] {
 export function loadMap(root: string, mapRoot: string): LoadedMap {
   const findings: Finding[] = [];
   const boxes: Box[] = [];
+  const declaredCodebase = new Map<string, string>();
   for (const id of boxIds(root, mapRoot)) {
-    const box = loadBox(root, mapRoot, id, findings);
+    const box = loadBox(root, mapRoot, id, findings, declaredCodebase);
     if (box) boxes.push(box);
   }
   const byId = new Map(boxes.map((b) => [b.id, b]));
@@ -222,16 +228,19 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
 
   let systemFile: string | undefined;
   let systemLabel = "System";
+  let codebases: Codebase[] = [];
   const sys = posix.join(mapRoot, "system.md");
   if (existsSync(join(root, sys))) {
     systemFile = sys;
     try {
       const fm = splitFrontmatter(readFileSync(join(root, sys), "utf8")).frontmatter;
       if (typeof fm?.label === "string") systemLabel = fm.label;
+      codebases = parseCodebases(root, fm?.codebases, sys, findings);
     } catch (e) {
       findings.push({ check: "parse", severity: "error", file: sys, message: (e as Error).message });
     }
   }
+  resolveBoxCodebases(boxes, codebases, declaredCodebase, findings);
 
   const ports = boxes.flatMap((b) => b.ports);
   const portOwner = new Map<string, string>();
@@ -268,5 +277,5 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
     }
   }
 
-  return { map: { mapRoot, systemFile, systemLabel, boxes, lines, ports }, findings };
+  return { map: { mapRoot, systemFile, systemLabel, codebases, boxes, lines, ports }, findings };
 }

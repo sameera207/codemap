@@ -117,7 +117,9 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
             )}
             <div className={problem ? "text-error field-note" : "field-note"}>
               {problem ??
-                `A planned connection: it goes into ${from}'s lines with your note, and ${plannedEnd ? `building ${plannedEnd.label}` : "the build"} makes it real in the code.`}
+                (plannedEnd
+                  ? `A planned connection: it goes into ${from}'s lines with your note, and building ${plannedEnd.label} makes it real in the code.`
+                  : `A connection to another codebase: it goes into ${from}'s lines with your note. Checks here can't see it in the code (for example an HTTP call or a queue), so the note is what describes it.`)}
             </div>
           </div>
         </div>

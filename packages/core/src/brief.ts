@@ -2,8 +2,9 @@ import { resolveOwnership, isAncestor, matcher } from "./ownership.js";
 import { loadMap } from "./map.js";
 import { loadConfig } from "./config.js";
 import { listRepoFiles } from "./files.js";
-import { isPlannedLine } from "./connect.js";
-import type { Box, CodeMap, Config, Port, PortField, Line } from "./types.js";
+import { isCrossCodebaseLine, isPlannedLine } from "./connect.js";
+import { isExternalBox } from "./codebases.js";
+import type { Box, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
 /**
  * Briefs: the map as plain markdown for any planner, agent or person. `systemBrief` is a compact
@@ -59,6 +60,18 @@ function where(box: Box, files: number, hasChildren: boolean): string {
   return box.status === "planned" && files === 0 ? `${globs} (nothing there yet)` : `${globs} (${files} file${files === 1 ? "" : "s"})`;
 }
 
+function codebaseOf(map: CodeMap, box: Box): Codebase | undefined {
+  return box.codebase ? map.codebases.find((c) => c.id === box.codebase) : undefined;
+}
+
+/** `**Billing service** (git@…/billing.git), checked out at ../billing` */
+function describeCodebase(c: Codebase): string {
+  const parts = [`**${c.name}** \`${c.id}\``];
+  if (c.repo) parts.push(`(${c.repo})`);
+  parts.push(c.resolvedPath && c.found ? `checked out at \`${c.resolvedPath}\`` : c.resolvedPath ? `expected at \`${c.resolvedPath}\` (not found on this machine)` : `not checked out on this machine (set its path in \`.codemap/local.yaml\` or the editor's Codebases section)`);
+  return parts.join(" ");
+}
+
 function oneLine(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? flat.slice(0, max - 1) + "…" : flat;
@@ -78,12 +91,25 @@ export function systemBrief({ map, filesByBox }: BriefInput): string {
     "Before planning or building work in a box, run `codemap brief <box>` (or `~/.codemap/bin/codemap brief <box>`) for its goal, location, ports it can use and rules. Planned boxes are agreed but not built yet.",
     "",
   ];
+  const external = map.codebases.filter((c) => !c.home);
+  if (external.length) {
+    out.push(
+      "Boxes tagged with another codebase have their code in that repo, not this one (covers are paths in that repo, and checks here don't look at them):",
+      ...external.map((c) => `- ${describeCodebase(c)}`),
+      "",
+    );
+  }
   const planned = map.boxes.filter((b) => b.status === "planned");
   const emit = (parent: string | undefined, depth: number) => {
     for (const box of map.boxes.filter((b) => b.parent === parent)) {
       const indent = "  ".repeat(depth);
       const files = filesByBox[box.id]?.length ?? 0;
-      const tags = [box.kind !== "component" ? box.kind : "", box.status === "planned" ? "PLANNED" : "", box.dragons ? "here be dragons" : ""].filter(Boolean);
+      const tags = [
+        box.kind !== "component" ? box.kind : "",
+        box.status === "planned" ? "PLANNED" : "",
+        box.dragons ? "here be dragons" : "",
+        !box.parent && isExternalBox(map, box) ? `in ${codebaseOf(map, box)?.name ?? box.codebase}` : "",
+      ].filter(Boolean);
       const uses = box.lines.map((l) => `${l.via ? `${l.to} via ${l.via}` : l.to}${l.note ? ` (“${l.note}”)` : ""}`);
       out.push(
         `${indent}- **${box.label}** \`${box.id}\`${tags.length ? ` (${tags.join(", ")})` : ""}${box.description ? `: ${box.description}` : ""}`,
@@ -109,11 +135,15 @@ export function boxBrief({ map, filesByBox }: BriefInput, id: string): string {
   const planned = box.status === "planned";
   const out: string[] = [];
   /** Lines to or from another, planned box: part of that box's plan, not in the code yet. */
-  const plannedTag = (l: Line) => (!planned && isPlannedLine(map, l) ? " (planned)" : "");
+  const plannedTag = (l: Line) =>
+    !planned && isPlannedLine(map, l) ? " (planned)" : isCrossCodebaseLine(map, l) ? " (across codebases: not visible to checks here)" : "";
 
   out.push(`# ${box.label}${planned ? " (planned, not built yet)" : ""}`, "");
   out.push(`- Box \`${box.id}\` · ${box.kind} · defined in \`${box.file}\``);
   if (box.parent) out.push(`- Inside **${byId.get(box.parent)?.label ?? box.parent}** \`${box.parent}\``);
+  const codebase = codebaseOf(map, box);
+  const external = isExternalBox(map, box);
+  if (codebase) out.push(`- Codebase: ${describeCodebase(codebase)}${codebase.home ? " (this repo)" : ""}`);
   const nested = map.boxes.filter((b) => b.parent === id);
   if (nested.length) out.push(`- Contains: ${nested.map((b) => `**${b.label}** \`${b.id}\``).join(", ")}`);
   if (box.description) out.push(`- ${box.description}`);
@@ -122,6 +152,12 @@ export function boxBrief({ map, filesByBox }: BriefInput, id: string): string {
   if (box.goal) out.push("", "## Goal", "", box.goal);
 
   out.push("", planned ? "## Where the code goes" : "## Where the code lives", "");
+  if (external && codebase) {
+    out.push(
+      `In the **${codebase.name}** codebase, not this repo${codebase.resolvedPath ? `: paths below are relative to \`${codebase.resolvedPath}\`` : ""}. Codemap doesn't check that repo from here, so file counts and checks don't apply.`,
+      "",
+    );
+  }
   out.push(
     box.covers.length
       ? box.covers.map((c) => `- \`${c}\``).join("\n")

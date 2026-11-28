@@ -14,12 +14,14 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { BoxNode } from "./BoxNode";
-import { buildGraph, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
+import { buildGraph, isCross, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteBoxDialog } from "./DeleteBoxDialog";
 import { NewBoxDialog, type NewBoxSeed } from "./NewBoxDialog";
 import { Sidebar } from "./Sidebar";
+import { CodebaseDialog } from "./CodebaseDialog";
+import type { Codebase } from "@codemap/core";
 
 declare global {
   interface Window {
@@ -50,6 +52,9 @@ function Legend() {
         <i className="swatch swatch-planned" /> planned connection
       </span>
       <span>
+        <i className="swatch swatch-cross" /> other codebase
+      </span>
+      <span>
         <i className="swatch swatch-violation" /> violation
       </span>
       <span>
@@ -74,6 +79,8 @@ function Editor({ state }: { state: EditorState }) {
   const [creating, setCreating] = useState<NewBoxSeed>();
   const [deleting, setDeleting] = useState<string>();
   const [connecting, setConnecting] = useState<ConnectSeed>();
+  // `{ codebase: undefined }` adds a new one.
+  const [editingCodebase, setEditingCodebase] = useState<{ codebase?: Codebase }>();
   const setSelection = useCallback((sel: Selection | undefined) => {
     setSelectionRaw(sel);
     setEditing(false);
@@ -155,7 +162,14 @@ function Editor({ state }: { state: EditorState }) {
           </button>
         </div>
       </header>
-      <Sidebar analysis={analysis} selection={selection} onSelect={select} onNewBox={() => setCreating({})} onMoved={(id) => select({ kind: "box", id })} />
+      <Sidebar
+        analysis={analysis}
+        selection={selection}
+        onSelect={select}
+        onNewBox={() => setCreating({})}
+        onMoved={(id) => select({ kind: "box", id })}
+        onCodebase={(c) => setEditingCodebase({ codebase: c })}
+      />
       <main className="canvas">
         <ReactFlow
           nodes={nodes}
@@ -177,14 +191,15 @@ function Editor({ state }: { state: EditorState }) {
             if (e.detail === 2) setCreating({});
             else setSelection(undefined);
           }}
-          // Connections are drawn only while planning: at least one end must be a planned box.
+          // Connections are drawn by hand only while planning (one end is a planned box), or across
+          // codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
             !!c.source &&
             !!c.target &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source) &&
-            isPlanned(analysis.map.boxes, { from: c.source, to: c.target })
+            (isPlanned(analysis.map.boxes, { from: c.source, to: c.target }) || isCross(analysis.map.boxes, analysis.map.codebases, { from: c.source, to: c.target }))
           }
           onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}
@@ -215,6 +230,7 @@ function Editor({ state }: { state: EditorState }) {
           }}
         />
       )}
+      {editingCodebase && <CodebaseDialog analysis={analysis} codebase={editingCodebase.codebase} onClose={() => setEditingCodebase(undefined)} />}
       {connecting && (
         <ConnectDialog
           analysis={analysis}

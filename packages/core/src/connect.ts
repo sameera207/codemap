@@ -1,12 +1,14 @@
-// Planned connections: lines drawn by hand while planning, each with a note on what it means.
-// A line can be drawn only when at least one end is a planned box. Lines between built boxes
-// come from the code (checks show what it actually references), so they aren't drawn here.
+// Hand-drawn connections, each with a note on what it means: planned connections (at least one end
+// is a planned box) and connections to a box in another codebase (code here can't show those).
+// Other lines between built boxes come from the code (checks show what it actually references),
+// so they aren't drawn here.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument, YAMLMap, YAMLSeq, type Document } from "yaml";
 import { loadMap } from "./map.js";
 import { loadConfig } from "./config.js";
 import { isAncestor } from "./ownership.js";
+import { isExternalBox } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
 import type { CodeMap } from "./types.js";
 
@@ -22,6 +24,22 @@ export interface LineRef {
 /** A line is planned while either end is a planned box. */
 export function isPlannedLine(map: Pick<CodeMap, "boxes">, line: LineRef): boolean {
   return map.boxes.some((b) => (b.id === line.from || b.id === line.to) && b.status === "planned");
+}
+
+/**
+ * A line between boxes in different codebases where at least one is in another repo: checks here
+ * can't see it in the code, so it's drawn by hand, like a planned connection.
+ */
+export function isCrossCodebaseLine(map: Pick<CodeMap, "boxes" | "codebases">, line: LineRef): boolean {
+  const from = map.boxes.find((b) => b.id === line.from);
+  const to = map.boxes.find((b) => b.id === line.to);
+  if (!from || !to || (from.codebase ?? "") === (to.codebase ?? "")) return false;
+  return isExternalBox(map, from) || isExternalBox(map, to);
+}
+
+/** Drawn by hand rather than observed in code: planned, or to another codebase. */
+export function isDrawnLine(map: Pick<CodeMap, "boxes" | "codebases">, line: LineRef): boolean {
+  return isPlannedLine(map, line) || isCrossCodebaseLine(map, line);
 }
 
 const sameLine = (a: LineRef, b: LineRef) => a.from === b.from && a.to === b.to && (a.via || undefined) === (b.via || undefined);
@@ -40,8 +58,8 @@ export function connectProblem(map: CodeMap, line: LineRef): string | undefined 
   if (!to) return `no box ${line.to}`;
   if (from.id === to.id) return "a box can't connect to itself";
   if (isAncestor(from.id, to.id) || isAncestor(to.id, from.id)) return "a box and a box nested in it are already related; they don't need a line";
-  if (from.status !== "planned" && to.status !== "planned") {
-    return "both boxes are built, so their connections come from the code: checks show what it references. Connect a planned box instead";
+  if (from.status !== "planned" && to.status !== "planned" && !isCrossCodebaseLine(map, line)) {
+    return "both boxes are built in this repo, so their connections come from the code: checks show what it references. Connect a planned box, or a box in another codebase, instead";
   }
   if (line.via) {
     const known = to.ports.some((p) => p.name === line.via) || from.ports.some((p) => p.name === line.via && p.direction === "outbound");
@@ -140,11 +158,11 @@ export function setLineNote(root: string, line: LineRef, note: string): string[]
   );
 }
 
-/** Remove a planned connection. Lines between built boxes are left to the code and the map file. */
+/** Remove a planned or cross-codebase connection. Lines between built boxes are left to the code and the map file. */
 export function disconnectBoxes(root: string, line: LineRef): string[] {
   const map = loaded(root);
   if (!map.lines.some((l) => sameLine(l, line))) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
-  if (!isPlannedLine(map, line)) throw new Error("only planned connections are removed here; this line is between built boxes");
+  if (!isDrawnLine(map, line)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built boxes in this repo");
   return writeBox(root, line.from, (text) =>
     editLines(text, (lines) => {
       const i = findItem(lines, line.to, line.via);
