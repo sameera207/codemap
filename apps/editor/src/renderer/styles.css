@@ -14,6 +14,7 @@
   --dragons: #d97706;
   --line: #5b6470;
   --line-declared: #9aa1aa;
+  --line-planned: #7a68d8;
   --canvas: #fbfaf7;
   --dot: #d8d3c6;
   color-scheme: light;
@@ -36,6 +37,7 @@
     --dragons: #f0a43a;
     --line: #aab2bd;
     --line-declared: #6b7380;
+    --line-planned: #a596f2;
     --canvas: #171a1f;
     --dot: #2a2f38;
     color-scheme: dark;
@@ -406,6 +408,16 @@ button.chip {
   stroke: var(--line-declared);
   stroke-dasharray: 6 4;
 }
+.line-planned .react-flow__edge-path {
+  stroke: var(--line-planned);
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+  stroke-width: 2px;
+}
+.line-planned .react-flow__edge-text {
+  fill: var(--line-planned);
+  font-style: italic;
+}
 .line-violation .react-flow__edge-path {
   stroke: var(--error);
   stroke-dasharray: 6 4;
@@ -450,6 +462,9 @@ button.chip {
 }
 .swatch-declared {
   border-top: 2px dashed var(--line-declared);
+}
+.swatch-planned {
+  border-top: 2px dotted var(--line-planned);
 }
 .swatch-violation {
   border-top: 2px dashed var(--error);
@@ -1076,4 +1091,51 @@ ul.pilots {
 }
 .planned-note {
   margin-top: 6px;
+}
+
+/* Connect dialog */
+.connect-ends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.connect-arrow {
+  color: var(--line-planned);
+  font-weight: 600;
+}
+.connect-ends .button {
+  margin-left: auto;
+}
+.line-note {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
+.status-planned {
+  color: var(--line-planned);
+}
+/* Handles show where a connection can start while planning. */
+.react-flow__handle.connectingfrom,
+.react-flow__handle.valid {
+  background: var(--line-planned);
+}
+.button-small {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.lines li {
+  flex-wrap: wrap;
+}
+.line-item-note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  padding-left: 12px;
+}
+/* Bigger on hover, so a connection is easy to start. */
+.react-flow__node:hover .handle-default {
+  width: 11px;
+  height: 11px;
+  background: var(--line-planned);
 }

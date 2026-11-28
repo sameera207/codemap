@@ -8,13 +8,15 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  type Connection,
   type Edge,
   type Node,
 } from "@xyflow/react";
 import type { EditorState, PortolanBridge } from "../shared/state";
 import { BoxNode } from "./BoxNode";
-import { buildGraph, type BoxNodeData, type LineEdgeData } from "./graph";
+import { buildGraph, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
+import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteBoxDialog } from "./DeleteBoxDialog";
 import { NewBoxDialog, type NewBoxSeed } from "./NewBoxDialog";
 import { Sidebar } from "./Sidebar";
@@ -29,6 +31,12 @@ export type Selection = { kind: "box"; id: string } | { kind: "line"; from: stri
 
 const nodeTypes = { box: BoxNode };
 
+/** A drag between two handles: the port comes from a port handle (`port:<name>`), if either end used one. */
+function connectSeed(c: Connection): ConnectSeed {
+  const port = (h: string | null | undefined) => (h?.startsWith("port:") ? h.slice(5) : undefined);
+  return { from: c.source, to: c.target, via: port(c.targetHandle) ?? port(c.sourceHandle) };
+}
+
 function Legend() {
   return (
     <div className="legend">
@@ -37,6 +45,9 @@ function Legend() {
       </span>
       <span>
         <i className="swatch swatch-declared" /> declared, not yet in code
+      </span>
+      <span>
+        <i className="swatch swatch-planned" /> planned connection
       </span>
       <span>
         <i className="swatch swatch-violation" /> violation
@@ -62,6 +73,7 @@ function Editor({ state }: { state: EditorState }) {
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState<NewBoxSeed>();
   const [deleting, setDeleting] = useState<string>();
+  const [connecting, setConnecting] = useState<ConnectSeed>();
   const setSelection = useCallback((sel: Selection | undefined) => {
     setSelectionRaw(sel);
     setEditing(false);
@@ -100,7 +112,7 @@ function Editor({ state }: { state: EditorState }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || editing) return;
+      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "box") {
         e.preventDefault();
         setDeleting(selection.id);
@@ -108,7 +120,7 @@ function Editor({ state }: { state: EditorState }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, editing]);
+  }, [selection, creating, deleting, connecting, editing]);
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -165,7 +177,16 @@ function Editor({ state }: { state: EditorState }) {
             if (e.detail === 2) setCreating({});
             else setSelection(undefined);
           }}
-          nodesConnectable={false}
+          // Connections are drawn only while planning: at least one end must be a planned box.
+          nodesConnectable
+          isValidConnection={(c) =>
+            !!c.source &&
+            !!c.target &&
+            !isWithin(c.source, c.target) &&
+            !isWithin(c.target, c.source) &&
+            isPlanned(analysis.chart.boxes, { from: c.source, to: c.target })
+          }
+          onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}
           edgesFocusable
           fitView
@@ -191,6 +212,17 @@ function Editor({ state }: { state: EditorState }) {
           onCreated={(id) => {
             setCreating(undefined);
             setSelection({ kind: "box", id });
+          }}
+        />
+      )}
+      {connecting && (
+        <ConnectDialog
+          analysis={analysis}
+          seed={connecting}
+          onClose={() => setConnecting(undefined)}
+          onConnected={(l) => {
+            setConnecting(undefined);
+            setSelection({ kind: "line", from: l.from, to: l.to });
           }}
         />
       )}

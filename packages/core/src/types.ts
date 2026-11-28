@@ -38,6 +38,8 @@ export interface RhumbLine {
   to: string;
   /** Name of the port on `to` the dependency goes through. */
   via?: string;
+  /** What the connection means, e.g. "Orders asks Billing to invoice a paid order". */
+  note?: string;
 }
 
 /** A box on the chart: a region of code mapped to files or globs. */

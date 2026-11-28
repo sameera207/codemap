@@ -25,6 +25,9 @@ This repo has an architecture chart that lives in `docs/arch/` (or `chart_root` 
 - **Planned box** (`status: planned` + `goal`): agreed in the chart but not built yet. The `goal`
   is the brief (what it does, what it offers, what it uses); `covers` says where its code will
   go, and may match nothing yet. `/portolan:build <id>` builds one.
+- **Planned connection**: a rhumb line to or from a planned box, drawn while planning, with a
+  `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
+  order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
 
 ## Commands
 
@@ -76,7 +79,9 @@ uncommitted changes before you finish. When they report errors, fix them before 
 8. **Planned boxes are built on request.** Don't put code into a planned box unless the user
    asked you to build it (usually via `/portolan:build`). When you build one:
    - write its code only inside its `covers`;
-   - propose every rhumb line and port it needs (in it and in the boxes that will use it),
+   - build each planned connection to or from it as its `note` says: those lines are already
+     approved, so write the code on both sides (adding a port where the note implies one);
+   - propose any other rhumb line and port it needs (in it and in the boxes that will use it),
      derived from the goal and the code you'll write, and wait for approval;
    - remove `status: planned` only once your changes add no soundings errors and the box owns
      files.

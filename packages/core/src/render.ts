@@ -37,9 +37,11 @@ function node(box: Box): string {
   return `${nodeId(box.id)}${open}${quote(label)}${close}`;
 }
 
-function edge(line: RhumbLine): string {
-  const label = line.via ? `|${/^[\w .-]+$/.test(line.via) ? line.via : quote(line.via)}|` : "";
-  return `${nodeId(line.from)} -->${label} ${nodeId(line.to)}`;
+/** A line's label: its port, else its note. Planned lines (to or from a planned box) are dotted. */
+function edge(line: RhumbLine, planned: boolean): string {
+  const text = line.via ?? line.note;
+  const label = text ? `|${/^[\w .-]+$/.test(text) ? text : quote(text)}|` : "";
+  return `${nodeId(line.from)} ${planned ? "-.->" : "-->"}${label} ${nodeId(line.to)}`;
 }
 
 interface View {
@@ -77,7 +79,8 @@ function renderView(view: View): string {
   };
   for (const box of tops) emit(box, "  ");
 
-  for (const line of view.lines) out.push("  " + edge(line));
+  const planned = new Set(view.boxes.filter((b) => b.status === "planned").map((b) => b.id));
+  for (const line of view.lines) out.push("  " + edge(line, planned.has(line.from) || planned.has(line.to)));
   for (const [cls, ids] of classes) {
     out.push(`  classDef ${cls} ${CLASS_DEFS[cls]}`);
     out.push(`  class ${ids.join(",")} ${cls}`);

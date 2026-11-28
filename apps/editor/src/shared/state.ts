@@ -1,4 +1,4 @@
-import type { Analysis, BoxKind, CoverPreview, DeletePlan } from "@portolan/core";
+import type { Analysis, BoxKind, CoverPreview, DeletePlan, LineRef } from "@portolan/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every soundings run. */
 export interface EditorState {
@@ -58,6 +58,14 @@ export interface PortolanBridge {
   moveBox(id: string, parent: string | undefined): Promise<string>;
   /** Why the move can't happen, or undefined if it can. */
   checkMoveBox(id: string, parent: string | undefined): Promise<string | undefined>;
+  /** Why the two boxes can't be connected, or undefined if they can (one end must be planned). */
+  checkConnect(line: LineRef): Promise<string | undefined>;
+  /** Add a planned connection with a note on what it means. */
+  connectBoxes(line: LineRef & { note: string }): Promise<void>;
+  /** Change the note on a line; an empty note removes it. */
+  setLineNote(line: LineRef, note: string): Promise<void>;
+  /** Remove a planned connection. */
+  disconnectBoxes(line: LineRef): Promise<void>;
   /** Why `id` can't be used for a new box, or undefined if it can. */
   checkNewBoxId(id: string): Promise<string | undefined>;
   /** What a box with these covers would own; `boxId` is the box being edited or created. */

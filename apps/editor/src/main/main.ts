@@ -5,6 +5,11 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
 import {
   analyze,
   boxBrief,
+  checkConnect,
+  connectBoxes,
+  disconnectBoxes,
+  setLineNote,
+  type LineRef,
   loadBriefInput,
   checkNewBoxId,
   createBox,
@@ -190,6 +195,19 @@ ipcMain.handle("portolan:move-box", async (_e, id: string, parent?: string) => {
   return moved.id;
 });
 ipcMain.handle("portolan:check-move-box", (_e, id: string, parent?: string) => checkMoveBox(repoRoot(), id, parent || undefined));
+ipcMain.handle("portolan:check-connect", (_e, line: LineRef) => checkConnect(repoRoot(), line));
+ipcMain.handle("portolan:connect-boxes", async (_e, line: LineRef & { note: string }) => {
+  connectBoxes(repoRoot(), line);
+  await refresh();
+});
+ipcMain.handle("portolan:set-line-note", async (_e, line: LineRef, note: string) => {
+  setLineNote(repoRoot(), line, note);
+  await refresh();
+});
+ipcMain.handle("portolan:disconnect-boxes", async (_e, line: LineRef) => {
+  disconnectBoxes(repoRoot(), line);
+  await refresh();
+});
 ipcMain.handle("portolan:check-new-box-id", (_e, id: string) => checkNewBoxId(repoRoot(), id));
 ipcMain.handle("portolan:preview-covers", (_e, list: string[], boxId?: string) => previewCovers(repoRoot(), list, boxId));
 ipcMain.handle("portolan:paths-to-covers", (_e, paths: string[]) => covers(paths));
