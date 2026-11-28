@@ -9,7 +9,7 @@ export interface LoadedChart {
   findings: Finding[];
 }
 
-const KNOWN_BOX_KEYS = new Set(["portolan", "id", "label", "description", "kind", "covers", "ports", "lines", "dragons"]);
+const KNOWN_BOX_KEYS = new Set(["portolan", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -126,6 +126,12 @@ function loadBox(root: string, chartRoot: string, id: string, findings: Finding[
   if (fm.description !== undefined && typeof fm.description !== "string") {
     findings.push({ check: "parse", severity: "error", file, box: id, message: "`description` must be a string" });
   }
+  if (fm.status !== undefined && fm.status !== "planned") {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "`status` must be `planned` (or left out once the box is built)" });
+  }
+  if (fm.goal !== undefined && typeof fm.goal !== "string") {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "`goal` must be a string" });
+  }
   if (fm.portolan !== 1) {
     findings.push({ check: "parse", severity: "error", file, box: id, message: "frontmatter must declare `portolan: 1`" });
   }
@@ -161,6 +167,8 @@ function loadBox(root: string, chartRoot: string, id: string, findings: Finding[
     id,
     label: typeof fm.label === "string" ? fm.label : titleCase(id),
     ...(typeof fm.description === "string" && fm.description.trim() ? { description: fm.description.trim() } : {}),
+    ...(fm.status === "planned" ? { status: "planned" as const } : {}),
+    ...(typeof fm.goal === "string" && fm.goal.trim() ? { goal: fm.goal.trim() } : {}),
     kind: BOX_KINDS.includes(kind) ? kind : "component",
     covers: Array.isArray(covers) ? covers.map(String) : [],
     ports,

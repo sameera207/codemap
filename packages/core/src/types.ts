@@ -47,6 +47,10 @@ export interface Box {
   label: string;
   /** One-line summary of what the box is for, shown on the canvas. */
   description?: string;
+  /** `planned`: agreed in the chart but not built yet; `goal` says what to build. */
+  status?: "planned";
+  /** Free-text brief for building a planned box: what it does, what it offers and uses. */
+  goal?: string;
   kind: BoxKind;
   /** Globs, single files and `!negations`, relative to the repo root. */
   covers: string[];

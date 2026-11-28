@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadChart } from "../src/chart.js";
-import { applyBoxUpdate, checkMoveBox, checkNewBoxId, createBox, deleteBox, moveBox, retargetBoxFile, planDeleteBox, previewCovers, removeLinesTo, toCover } from "../src/edit.js";
+import { applyBoxUpdate, checkMoveBox, checkNewBoxId, createBox, deleteBox, moveBox, retargetBoxFile, updateBox, planDeleteBox, previewCovers, removeLinesTo, toCover } from "../src/edit.js";
 import { listRepoFiles } from "../src/files.js";
 import { resolveOwnership } from "../src/ownership.js";
 import { loadConfig } from "../src/config.js";
@@ -233,5 +233,49 @@ describe("removeLinesTo", () => {
     const text = "---\nid: a\nlines:\n  - { to: b, via: P }\n  - c\n  - b\n---\n# A\n";
     expect(removeLinesTo(text, "b")).toBe("---\nid: a\nlines:\n  - c\n---\n# A\n");
     expect(removeLinesTo(text, "zzz")).toBe(text);
+  });
+});
+
+describe("planned boxes", () => {
+  const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "portolan-planned-"));
+    cpSync(fixture, root, { recursive: true });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const GOAL = "Generate an invoice when an order is paid.\n\nOrders calls it; it uses Payments for refunds.";
+
+  it("creates a planned box with a multi-line goal that loads back intact", () => {
+    createBox(root, { id: "billing", label: "Billing", status: "planned", goal: GOAL + "  \n", covers: ["src/billing/**"] });
+    const text = readFileSync(join(root, "docs/arch/billing/billing.md"), "utf8");
+    expect(text).toContain("status: planned\ngoal: |\n  Generate an invoice when an order is paid.\n\n  Orders calls it;");
+    const box = loadChart(root, "docs/arch").chart.boxes.find((b) => b.id === "billing");
+    expect(box).toMatchObject({ status: "planned", goal: GOAL });
+    expect(text).toContain('billing["Billing (planned)"]');
+    expect(text).toContain("classDef planned");
+  });
+
+  it("doesn't warn about a planned box's covers matching nothing, until it's built", async () => {
+    createBox(root, { id: "billing", label: "Billing", status: "planned", goal: "x", covers: ["src/billing/**"] });
+    const stale = async () => (await analyze(root)).findings.filter((f) => f.check === "stale-cover" && f.box === "billing");
+    expect(await stale()).toEqual([]);
+    updateBox(root, "billing", { status: null });
+    expect(await stale()).toHaveLength(1);
+  });
+
+  it("sets, edits and clears status and goal in place", () => {
+    const planned = applyBoxUpdate(BOX, { status: "planned", goal: GOAL });
+    expect(planned).toContain("label: Core\nstatus: planned\ngoal: |-\n  Generate an invoice when an order is paid.\n\n  Orders");
+    expect(splitFrontmatter(planned).frontmatter).toMatchObject({ status: "planned", goal: GOAL });
+    const edited = applyBoxUpdate(planned, { goal: "One line now" });
+    expect(edited).toContain("status: planned\ngoal: One line now\nkind:");
+    expect(applyBoxUpdate(edited, { status: null, goal: "" })).toBe(BOX);
+  });
+
+  it("rejects an unknown status", () => {
+    writeFileSync(join(root, "docs/arch/orders/orders.md"), readFileSync(join(root, "docs/arch/orders/orders.md"), "utf8").replace("label: Orders", "label: Orders\nstatus: maybe"));
+    expect(loadChart(root, "docs/arch").findings.some((f) => f.check === "parse" && /status/.test(f.message))).toBe(true);
   });
 });
