@@ -2,7 +2,7 @@
 codemap: 1
 id: editor/main
 label: main
-kind: component
+kind: module
 covers:
   - "apps/editor/src/main/**"
 ---

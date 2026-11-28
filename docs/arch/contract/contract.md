@@ -3,7 +3,7 @@ codemap: 1
 id: contract
 label: Language Interface
 description: Schemas, types and validators for what adapters print
-kind: component
+kind: module
 covers:
   - "packages/contract/**"
 ports:

@@ -9,13 +9,13 @@ describe("checks on fixtures/node-sample", async () => {
   const by = (check: string) => a.findings.filter((f) => f.check === check);
 
   it("resolves ownership, nested and overlapping", () => {
-    expect(a.filesByBox.orders).toEqual(["src/orders/checkout.ts"]);
-    expect(a.filesByBox.legacy).toEqual(["src/legacy/report.ts"]);
+    expect(a.filesByComponent.orders).toEqual(["src/orders/checkout.ts"]);
+    expect(a.filesByComponent.legacy).toEqual(["src/legacy/report.ts"]);
     expect(a.unmapped).toEqual(["src/unmapped.ts"]);
   });
 
   it("flags an undeclared line", () => {
-    expect(by("boundary")).toMatchObject([{ box: "orders", target: "notifications", file: "src/orders/checkout.ts", line: 2, severity: "error" }]);
+    expect(by("boundary")).toMatchObject([{ component: "orders", target: "notifications", file: "src/orders/checkout.ts", line: 2, severity: "error" }]);
   });
 
   it("allows declared lines and library imports", () => {
@@ -24,14 +24,14 @@ describe("checks on fixtures/node-sample", async () => {
   });
 
   it("enforces library and external kind rules", () => {
-    expect(by("library")).toMatchObject([{ box: "shared", target: "orders" }]);
-    expect(by("external")).toMatchObject([{ box: "orders", target: "stripe", line: 4 }]);
+    expect(by("library")).toMatchObject([{ component: "shared", target: "orders" }]);
+    expect(by("external")).toMatchObject([{ component: "orders", target: "stripe", line: 4 }]);
   });
 
   it("reports overlap, unmapped and stale covers", () => {
-    expect(by("overlap")).toMatchObject([{ box: "legacy", target: "orders", file: "src/orders/old.ts" }]);
+    expect(by("overlap")).toMatchObject([{ component: "legacy", target: "orders", file: "src/orders/old.ts" }]);
     expect(by("unmapped")).toMatchObject([{ file: "src/unmapped.ts", severity: "warning" }]);
-    expect(by("stale-cover")).toMatchObject([{ box: "legacy" }]);
+    expect(by("stale-cover")).toMatchObject([{ component: "legacy" }]);
   });
 
   it("has up-to-date Mermaid and a valid map", () => {
@@ -47,7 +47,7 @@ describe("checks on fixtures/node-sample", async () => {
     expect(old.findings.map((f) => f.check)).toEqual(["overlap"]);
   });
 
-  it("promotes warnings in strict mode, except in dragon boxes", async () => {
+  it("promotes warnings in strict mode, except in dragon components", async () => {
     const strict = await analyze(fixture, { strict: true });
     expect(strict.findings.find((f) => f.check === "unmapped")?.severity).toBe("error");
     expect(strict.findings.find((f) => f.check === "stale-cover")?.severity).toBe("warning");

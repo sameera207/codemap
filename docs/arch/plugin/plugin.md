@@ -3,7 +3,7 @@ codemap: 1
 id: plugin
 label: Claude Code Plugin
 description: Architecture skill, check hooks and /codemap:* commands
-kind: component
+kind: module
 covers:
   - "packages/plugin/**"
 lines:

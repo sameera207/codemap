@@ -18,8 +18,8 @@ The thin slice needed to build Codemap with Codemap, running locally (no CI yet)
 - [x] Node adapter: edges (TS compiler API, workspace packages mapped to source), signatures
 - [x] Plugin: architecture skill, `PostToolUse` + `Stop` check hooks, `/codemap:check|open|init`,
       local marketplace
-- [x] Read-only editor: canvas (auto-layout, nested boxes, ports as handles, line states,
-      ref-count thickness), box tree + Unmapped, inspector (files/ports/health), live updates
+- [x] Read-only editor: canvas (auto-layout, nested components, ports as handles, line states,
+      ref-count thickness), component tree + Unmapped, inspector (files/ports/health), live updates
 - [x] `pnpm install:local`: pinned CLI + adapter in `~/.codemap`
 - [x] Codemap's own map in `docs/arch/`
 - [x] Fixture repo with known violations; Vitest suites
@@ -29,17 +29,17 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M0 — Foundations (this repo)
 - [x] Monorepo scaffold (pnpm, Turborepo, Changesets)
-- [x] Align `packages/core` types with the spec (Box kinds, Port as separate entity, Line `via`) — D8, D10
+- [x] Align `packages/core` types with the spec (Component kinds, Port as separate entity, Line `via`) — D8, D10
 - [x] Add test runner (Vitest) to the Turbo pipeline
 - [ ] Lint
 - [ ] CI: build + test on PR
 
 ## M1 — Map model & renderer (`@codemap/core`)
-- [x] Parse `docs/arch/**` box files (frontmatter) into a map model; box ID = folder path
+- [x] Parse `docs/arch/**` component files (frontmatter) into a map model; component ID = folder path
 - [x] Parse port files (`ports/*.yaml`) + type system
 - [x] Validate: overlap, stale covers, unknown references
-- [x] Glob ownership resolver (`covers`, negations, single files) → `fileToBox` map
-- [x] Mermaid renderer per box `.md` + `system.md` (shapes per kind, `classDef` states)
+- [x] Glob ownership resolver (`covers`, negations, single files) → `fileToComponent` map
+- [x] Mermaid renderer per component `.md` + `system.md` (shapes per kind, `classDef` states)
 - [x] Preserve human notes; rewrite only between `codemap:generated` markers
 - [x] `codemap render` + "Mermaid out of date" check
 - [x] Dogfood: `docs/arch/` for Codemap itself in the new format
@@ -70,12 +70,12 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M5 — Claude Code plugin (`@codemap/plugin`)
 - [ ] Plugin manifest; adapter manager (`codemap adapters install`, global cache)
-- [ ] `/codemap init` — detect adapters, create `.codemap/`, propose boxes from reference graph
+- [ ] `/codemap init` — detect adapters, create `.codemap/`, propose components from reference graph
 - [x] Hooks: `PostToolUse` → `check --files <edited>`; `Stop` → render + `check --changed`
 - [x] Architecture skill (SPEC §9.2 rules)
 - [ ] Plan execution from `.codemap/pending/plan.json`
 - [ ] `/codemap check`, `/codemap plan`
-- [ ] Optional MCP server: `which_box`, `get_port`, `list_lines`, `check`
+- [ ] Optional MCP server: `which_component`, `get_port`, `list_lines`, `check`
 
 ## M6 — Ports & contracts
 - [ ] Interface generators: TS, Python, Elixir, Ruby (+ RBS)
@@ -88,25 +88,25 @@ editing in the editor, `plan.json` handoff, MCP server.
 ## M7 — Editor (`@codemap/editor`)
 - [ ] Electron shell; launch via `/codemap open` and standalone (draftflow pattern)
 - [ ] Canvas: pan/zoom/fit/minimap/auto-layout (React Flow); layout in `.codemap/layout.json`
-- [ ] Box tree + Unmapped bucket (drag to assign; one-click "new box with this file/folder" done)
-- [x] Rename boxes (label) and edit descriptions from the inspector
-- [x] Create boxes (name, ID, kind, parent, description) and edit `covers` with live match count,
+- [ ] Component tree + Unmapped bucket (drag to assign; one-click "new component with this file/folder" done)
+- [x] Rename components (label) and edit descriptions from the inspector
+- [x] Create components (name, ID, kind, parent, description) and edit `covers` with live match count,
       overlap preview, file/folder picker, Finder drop and unmapped suggestions
-- [x] Delete boxes (map folder + lines to it; source files stay and become unmapped)
-- [x] Move boxes inside others (Edit form or sidebar drag); folder and every ID reference follow
-- [x] Planned boxes: `status: planned` + `goal`, created and edited in the editor, built by
+- [x] Delete components (map folder + lines to it; source files stay and become unmapped)
+- [x] Move components inside others (Edit form or sidebar drag); folder and every ID reference follow
+- [x] Planned components: `status: planned` + `goal`, created and edited in the editor, built by
       Claude with `/codemap:build <id>` (proposes files, ports and lines; marks built when clear)
-- [x] `codemap brief [box]` + context hooks: a box index at session start, and the briefs of the
-      area a prompt is about (named boxes, mentioned paths), so any planning skill works in context; editor **Copy brief** alongside **Build with Codemap**; the Stop hook hands
-      back changed files no box covers so Claude moves them into place
-- [ ] Edit kinds; rename box IDs
+- [x] `codemap brief [component]` + context hooks: a component index at session start, and the briefs of the
+      area a prompt is about (named components, mentioned paths), so any planning skill works in context; editor **Copy brief** alongside **Build with Codemap**; the Stop hook hands
+      back changed files no component covers so Claude moves them into place
+- [ ] Edit kinds; rename component IDs
 - [ ] Ports as border handles; port-to-port lines
 - [ ] Port contract editor
 - [ ] Checks overlay (violation, breaking and non-breaking change states; thickness = ref count)
 - [ ] Contract change review screen (approve breaking changes / keep non-breaking only / discard)
 - [ ] Write `.codemap/pending/plan.json`; file watching for live agent changes
 
-## M8 — Kinds beyond `component`
+## M8 — Kinds beyond `module`
 - [ ] `database` (table ownership) — highest value on the monolith
 - [ ] `external` (SDK import restriction)
 - [ ] `http_api` (routes diff, OpenAPI export)

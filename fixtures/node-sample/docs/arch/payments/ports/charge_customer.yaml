@@ -1,6 +1,6 @@
 codemap: 1
 name: ChargeCustomer
-box: payments
+component: payments
 direction: inbound
 version: 1.0.0
 implemented_by:

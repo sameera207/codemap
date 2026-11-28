@@ -2,7 +2,7 @@
 codemap: 1
 id: editor/renderer
 label: renderer
-kind: component
+kind: module
 covers:
   - "apps/editor/src/renderer/**"
 ---

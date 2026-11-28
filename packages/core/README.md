@@ -6,5 +6,5 @@ boundary checker), plus the `codemap` CLI. See the root README for the commands.
 ```ts
 import { analyze } from "@codemap/core";
 const a = await analyze(repoRoot, { files: ["src/a.ts"] });
-a.findings; a.observed; a.filesByBox; a.unmapped;
+a.findings; a.observed; a.filesByComponent; a.unmapped;
 ```

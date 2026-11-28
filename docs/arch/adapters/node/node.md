@@ -3,7 +3,7 @@ codemap: 1
 id: adapters/node
 label: Node Package
 description: Reference adapter for Node/TypeScript, built on the TS compiler API
-kind: component
+kind: module
 covers:
   - "adapters/node/**"
 lines:

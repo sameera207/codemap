@@ -3,13 +3,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { boxBrief, fileBrief, findBox, loadBriefInput, systemBrief } from "./brief.js";
+import { componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
 import { loadMap } from "./map.js";
 import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
-import { analyze, whichBox, type Analysis } from "./analyze.js";
+import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
+import { analyze, whichComponent, type Analysis } from "./analyze.js";
 import type { Finding } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -21,18 +22,18 @@ Commands:
   check              Run checks (exit 1 on errors)
     --changed          only files changed vs HEAD (plus untracked)
     --files <f...>     only these files
-    --strict           warnings fail too (except boxes with dragons)
+    --strict           warnings fail too (except components with dragons)
     --format text|json
   render             Regenerate every Mermaid block
     --check            don't write; exit 1 if anything is out of date
-  which <file>       Print the box that owns a file
+  which <file>       Print the component that owns a file
   map                Print the full analysis as JSON (map, ownership, edges, findings)
-  brief [box]        Print the map as markdown for planners and agents: a map of every box,
-                     or one box's goal, location, ports, dependencies and rules (ID or label)
+  brief [component]        Print the map as markdown for planners and agents: a map of every component,
+                     or one component's goal, location, ports, dependencies and rules (ID or label)
     --out <file>       write it to a file instead
-    --list             list boxes (id, label, status); with --format json for scripts
-    --file <path>      a short card for a file: its box, what it may depend on, who uses it
-                       (or, if no box covers it, where each box's code lives); --format json
+    --list             list components (id, label, status); with --format json for scripts
+    --file <path>      a short card for a file: its component, what it may depend on, who uses it
+                       (or, if no component covers it, where each component's code lives); --format json
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
@@ -106,7 +107,7 @@ function printText(a: Analysis): void {
     for (const f of fs.slice(0, MAX_PER_CHECK)) console.log(`  ${f.message}`);
     if (fs.length > MAX_PER_CHECK) console.log(`  … and ${fs.length - MAX_PER_CHECK} more`);
   }
-  const scope = a.scope ? `${a.scope.length} changed file(s)` : `${a.map.boxes.length} boxes`;
+  const scope = a.scope ? `${a.scope.length} changed file(s)` : `${a.map.components.length} components`;
   const verdict = errors.length ? "✖ checks failed" : "✔ checks clear";
   console.log(`${verdict}: ${errors.length} error(s), ${warnings.length} warning(s) · ${scope} · ${a.edges.length} references · ${a.durationMs}ms`);
 }
@@ -160,9 +161,9 @@ async function which(args: Args): Promise<number> {
   const { map } = loadMap(root, config.mapRoot);
   const { resolveOwnership } = await import("./ownership.js");
   const { owner } = resolveOwnership(map, [file], config);
-  const box = owner.get(file);
-  console.log(box ?? "(unmapped)");
-  return box ? 0 : 1;
+  const component = owner.get(file);
+  console.log(component ?? "(unmapped)");
+  return component ? 0 : 1;
 }
 
 async function map(args: Args): Promise<number> {
@@ -195,12 +196,9 @@ function init(args: Args): number {
     );
     console.log(`created ${CONFIG_FILE}`);
   }
-  const gitignore = join(root, ".gitignore");
-  const ignoreLine = `${STATE_DIR}/pending/`;
-  const current = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
-  if (!current.split("\n").includes(ignoreLine)) {
-    writeFileSync(gitignore, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${ignoreLine}\n`);
-  }
+  // Pending handoffs and per-machine codebase paths stay out of git.
+  ensureIgnored(root, `${STATE_DIR}/pending/`);
+  ensureIgnored(root, LOCAL_FILE);
   const config = loadConfig(root);
   const changed = writeRendered(root, renderMap(root, loadMap(root, config.mapRoot).map));
   for (const f of changed) console.log(`rendered ${f}`);
@@ -273,20 +271,20 @@ async function brief(args: Args): Promise<number> {
     return 0;
   }
   if (args.flags.has("list")) {
-    const boxes = input.map.boxes.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
-    if (flag(args, "format") === "json") console.log(JSON.stringify(boxes));
-    else for (const b of boxes) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
+    const components = input.map.components.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
+    if (flag(args, "format") === "json") console.log(JSON.stringify(components));
+    else for (const b of components) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
     return 0;
   }
   const ref = args.positional[0];
   let text: string;
   if (ref) {
-    const box = findBox(input.map, ref);
-    if (!box) {
-      console.error(`codemap: no box ${ref}. Boxes: ${input.map.boxes.map((b) => b.id).join(", ")}`);
+    const component = findComponent(input.map, ref);
+    if (!component) {
+      console.error(`codemap: no component ${ref}. Components: ${input.map.components.map((b) => b.id).join(", ")}`);
       return 2;
     }
-    text = boxBrief(input, box.id);
+    text = componentBrief(input, component.id);
   } else text = systemBrief(input);
   const out = flag(args, "out");
   if (out) {

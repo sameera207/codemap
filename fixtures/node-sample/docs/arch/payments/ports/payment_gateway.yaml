@@ -1,6 +1,6 @@
 codemap: 1
 name: PaymentGateway
-box: payments
+component: payments
 direction: outbound
 version: 1.0.0
 operations:

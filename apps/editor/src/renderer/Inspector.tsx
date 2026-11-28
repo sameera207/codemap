@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Analysis, Box, Finding, PortField } from "@codemap/core";
-import type { BoxEdit, EditorState } from "../shared/state";
+import type { Analysis, Component, Codebase, Finding, PortField } from "@codemap/core";
+import type { ComponentEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
-import { KIND_LABEL } from "./BoxNode";
+import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
-import type { NewBoxSeed } from "./NewBoxDialog";
-import { covers, isPlanned, type LineStatus } from "./graph";
+import type { NewComponentSeed } from "./NewComponentDialog";
+import { codebaseColor, covers, isCross, isExternal, isPlanned, type LineStatus } from "./graph";
 
 interface Props {
-  onNewBox(seed: NewBoxSeed): void;
+  onNewComponent(seed: NewComponentSeed): void;
   onDelete(id: string): void;
   editing: boolean;
   setEditing(v: boolean): void;
@@ -22,6 +22,7 @@ const STATUS_LABEL: Record<LineStatus, string> = {
   present: "declared · present in code",
   declared: "declared · not yet in code",
   planned: "planned connection · not built yet",
+  cross: "connection to another codebase · not checked here",
   violation: "undeclared · violation",
   uses: "library use",
 };
@@ -40,7 +41,7 @@ function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel
           <span className="finding-check">{f.check}</span>
           <span className="finding-msg">{f.message}</span>
           {f.target && (
-            <button className="link" onClick={() => onSelect({ kind: "box", id: f.target! })}>
+            <button className="link" onClick={() => onSelect({ kind: "component", id: f.target! })}>
               → {f.target}
             </button>
           )}
@@ -50,46 +51,50 @@ function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel
   );
 }
 
-/** Box title + description, with an inline form that writes `label` / `description` to the frontmatter. */
-function BoxHeader({
-  box,
+/** Component title + description, with an inline form that writes `label` / `description` to the frontmatter. */
+function ComponentHeader({
+  component,
   files,
   editing,
   setEditing,
   onDelete,
-  boxes,
+  components,
+  codebases,
   mapRoot,
   onMoved,
 }: {
-  box: Box;
+  codebases: Codebase[];
+  component: Component;
   files: number;
   editing: boolean;
   setEditing(v: boolean): void;
   onDelete(id: string): void;
-  boxes: Box[];
+  components: Component[];
   mapRoot: string;
   onMoved(id: string): void;
 }) {
-  const [label, setLabel] = useState(box.label);
-  const [parent, setParent] = useState(box.parent ?? "");
-  const [planned, setPlanned] = useState(box.status === "planned");
-  const [goal, setGoal] = useState(box.goal ?? "");
+  const [label, setLabel] = useState(component.label);
+  const [parent, setParent] = useState(component.parent ?? "");
+  const [planned, setPlanned] = useState(component.status === "planned");
+  const [goal, setGoal] = useState(component.goal ?? "");
+  const [codebase, setCodebase] = useState(component.codebase ?? "");
   const [copied, setCopied] = useState<"build" | "brief">();
   const [moveProblem, setMoveProblem] = useState<string>();
-  const moving = parent !== (box.parent ?? "");
-  const newId = parent ? `${parent}/${box.id.split("/").pop()}` : box.id.split("/").pop()!;
-  const [description, setDescription] = useState(box.description ?? "");
+  const moving = parent !== (component.parent ?? "");
+  const newId = parent ? `${parent}/${component.id.split("/").pop()}` : component.id.split("/").pop()!;
+  const [description, setDescription] = useState(component.description ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const labelRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!editing) return;
-    setLabel(box.label);
-    setDescription(box.description ?? "");
-    setParent(box.parent ?? "");
-    setPlanned(box.status === "planned");
-    setGoal(box.goal ?? "");
+    setLabel(component.label);
+    setDescription(component.description ?? "");
+    setParent(component.parent ?? "");
+    setPlanned(component.status === "planned");
+    setGoal(component.goal ?? "");
+    setCodebase(component.codebase ?? "");
     setError(undefined);
     labelRef.current?.select();
   }, [editing]);
@@ -97,27 +102,29 @@ function BoxHeader({
   useEffect(() => {
     if (!moving) return setMoveProblem(undefined);
     let live = true;
-    void window.codemap.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
+    void window.codemap.checkMoveComponent(component.id, parent || undefined).then((p) => live && setMoveProblem(p));
     return () => {
       live = false;
     };
-  }, [parent, moving, box.id]);
+  }, [parent, moving, component.id]);
 
   const save = async () => {
-    const update: BoxEdit = {};
-    if (label.trim() !== box.label) update.label = label;
-    if (description.trim() !== (box.description ?? "")) update.description = description;
-    if (planned !== (box.status === "planned")) update.status = planned ? "planned" : null;
-    if (goal.trim() !== (box.goal ?? "")) update.goal = goal;
+    const update: ComponentEdit = {};
+    if (label.trim() !== component.label) update.label = label;
+    if (description.trim() !== (component.description ?? "")) update.description = description;
+    if (planned !== (component.status === "planned")) update.status = planned ? "planned" : null;
+    if (goal.trim() !== (component.goal ?? "")) update.goal = goal;
+    // Only a component at the top level picks its codebase; inside another component it takes that component's.
+    if (!parent && codebase !== (component.codebase ?? "")) update.codebase = codebase || null;
     if (!Object.keys(update).length && !moving) return setEditing(false);
     if (moving && moveProblem) return;
     setSaving(true);
     try {
-      // Move first, so the label/description edit lands on the box's new file.
-      const id = moving ? await window.codemap.moveBox(box.id, parent || undefined) : box.id;
-      if (Object.keys(update).length) await window.codemap.updateBox(id, update);
+      // Move first, so the label/description edit lands on the component's new file.
+      const id = moving ? await window.codemap.moveComponent(component.id, parent || undefined) : component.id;
+      if (Object.keys(update).length) await window.codemap.updateComponent(id, update);
       setEditing(false);
-      if (id !== box.id) onMoved(id);
+      if (id !== component.id) onMoved(id);
     } catch (e) {
       // Electron prefixes IPC errors with the channel; keep just the message.
       setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -128,7 +135,7 @@ function BoxHeader({
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") setEditing(false);
     // The goal is multi-line: Enter adds a line there; Cmd/Ctrl+Enter saves.
-    const inGoal = (e.target as HTMLElement).id === "box-goal";
+    const inGoal = (e.target as HTMLElement).id === "component-goal";
     if (e.key === "Enter" && !e.shiftKey && (!inGoal || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void save();
@@ -139,13 +146,13 @@ function BoxHeader({
     return (
       <header className="inspector-head">
         <div className="edit-form" onKeyDown={onKey}>
-          <label htmlFor="box-label">Label</label>
-          <input id="box-label" ref={labelRef} value={label} onChange={(e) => setLabel(e.target.value)} disabled={saving} />
-          <label htmlFor="box-desc">Description</label>
+          <label htmlFor="component-label">Label</label>
+          <input id="component-label" ref={labelRef} value={label} onChange={(e) => setLabel(e.target.value)} disabled={saving} />
+          <label htmlFor="component-desc">Description</label>
           <textarea
-            id="box-desc"
+            id="component-desc"
             value={description}
-            placeholder="One line: what this box is for"
+            placeholder="One line: what this component is for"
             onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, " "))}
             disabled={saving}
           />
@@ -157,23 +164,23 @@ function BoxHeader({
           </label>
           {(planned || goal) && (
             <>
-              <label htmlFor="box-goal">Goal</label>
+              <label htmlFor="component-goal">Goal</label>
               <textarea
-                id="box-goal"
+                id="component-goal"
                 className="goal-input"
                 rows={5}
                 value={goal}
-                placeholder="What should this box do? What should it offer other boxes, and what should it use?"
+                placeholder="What should this component do? What should it offer other components, and what should it use?"
                 onChange={(e) => setGoal(e.target.value)}
                 disabled={saving}
               />
             </>
           )}
-          <label htmlFor="box-parent">Inside</label>
-          <select id="box-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
+          <label htmlFor="component-parent">Inside</label>
+          <select id="component-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
             <option value="">Top level</option>
-            {boxes
-              .filter((b) => b.id !== box.id && !b.id.startsWith(box.id + "/"))
+            {components
+              .filter((b) => b.id !== component.id && !b.id.startsWith(component.id + "/"))
               .map((b) => (
                 <option key={b.id} value={b.id}>
                   {"  ".repeat(b.id.split("/").length - 1)}
@@ -181,11 +188,21 @@ function BoxHeader({
                 </option>
               ))}
           </select>
+          <label htmlFor="component-codebase">Codebase</label>
+          {parent ? (
+            <div className="field-note">
+              Same as {components.find((b) => b.id === parent)?.label ?? parent}:{" "}
+              <b>{codebases.find((c) => c.id === components.find((b) => b.id === parent)?.codebase)?.name ?? "this repo"}</b>. Nested components use their
+              parent's codebase.
+            </div>
+          ) : (
+            <CodebaseSelect id="component-codebase" codebases={codebases} value={codebase} onChange={setCodebase} disabled={saving} />
+          )}
           {moving && (
             <div className={moveProblem ? "text-error field-note" : "field-note"}>
               {moveProblem ?? (
                 <>
-                  Moves to <code>{mapRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested boxes, ports and other boxes' lines
+                  Moves to <code>{mapRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested components, ports and other components' lines
                   follow.
                 </>
               )}
@@ -202,7 +219,7 @@ function BoxHeader({
           </div>
           {!moving && (
             <div className="inspector-sub">
-              ID <code>{box.id}</code> stays the same; saved to <code>{box.file}</code>.
+              ID <code>{component.id}</code> stays the same; saved to <code>{component.file}</code>.
             </div>
           )}
         </div>
@@ -213,33 +230,34 @@ function BoxHeader({
     <header className="inspector-head">
       <div className="inspector-title-row">
         <div className="inspector-title">
-          {box.label}
-          {box.dragons && <span className="dragons-mark"> ⚠ here be dragons</span>}
+          {component.label}
+          {component.dragons && <span className="dragons-mark"> ⚠ here be dragons</span>}
         </div>
-        <button className="button button-quiet" onClick={() => setEditing(true)} title="Rename or describe this box">
+        <button className="button button-quiet" onClick={() => setEditing(true)} title="Rename or describe this component">
           Edit
         </button>
-        <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(box.id)} title="Delete this box (source files stay)">
+        <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(component.id)} title="Delete this component (source files stay)">
           Delete
         </button>
       </div>
       <div className="inspector-sub">
-        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} file{files === 1 ? "" : "s"}
+        <code>{component.id}</code> · {KIND_LABEL[component.kind]} · {isExternal(codebases, component) ? "other repo" : `${files} file${files === 1 ? "" : "s"}`}
       </div>
-      <div className={`inspector-desc ${box.description ? "" : "empty-desc"}`}>{box.description ?? "No description."}</div>
-      {box.status === "planned" && (
+      {component.codebase && <CodebaseLine codebases={codebases} component={component} />}
+      <div className={`inspector-desc ${component.description ? "" : "empty-desc"}`}>{component.description ?? "No description."}</div>
+      {component.status === "planned" && (
         <div className="planned-panel">
           <div className="planned-head">
             <span className="planned-badge">planned</span>
             <span className="field-note">Not built yet</span>
           </div>
-          {box.goal ? <div className="goal-text">{box.goal}</div> : <div className="empty-desc">No goal yet. Click Edit to describe what to build.</div>}
+          {component.goal ? <div className="goal-text">{component.goal}</div> : <div className="empty-desc">No goal yet. Click Edit to describe what to build.</div>}
           <div className="edit-actions">
             <button
               className="button"
-              disabled={!box.goal}
+              disabled={!component.goal}
               onClick={async () => {
-                await window.codemap.copyText(`/codemap:build ${box.id}`);
+                await window.codemap.copyText(`/codemap:build ${component.id}`);
                 setCopied("build");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
@@ -250,7 +268,7 @@ function BoxHeader({
             <button
               className="button button-quiet"
               onClick={async () => {
-                await window.codemap.copyBrief(box.id);
+                await window.codemap.copyBrief(component.id);
                 setCopied("brief");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
@@ -262,40 +280,99 @@ function BoxHeader({
           <div className="field-note planned-note">
             {copied === "build" ? (
               <>
-                Copied <code>/codemap:build {box.id}</code>: paste it into Claude Code.
+                Copied <code>/codemap:build {component.id}</code>: paste it into Claude Code.
               </>
             ) : copied === "brief" ? (
-              <>Copied the brief: paste it into your planner, or run <code>codemap brief {box.id}</code>.</>
+              <>Copied the brief: paste it into your planner, or run <code>codemap brief {component.id}</code>.</>
             ) : (
               <>
-                Build it with Codemap, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
-                works with other boxes, drag from its right edge to another box (or from another box to it) and describe the connection.
+                Build it with Codemap, or hand the brief to another skill. Claude also gets it when a prompt names this component. To say how it
+                works with other components, drag from its right edge to another component (or from another component to it) and describe the connection.
               </>
             )}
           </div>
         </div>
       )}
-      {box.status !== "planned" && box.goal && (
+      {component.status !== "planned" && component.goal && (
         <details className="goal-details">
           <summary>Goal</summary>
-          <div className="goal-text">{box.goal}</div>
+          <div className="goal-text">{component.goal}</div>
         </details>
       )}
     </header>
   );
 }
 
-function BoxInspector({
+/** "This repo" plus each declared codebase. */
+export function CodebaseSelect({
+  id,
+  codebases,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  codebases: Codebase[];
+  value: string;
+  onChange(v: string): void;
+  disabled?: boolean;
+}) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">This repo</option>
+      {codebases
+        .filter((c) => !c.home)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      {codebases
+        .filter((c) => c.home)
+        .map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} (this repo)
+          </option>
+        ))}
+    </select>
+  );
+}
+
+/** Where a component's code lives when it names a codebase: its name, repo URL and local checkout. */
+function CodebaseLine({ codebases, component }: { codebases: Codebase[]; component: Component }) {
+  const c = codebases.find((x) => x.id === component.codebase);
+  if (!c) return null;
+  return (
+    <div className="inspector-sub codebase-chip">
+      <span className="codebase-mark" style={{ margin: 0, background: c.home ? "var(--muted)" : codebaseColor(codebases, c.id) }} />
+      <span>
+        {c.home ? "In" : "Code lives in"} <b>{c.name}</b>
+        {c.home ? " (this repo)" : ""}
+        {c.repo ? <> · <code>{c.repo}</code></> : null}
+        {!c.home &&
+          (c.found ? (
+            <> · checked out at <code>{c.localPath}</code></>
+          ) : c.localPath ? (
+            <> · <code>{c.localPath}</code> not found on this machine</>
+          ) : (
+            " · not checked out on this machine"
+          ))}
+      </span>
+    </div>
+  );
+}
+
+function ComponentInspector({
   state,
   analysis,
   id,
   onSelect,
   editing,
   setEditing,
-  onNewBox,
+  onNewComponent,
   onDelete,
 }: {
-  onNewBox(seed: NewBoxSeed): void;
+  onNewComponent(seed: NewComponentSeed): void;
   onDelete(id: string): void;
   state: EditorState;
   analysis: Analysis;
@@ -308,34 +385,42 @@ function BoxInspector({
   const [draftCovers, setDraftCovers] = useState<string[]>();
   const [savingCovers, setSavingCovers] = useState(false);
   const [coversError, setCoversError] = useState<string>();
-  const box = analysis.map.boxes.find((b) => b.id === id);
-  if (!box) return <div className="empty">Box {id} no longer exists.</div>;
-  const files = analysis.filesByBox[id] ?? [];
-  const own = analysis.findings.filter((f) => f.box === id);
-  const incoming = analysis.findings.filter((f) => f.target === id && f.box !== id);
+  const component = analysis.map.components.find((b) => b.id === id);
+  if (!component) return <div className="empty">Component {id} no longer exists.</div>;
+  const files = analysis.filesByComponent[id] ?? [];
+  const externalName = isExternal(analysis.map.codebases, component) ? (analysis.map.codebases.find((c) => c.id === component.codebase)?.name ?? component.codebase) : undefined;
+  const own = analysis.findings.filter((f) => f.component === id);
+  const incoming = analysis.findings.filter((f) => f.target === id && f.component !== id);
   const outLines = analysis.map.lines.filter((l) => l.from === id);
   const inLines = analysis.map.lines.filter((l) => l.to === id);
   const lineStatus = (from: string, to: string) => {
     const l = analysis.map.lines.find((x) => x.from === from && x.to === to)!;
-    return analysis.observed.some((o) => covers(l, o)) ? "present" : isPlanned(analysis.map.boxes, l) ? "planned" : "declared";
+    return analysis.observed.some((o) => covers(l, o))
+      ? "present"
+      : isPlanned(analysis.map.components, l)
+        ? "planned"
+        : isCross(analysis.map.components, analysis.map.codebases, l)
+          ? "cross"
+          : "declared";
   };
 
   return (
     <>
-      <BoxHeader
-        box={box}
+      <ComponentHeader
+        component={component}
         files={files.length}
         editing={editing}
         setEditing={setEditing}
         onDelete={onDelete}
-        boxes={analysis.map.boxes}
+        components={analysis.map.components}
+        codebases={analysis.map.codebases}
         mapRoot={analysis.config.mapRoot}
-        onMoved={(newId) => onSelect({ kind: "box", id: newId })}
+        onMoved={(newId) => onSelect({ kind: "component", id: newId })}
       />
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {t === "files" ? "Files" : t === "ports" ? `Ports (${box.ports.length})` : `Health (${own.length + incoming.length})`}
+            {t === "files" ? "Files" : t === "ports" ? `Ports (${component.ports.length})` : `Health (${own.length + incoming.length})`}
           </button>
         ))}
       </div>
@@ -345,7 +430,7 @@ function BoxInspector({
             <div className="label label-row">
               <span>Covers</span>
               {!draftCovers && (
-                <button className="link" onClick={() => setDraftCovers(box.covers)}>
+                <button className="link" onClick={() => setDraftCovers(component.covers)}>
                   Edit
                 </button>
               )}
@@ -355,10 +440,11 @@ function BoxInspector({
                 <CoversEditor
                   covers={draftCovers}
                   onChange={setDraftCovers}
-                  boxId={id}
+                  external={externalName}
+                  componentId={id}
                   unmapped={analysis.unmapped}
                   disabled={savingCovers}
-                  labels={Object.fromEntries(analysis.map.boxes.map((b) => [b.id, b.label]))}
+                  labels={Object.fromEntries(analysis.map.components.map((b) => [b.id, b.label]))}
                 />
                 <div className="edit-actions">
                   <button
@@ -368,7 +454,7 @@ function BoxInspector({
                       setSavingCovers(true);
                       setCoversError(undefined);
                       try {
-                        await window.codemap.updateBox(id, { covers: draftCovers });
+                        await window.codemap.updateComponent(id, { covers: draftCovers });
                         setDraftCovers(undefined);
                       } catch (e) {
                         setCoversError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -387,19 +473,20 @@ function BoxInspector({
               </>
             ) : (
               <>
-                {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
+                {component.covers.length === 0 && <div className="empty">No covers: a grouping component.</div>}
+                {externalName && component.covers.length > 0 && <div className="field-note">Paths in the {externalName} repo; not checked from here.</div>}
                 <ul className="covers">
                   {(state.coverStats[id] ?? []).map((c) => (
-                    <li key={c.glob} className={c.count === 0 && box.status !== "planned" ? "stale" : ""}>
+                    <li key={c.glob} className={c.count === 0 && component.status !== "planned" && !externalName ? "stale" : ""}>
                       <code>{c.glob}</code>
-                      <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
+                      {!externalName && <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>}
                     </li>
                   ))}
                 </ul>
               </>
             )}
-            <button className="button button-quiet nested-button" onClick={() => onNewBox({ parent: id })}>
-              + Nested box inside {box.label}
+            <button className="button button-quiet nested-button" onClick={() => onNewComponent({ parent: id })}>
+              + Nested component inside {component.label}
             </button>
             <div className="label">Lines</div>
             {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
@@ -439,8 +526,8 @@ function BoxInspector({
         )}
         {tab === "ports" && (
           <>
-            {box.ports.length === 0 && <div className="empty">No ports. Other boxes reach this one only through lines.</div>}
-            {box.ports.map((p) => (
+            {component.ports.length === 0 && <div className="empty">No ports. Other components reach this one only through lines.</div>}
+            {component.ports.map((p) => (
               <section key={p.name} className="port-card">
                 <div className="port-title">
                   <span>{p.name}</span>
@@ -470,9 +557,9 @@ function BoxInspector({
         )}
         {tab === "health" && (
           <>
-            <div className="label">Findings in {box.label}</div>
+            <div className="label">Findings in {component.label}</div>
             <FindingList findings={own} onSelect={onSelect} />
-            <div className="label">Violations into {box.label}</div>
+            <div className="label">Violations into {component.label}</div>
             <FindingList findings={incoming} onSelect={onSelect} />
           </>
         )}
@@ -484,28 +571,31 @@ function BoxInspector({
 function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
   const line = analysis.map.lines.find((l) => l.from === from && l.to === to);
   const observed = line ? analysis.observed.filter((o) => covers(line, o)) : analysis.observed.filter((o) => o.from === from && o.to === to);
-  const target = analysis.map.boxes.find((b) => b.id === to);
+  const target = analysis.map.components.find((b) => b.id === to);
   const status: LineStatus = line
     ? observed.length
       ? "present"
-      : isPlanned(analysis.map.boxes, line)
+      : isPlanned(analysis.map.components, line)
         ? "planned"
-        : "declared"
+        : isCross(analysis.map.components, analysis.map.codebases, line)
+          ? "cross"
+          : "declared"
     : observed.some((o) => !o.declared)
       ? "violation"
       : "uses";
   const refs = observed.flatMap((o) => o.refs);
-  const planned = !!line && isPlanned(analysis.map.boxes, line);
+  // Drawn by hand (planned, or across codebases): its note can be required and it can be removed here.
+  const planned = !!line && (isPlanned(analysis.map.components, line) || isCross(analysis.map.components, analysis.map.codebases, line));
 
   return (
     <>
       <header className="inspector-head">
         <div className="inspector-title">
-          <button className="link" onClick={() => onSelect({ kind: "box", id: from })}>
+          <button className="link" onClick={() => onSelect({ kind: "component", id: from })}>
             {from}
           </button>{" "}
           →{" "}
-          <button className="link" onClick={() => onSelect({ kind: "box", id: to })}>
+          <button className="link" onClick={() => onSelect({ kind: "component", id: to })}>
             {to}
           </button>
         </div>
@@ -527,7 +617,8 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           </p>
         )}
         {status === "declared" && <p className="hint">Declared in the map; no code references it yet.</p>}
-        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} onRemoved={() => onSelect({ kind: "box", id: from })} />}
+        {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
+        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} cross={status === "cross"} onRemoved={() => onSelect({ kind: "component", id: from })} />}
         <div className="label">References ({refs.length})</div>
         <ul className="refs">
           {refs.map((r, i) => (
@@ -546,7 +637,23 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
 }
 
 /** What a line means: shown, edited in place, and (for planned connections) removable. */
-function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; to: string; via?: string; note?: string; planned: boolean; onRemoved(): void }) {
+function LineNote({
+  from,
+  to,
+  via,
+  note,
+  planned,
+  cross,
+  onRemoved,
+}: {
+  from: string;
+  to: string;
+  via?: string;
+  note?: string;
+  planned: boolean;
+  cross?: boolean;
+  onRemoved(): void;
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note ?? "");
   const [error, setError] = useState<string>();
@@ -606,14 +713,14 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
               {note ? "Edit note" : "Add note"}
             </button>
             {planned && (
-              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.codemap.disconnectBoxes(line), onRemoved)}>
+              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.codemap.disconnectComponents(line), onRemoved)}>
                 Remove connection
               </button>
             )}
           </div>
         </>
       )}
-      {planned && !editing && <p className="field-note">Planned: building the planned box makes this connection real in the code, as the note says.</p>}
+      {planned && !editing && !cross && <p className="field-note">Planned: building the planned component makes this connection real in the code, as the note says.</p>}
       {error && <div className="text-error field-note">{error}</div>}
     </>
   );
@@ -627,7 +734,7 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
       <header className="inspector-head">
         <div className="inspector-title">{analysis.map.systemLabel}</div>
         <div className="inspector-sub">
-          {analysis.map.boxes.length} boxes · {analysis.map.lines.length} lines · {analysis.map.ports.length} ports
+          {analysis.map.components.length} components · {analysis.map.lines.length} lines · {analysis.map.ports.length} ports
         </div>
       </header>
       <div className="tab-body">
@@ -649,11 +756,11 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewBox, onDelete }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewComponent, onDelete }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
-      {selection?.kind === "box" && <BoxInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewBox={onNewBox} onDelete={onDelete} />}
+      {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "file" && (
         <>
@@ -664,14 +771,14 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
             </div>
           </header>
           <div className="tab-body">
-            <p className="hint">No box covers this file. Start a new box with it, or open a box and edit its covers.</p>
+            <p className="hint">No component covers this file. Start a new component with it, or open a component and edit its covers.</p>
             <div className="unmapped-actions">
-              <button className="button" onClick={() => onNewBox({ covers: [selection.file] })}>
-                New box with this file
+              <button className="button" onClick={() => onNewComponent({ covers: [selection.file] })}>
+                New component with this file
               </button>
               {selection.file.includes("/") && (
-                <button className="button button-quiet" onClick={() => onNewBox({ covers: [`${selection.file.slice(0, selection.file.lastIndexOf("/"))}/**`] })}>
-                  New box with its folder
+                <button className="button button-quiet" onClick={() => onNewComponent({ covers: [`${selection.file.slice(0, selection.file.lastIndexOf("/"))}/**`] })}>
+                  New component with its folder
                 </button>
               )}
               <button className="button button-quiet" onClick={() => window.codemap.revealFile(selection.file)}>

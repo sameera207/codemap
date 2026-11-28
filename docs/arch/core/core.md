@@ -3,7 +3,7 @@ codemap: 1
 id: core
 label: Core - Cli
 description: Map model, renderer, checks, adapter runner and the codemap CLI
-kind: component
+kind: module
 covers:
   - "packages/core/**"
 ports:
