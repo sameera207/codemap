@@ -164,7 +164,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     o.refs.push({ from: e.from, to: e.to!, line: e.line, kind: e.kind });
     observed.set(key, o);
 
-    if (byId.get(fromBox)!.kind === "library" && target.kind === "component") {
+    if (byId.get(fromBox)!.kind === "library" && target.kind === "module") {
       findings.push({
         check: "library",
         severity: "error",
@@ -172,7 +172,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         line: e.line,
         box: fromBox,
         target: toBox,
-        message: `${e.from}:${e.line} references ${e.to}: library ${fromBox} may not depend on component ${toBox}`,
+        message: `${e.from}:${e.line} references ${e.to}: library ${fromBox} may not depend on module ${toBox}`,
       });
     } else if (!declared) {
       findings.push({

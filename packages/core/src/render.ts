@@ -15,7 +15,7 @@ function quote(label: string): string {
 }
 
 const SHAPES: Record<BoxKind, [string, string]> = {
-  component: ["[", "]"],
+  module: ["[", "]"],
   http_api: ["{{", "}}"],
   database: ["[(", ")]"],
   queue: ["[/", "/]"],

@@ -156,7 +156,8 @@ function loadBox(root: string, mapRoot: string, id: string, findings: Finding[],
     if (typeof fm.codebase === "string" && fm.codebase.trim()) declared.set(id, fm.codebase.trim());
     else findings.push({ check: "parse", severity: "error", file, box: id, message: "`codebase` must be the ID of a codebase in system.md" });
   }
-  const kind = (fm.kind ?? "component") as BoxKind;
+  // `component` was the default kind's name before boxes became components; read it as `module`.
+  const kind = (fm.kind === undefined || fm.kind === "component" ? "module" : fm.kind) as BoxKind;
   if (!BOX_KINDS.includes(kind)) {
     findings.push({ check: "parse", severity: "error", file, box: id, message: `unknown kind ${String(fm.kind)}` });
   }
@@ -181,7 +182,7 @@ function loadBox(root: string, mapRoot: string, id: string, findings: Finding[],
     ...(typeof fm.description === "string" && fm.description.trim() ? { description: fm.description.trim() } : {}),
     ...(fm.status === "planned" ? { status: "planned" as const } : {}),
     ...(typeof fm.goal === "string" && fm.goal.trim() ? { goal: fm.goal.trim() } : {}),
-    kind: BOX_KINDS.includes(kind) ? kind : "component",
+    kind: BOX_KINDS.includes(kind) ? kind : "module",
     covers: Array.isArray(covers) ? covers.map(String) : [],
     ports,
     lines: parseLines(fm.lines, id, file, findings),

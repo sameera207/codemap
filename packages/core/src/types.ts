@@ -1,5 +1,5 @@
 /** Box kinds decide what a port means and which check run (SPEC §3, D10). */
-export const BOX_KINDS = ["component", "http_api", "database", "queue", "external", "library", "job"] as const;
+export const BOX_KINDS = ["module", "http_api", "database", "queue", "external", "library", "job"] as const;
 export type BoxKind = (typeof BOX_KINDS)[number];
 
 /** A field in a port operation: a language-neutral type (SPEC §5.3). */

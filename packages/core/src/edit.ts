@@ -60,6 +60,8 @@ export function applyBoxUpdate(text: string, update: BoxUpdate): string {
   const doc = parseDocument(m[1]);
   if (doc.errors.length) throw new Error(doc.errors[0].message);
   let body = text.slice(m[0].length);
+  // The default kind used to be called `component`; bring the file up to date while it's open.
+  if (doc.get("kind") === "component") doc.set("kind", "module");
 
   if (update.label !== undefined) {
     const label = oneLine("label", update.label);
@@ -197,7 +199,7 @@ export function createBox(root: string, spec: NewBox): string[] {
   if (problem) throw new Error(problem);
   const label = oneLine("label", spec.label);
   if (!label) throw new Error("label cannot be empty");
-  const kind = spec.kind ?? "component";
+  const kind = spec.kind ?? "module";
   if (!BOX_KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
   const description = spec.description === undefined ? "" : oneLine("description", spec.description);
   const covers = normalizeCovers(spec.covers ?? []);

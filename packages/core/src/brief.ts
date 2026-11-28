@@ -105,7 +105,7 @@ export function systemBrief({ map, filesByBox }: BriefInput): string {
       const indent = "  ".repeat(depth);
       const files = filesByBox[box.id]?.length ?? 0;
       const tags = [
-        box.kind !== "component" ? box.kind : "",
+        box.kind !== "module" ? box.kind : "",
         box.status === "planned" ? "PLANNED" : "",
         box.dragons ? "here be dragons" : "",
         !box.parent && isExternalBox(map, box) ? `in ${codebaseOf(map, box)?.name ?? box.codebase}` : "",
@@ -285,7 +285,7 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
   }
 
   const box = byId.get(id)!;
-  const lines = [`Codemap: \`${file}\` is in box **${box.label}** \`${box.id}\`${box.kind !== "component" ? ` (${box.kind})` : ""}${box.description ? `: ${box.description}` : ""}.`];
+  const lines = [`Codemap: \`${file}\` is in box **${box.label}** \`${box.id}\`${box.kind !== "module" ? ` (${box.kind})` : ""}${box.description ? `: ${box.description}` : ""}.`];
   if (box.covers.length) lines.push(`- Its code lives in ${box.covers.map((c) => `\`${c}\``).join(", ")}.`);
   if (box.status === "planned") {
     lines.push(`- It's **planned, not built yet**. Build it only if the user asked (e.g. \`/codemap:build ${box.id}\`).${box.goal ? ` Goal: ${oneLine(box.goal, MAP_GOAL_CHARS)}` : ""}`);

@@ -5,7 +5,7 @@ import type { Box, CodeMap, Config } from "../src/types.js";
 const box = (id: string, covers: string[], parent?: string): Box => ({
   id,
   label: id,
-  kind: "component",
+  kind: "module",
   covers,
   ports: [],
   lines: [],

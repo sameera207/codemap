@@ -3,7 +3,7 @@ codemap: 1
 id: adapters
 label: language Packages
 description: Language adapters that report references and signatures to core
-kind: component
+kind: module
 covers: []
 ---
 

@@ -15,7 +15,7 @@ const BOX = `---
 codemap: 1
 id: core
 label: Core
-kind: component
+kind: module
 covers:
   - "packages/core/**"
 lines:
@@ -30,10 +30,16 @@ Notes stay.
 describe("applyBoxUpdate", () => {
   it("renames the label and the matching heading, keeping formatting", () => {
     const out = applyBoxUpdate(BOX, { label: "Core Engine" });
-    expect(out).toContain("label: Core Engine\nkind: component");
+    expect(out).toContain("label: Core Engine\nkind: module");
     expect(out).toContain('  - "packages/core/**"');
     expect(out).toContain("  - { to: contract, via: AdapterContract }");
     expect(out).toContain("# Core Engine\n\nNotes stay.");
+  });
+
+  it("reads the old default kind `component` as `module`, and rewrites it on edit", () => {
+    const out = applyBoxUpdate(BOX.replace("kind: module", "kind: component"), { description: "Engine" });
+    expect(out).toContain("kind: module");
+    expect(out).not.toContain("kind: component");
   });
 
   it("leaves a heading alone when it differs from the old label", () => {
@@ -87,7 +93,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     expect(written).toContain("docs/arch/misc/misc.md");
     expect(written).toContain("docs/arch/system.md");
     const { map } = loadMap(root, "docs/arch");
-    expect(map.boxes.find((b) => b.id === "misc")).toMatchObject({ label: "Misc: odds & ends", description: "Loose files", kind: "component", covers: ["src/unmapped.ts"] });
+    expect(map.boxes.find((b) => b.id === "misc")).toMatchObject({ label: "Misc: odds & ends", description: "Loose files", kind: "module", covers: ["src/unmapped.ts"] });
     const text = readFileSync(join(root, "docs/arch/misc/misc.md"), "utf8");
     expect(text).toContain("# Misc: odds & ends");
     expect(text).toContain("<!-- codemap:generated:start -->");

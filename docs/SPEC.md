@@ -58,12 +58,12 @@ lines hold.
 
 | Kind | Port means | Checks | Mermaid shape | Adapter commands needed |
 |---|---|---|---|---|
-| `component` (default) | Code-level contract (method signatures) | Cross-box references only via declared lines into port files | `[Box]` | `edges`, `signatures` |
+| `module` (default) | Code-level contract (method signatures) | Cross-box references only via declared lines into port files | `[Box]` | `edges`, `signatures` |
 | `http_api` | Endpoints (verb, path, request, response) | Routes extracted from code match declared endpoints; OpenAPI diff for breaking changes | `{{Box}}` | `routes` |
 | `database` | Tables/schemas owned | Only the owning box accesses its tables; migrations only touch owned tables | `[(Box)]` | `tables` |
 | `queue` | Message names + payload schemas | Only declared boxes publish/consume each message | `[/Box/]` | `messages` |
 | `external` | What we use from a provider (Stripe, Twilio) | Only the adapter box imports the provider SDK | `[(Box)]` dashed | `edges` (package imports) |
-| `library` | Shared utilities | May be imported by anyone; may not import any `component` | `[[Box]]` | `edges` |
+| `library` | Shared utilities | May be imported by anyone; may not import any `module` | `[[Box]]` | `edges` |
 | `job` | Triggers (queue or schedule) | Only triggered via declared queue/schedule, never called directly | `([Box])` | `edges` |
 
 If a repo's adapter does not support a command a kind needs, checks **skip that rule with a
@@ -117,7 +117,7 @@ description: Charges customers and keeps the ledger   # one line, shown on the c
 # status: planned                                     # agreed but not built yet (see 5.1.1)
 # goal: |                                             # the brief Claude builds a planned box from
 #   Charge customers through Stripe; Orders calls it.
-kind: component
+kind: module
 covers:
   - "app/services/payments/**"
   - "app/models/charge.rb"

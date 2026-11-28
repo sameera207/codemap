@@ -79,7 +79,7 @@ describe("codebases on a copy of fixtures/node-sample", () => {
     createBox(root, { id: "invoices", label: "Invoices", codebase: "billing" });
     createBox(root, { id: "invoices/pdf", label: "PDF" });
     const file = join(root, "docs/arch/invoices/pdf/pdf.md");
-    writeFileSync(file, readFileSync(file, "utf8").replace("kind: component", "codebase: other\nkind: component"));
+    writeFileSync(file, readFileSync(file, "utf8").replace("kind: module", "codebase: other\nkind: module"));
     const messages = map().findings.map((f) => f.message);
     expect(messages.some((m) => m.includes("unknown codebase other"))).toBe(true);
     expect(messages.some((m) => m.includes("nested boxes use their parent's codebase"))).toBe(true);

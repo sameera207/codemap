@@ -60,7 +60,7 @@ hash; `codemap approve` is the only way to change it.
 changes become explicit in PRs.
 
 ### D10. Box kinds decide which check run
-**Decision:** `component`, `http_api`, `database`, `queue`, `external`, `library`, `job`.
+**Decision:** `module`, `http_api`, `database`, `queue`, `external`, `library`, `job`.
 Kinds are plugins (schema + adapter commands + rules).
 **Why:** "Only Payments touches the `charges` table" and "only the Stripe adapter imports the
 SDK" are where real coupling hides in a monolith. Generic import checks miss them.

@@ -68,7 +68,7 @@ In each box's frontmatter, under `covers`:
 ---
 codemap: 1
 id: payments
-kind: component
+kind: module
 covers:
   - "app/services/payments/**"            # glob
   - "app/models/charge.rb"                # single file

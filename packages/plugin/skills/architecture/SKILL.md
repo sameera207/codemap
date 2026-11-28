@@ -98,7 +98,7 @@ uncommitted changes before you finish. When they report errors, fix them before 
 | Check | What it means | What to do |
 |---|---|---|
 | `boundary` | A references B with no A → B line | Refactor through a declared line, or propose the line |
-| `library` | A library box depends on a component | Move the shared code into the library, or invert the dependency |
+| `library` | A library box depends on a module | Move the shared code into the library, or invert the dependency |
 | `external` | A provider SDK imported outside its adapter box | Call the adapter box's port instead |
 | `overlap` | Two boxes cover the same file | Propose narrowing one box's `covers` |
 | `mermaid` | Generated Mermaid is out of date | Run `codemap render` |

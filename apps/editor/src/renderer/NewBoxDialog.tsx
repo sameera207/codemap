@@ -39,7 +39,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [parent, setParent] = useState(seed.parent ?? "");
-  const [kind, setKind] = useState<BoxKind>("component");
+  const [kind, setKind] = useState<BoxKind>("module");
   const [description, setDescription] = useState("");
   const [planned, setPlanned] = useState(!!seed.planned);
   const [goal, setGoal] = useState("");

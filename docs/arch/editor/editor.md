@@ -3,7 +3,7 @@ codemap: 1
 id: editor
 label: Editor
 description: Electron canvas of the map, ownership and checks
-kind: component
+kind: module
 covers:
   - "apps/editor/**"
 lines:

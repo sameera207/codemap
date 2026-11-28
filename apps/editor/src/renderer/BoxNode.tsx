@@ -3,7 +3,7 @@ import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
 import { descriptionTop, type BoxNodeData } from "./graph";
 
 export const KIND_LABEL: Record<string, string> = {
-  component: "component",
+  module: "module",
   http_api: "http api",
   database: "database",
   queue: "queue",

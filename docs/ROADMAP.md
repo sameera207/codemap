@@ -106,7 +106,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Contract change review screen (approve breaking changes / keep non-breaking only / discard)
 - [ ] Write `.codemap/pending/plan.json`; file watching for live agent changes
 
-## M8 — Kinds beyond `component`
+## M8 — Kinds beyond `module`
 - [ ] `database` (table ownership) — highest value on the monolith
 - [ ] `external` (SDK import restriction)
 - [ ] `http_api` (routes diff, OpenAPI export)
