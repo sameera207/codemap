@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portolan.dev/contract/1/signatures.schema.json",
+  "title": "Pilot signatures output",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["name", "params", "arity"],
+    "properties": {
+      "name": { "type": "string" },
+      "arity": { "type": "integer" },
+      "params": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["name", "kind"],
+          "properties": {
+            "name": { "type": "string" },
+            "kind": { "enum": ["req", "opt", "rest", "keyreq", "key", "keyrest", "block"] }
+          }
+        }
+      }
+    }
+  }
+}

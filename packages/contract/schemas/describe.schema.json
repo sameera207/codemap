@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portolan.dev/contract/1/describe.schema.json",
+  "title": "Pilot describe output",
+  "type": "object",
+  "required": ["contract", "language", "commands"],
+  "properties": {
+    "contract": { "const": 1 },
+    "language": { "type": "string", "minLength": 1 },
+    "version": { "type": "string" },
+    "extensions": { "type": "array", "items": { "type": "string" } },
+    "commands": {
+      "type": "array",
+      "items": { "enum": ["edges", "signatures", "routes", "tables", "messages"] }
+    }
+  }
+}

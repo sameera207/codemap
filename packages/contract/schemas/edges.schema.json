@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portolan.dev/contract/1/edges.schema.json",
+  "title": "Pilot edges output",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["from", "kind", "line"],
+    "properties": {
+      "from": { "type": "string", "description": "Repo-relative path, forward slashes" },
+      "to": { "type": "string", "description": "Repo-relative target file" },
+      "package": { "type": "string", "description": "External package name (kind: package)" },
+      "kind": { "enum": ["import", "type-import", "dynamic-import", "require", "export", "constant", "package"] },
+      "line": { "type": "integer", "minimum": 0 },
+      "dynamic": { "type": "boolean" }
+    },
+    "if": { "properties": { "kind": { "const": "package" } } },
+    "then": { "required": ["package"] },
+    "else": { "required": ["to"] }
+  }
+}
