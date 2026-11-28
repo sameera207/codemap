@@ -61,6 +61,7 @@ portolan check [--changed | --files <f...>] [--strict] [--format json]
 portolan render [--check]
 portolan which <file>
 portolan chart            # full analysis as JSON
+portolan brief [box]      # markdown for planners: map of every box, or one box's brief
 portolan pilots           # where each configured pilot resolves
 portolan init             # set up .portolan/ in a new repo
 portolan open             # launch the editor

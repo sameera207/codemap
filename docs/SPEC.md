@@ -112,6 +112,9 @@ portolan: 1
 id: payments
 label: Payments
 description: Charges customers and keeps the ledger   # one line, shown on the canvas
+# status: planned                                     # agreed but not built yet (see 5.1.1)
+# goal: |                                             # the brief Claude builds a planned box from
+#   Charge customers through Stripe; Orders calls it.
 kind: component
 covers:
   - "app/services/payments/**"
@@ -139,6 +142,15 @@ flowchart LR
 ```
 <!-- portolan:generated:end -->
 ````
+
+### 5.1.1 Planned boxes
+
+A box with `status: planned` is agreed in the chart but not built yet. Its `goal` (free text,
+multi-line) is the brief: what the box does, what it should offer other boxes and what it should
+use. `covers` says where its code will go and may match no files yet, so planned boxes get no
+stale-cover warnings. Lines aren't drawn by hand for a planned box: `/portolan:build <id>` has
+Claude read the goal and the chart, propose files, ports and rhumb lines for approval, build
+them, and remove `status: planned` once soundings are clear. The `goal` stays as a record.
 
 ### 5.2 Kind-specific fields
 
@@ -379,7 +391,12 @@ portolan pilots install    # install pilots listed in config
   - Never add a rhumb line or change a port to make soundings pass; refactor or propose.
   - On `.portolan/pending/plan.json`: implement the plan, run `portolan check`, report.
   - After any edit to `docs/arch/**`: run `portolan render`.
-- **Hooks:** `PostToolUse` (Edit/Write) → `portolan check --changed`; `Stop` → full check + render.
+- **Hooks:** `PostToolUse` (Edit/Write) → `portolan check --changed`; `Stop` → full check + render;
+  `SessionStart` → an index of the boxes; `UserPromptSubmit` → the briefs of the boxes the prompt
+  is about (named, or owning a path it mentions), each once per session. Claude loads other areas
+  with `portolan brief <box>` as the work reaches them, never the whole chart by default. The `Stop` hook also hands back changed files no box covers,
+  with where each box's code lives, so they're moved into place before the work ends. Any planning skill (e.g. an epic planner) gets the
+  architecture this way, and `portolan brief <box>` can be handed to it directly.
 - **Commands:** `/portolan open`, `/portolan check`, `/portolan plan`, `/portolan init`.
 - **MCP server (optional):** `which_box(file)`, `get_port(name)`, `list_lines(box)`,
   `check(files)` — lets the agent query the chart instead of reading YAML.
