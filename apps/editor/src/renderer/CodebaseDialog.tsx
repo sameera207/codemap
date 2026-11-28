@@ -134,6 +134,25 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
             )}
           </div>
         </div>
+        {editing && codebase.found && codebase.resolvedPath && (
+          <div className="modal-actions-row">
+            <button className="button button-quiet button-small" onClick={() => void window.codemap.openFolder(codebase.resolvedPath!)}>
+              Show in Finder
+            </button>
+            {codebase.hasMap && !codebase.home && (
+              <button
+                className="button button-quiet button-small"
+                title="Open that repo's own Codemap map in this window"
+                onClick={() => {
+                  onClose();
+                  void window.codemap.openMap(codebase.resolvedPath!);
+                }}
+              >
+                Open its map
+              </button>
+            )}
+          </div>
+        )}
         <footer className="modal-foot">
           {editing && (
             <button

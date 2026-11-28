@@ -21,6 +21,7 @@ import { DeleteBoxDialog } from "./DeleteBoxDialog";
 import { NewBoxDialog, type NewBoxSeed } from "./NewBoxDialog";
 import { Sidebar } from "./Sidebar";
 import { CodebaseDialog } from "./CodebaseDialog";
+import { MapSwitcher } from "./MapSwitcher";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -136,9 +137,8 @@ function Editor({ state }: { state: EditorState }) {
     <div className="app">
       <header className="topbar">
         <div className="brand">Codemap</div>
-        <div className="repo" title={state.root}>
-          {state.root}/<b>{analysis.config.mapRoot}</b>
-        </div>
+        <MapSwitcher label={analysis.map.systemLabel} root={state.root} mapRoot={analysis.config.mapRoot} />
+        <div className="spacer" />
         <div className="chips">
           <button className={`chip ${errors ? "chip-error" : "chip-ok"}`} onClick={() => setSelection(undefined)}>
             {errors ? `${errors} error${errors === 1 ? "" : "s"}` : "checks clear"}
@@ -156,9 +156,6 @@ function Editor({ state }: { state: EditorState }) {
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
-          </button>
-          <button className="button button-quiet" onClick={() => window.codemap.openRepo()}>
-            Open repo…
           </button>
         </div>
       </header>

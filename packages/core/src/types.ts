@@ -86,6 +86,8 @@ export interface Codebase {
   resolvedPath?: string;
   /** Whether `resolvedPath` exists on this machine. */
   found?: boolean;
+  /** Whether that checkout has a Codemap map of its own (a `.codemap/` folder). */
+  hasMap?: boolean;
   /** True when this is the repo the map lives in: its boxes are checked like any other. */
   home: boolean;
 }

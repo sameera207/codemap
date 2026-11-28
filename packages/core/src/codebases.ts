@@ -90,7 +90,7 @@ export function parseCodebases(root: string, raw: unknown, file: string, finding
       id: e.id,
       name: typeof e.name === "string" && e.name.trim() ? e.name.trim() : e.id,
       ...(repo ? { repo } : {}),
-      ...(localPath ? { localPath, resolvedPath, found: existsSync(resolvedPath!) } : {}),
+      ...(localPath ? { localPath, resolvedPath, found: existsSync(resolvedPath!), hasMap: existsSync(join(resolvedPath!, STATE_DIR)) } : {}),
       home,
     });
   }

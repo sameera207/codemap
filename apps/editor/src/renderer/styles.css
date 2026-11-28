@@ -1205,3 +1205,99 @@ ul.adapters {
   align-items: center;
   gap: 6px;
 }
+
+/* Map switcher */
+.topbar .spacer {
+  flex: 1;
+}
+.map-switcher {
+  position: relative;
+  min-width: 0;
+}
+.map-switcher-button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 420px;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.map-switcher-button:hover,
+.map-switcher-button[aria-expanded="true"] {
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+.map-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-path {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.caret {
+  color: var(--muted);
+  font-size: 10px;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 280px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  padding: 4px;
+}
+.menu-section {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding: 6px 8px 4px;
+}
+.menu-empty {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 8px 6px;
+}
+.menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  border-radius: 5px;
+  padding: 6px 8px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.menu-item:hover {
+  background: var(--panel-2);
+}
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+.modal-actions-row {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 12px;
+}

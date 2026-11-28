@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
 import {
@@ -28,7 +28,7 @@ import {
   checkCodebaseId,
   type CodebaseSpec,
   listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
-import type { CoverResult, EditorState } from "../shared/state.js";
+import type { CoverResult, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -130,14 +130,43 @@ function openRepo(dir: string): boolean {
     return false;
   }
   state = { root, coverStats: {}, layout: {}, ranAt: 0, running: false };
+  rememberMap(root);
   win?.setTitle(`Codemap — ${root}`);
   watchRepo(root);
   void refresh();
   return true;
 }
 
+// Maps opened recently, newest first, for the map switcher.
+const RECENT_MAX = 10;
+const recentFile = () => join(app.getPath("userData"), "recent-maps.json");
+
+function readRecent(): RecentMap[] {
+  try {
+    const list = JSON.parse(readFileSync(recentFile(), "utf8")) as RecentMap[];
+    return list.filter((m) => existsSync(join(m.root, STATE_DIR)));
+  } catch {
+    return [];
+  }
+}
+
+function rememberMap(root: string): void {
+  let label = basename(root);
+  try {
+    label = loadMap(root, loadConfig(root).mapRoot).map.systemLabel;
+  } catch {
+    // keep the folder name
+  }
+  const list = [{ root, label }, ...readRecent().filter((m) => m.root !== root)].slice(0, RECENT_MAX);
+  try {
+    writeFileSync(recentFile(), JSON.stringify(list, null, 2));
+  } catch {
+    // not worth failing an open over
+  }
+}
+
 async function pickRepo(): Promise<boolean> {
-  const r = await dialog.showOpenDialog({ title: "Open a Codemap repo", properties: ["openDirectory"] });
+  const r = await dialog.showOpenDialog({ title: "Open a map (a folder with .codemap/)", properties: ["openDirectory"] });
   return !r.canceled && r.filePaths[0] ? openRepo(r.filePaths[0]) : false;
 }
 
@@ -157,6 +186,9 @@ async function createWindow(): Promise<void> {
 ipcMain.on("codemap:ready", send);
 ipcMain.handle("codemap:refresh", () => refresh());
 ipcMain.handle("codemap:open-repo", () => pickRepo());
+ipcMain.handle("codemap:recent-maps", () => readRecent());
+ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));
+ipcMain.handle("codemap:open-folder", (_e, path: string) => shell.openPath(path));
 ipcMain.handle("codemap:copy-text", (_e, text: string) => clipboard.writeText(text));
 ipcMain.handle("codemap:copy-brief", (_e, id: string) => clipboard.writeText(boxBrief(loadBriefInput(repoRoot()), id)));
 ipcMain.handle("codemap:reveal-file", (_e, file: string) => {

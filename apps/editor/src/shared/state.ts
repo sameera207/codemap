@@ -36,6 +36,12 @@ export interface NewBoxSpec {
   codebase?: string;
 }
 
+/** A map opened before: its repo root and its name (system.md's label). */
+export interface RecentMap {
+  root: string;
+  label: string;
+}
+
 export interface CoverResult {
   covers: string[];
   /** Paths that couldn't become covers, e.g. outside the repo. */
@@ -46,7 +52,14 @@ export interface CoverResult {
 export interface CodemapBridge {
   onState(cb: (state: EditorState) => void): () => void;
   refresh(): Promise<void>;
+  /** Pick a folder with `.codemap/` and open its map in this window. */
   openRepo(): Promise<void>;
+  /** Maps opened recently, newest first (ones that no longer exist are dropped). */
+  recentMaps(): Promise<RecentMap[]>;
+  /** Open the map at `root` in this window; false if it isn't a Codemap repo. */
+  openMap(root: string): Promise<boolean>;
+  /** Open a folder in Finder. */
+  openFolder(path: string): Promise<void>;
   revealFile(file: string): Promise<void>;
   copyText(text: string): Promise<void>;
   /** Copy `codemap brief <id>` for a box to the clipboard, for any planning skill. */
