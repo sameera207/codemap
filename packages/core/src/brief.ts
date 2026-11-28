@@ -2,7 +2,8 @@ import { resolveOwnership, isAncestor, matcher } from "./ownership.js";
 import { loadChart } from "./chart.js";
 import { loadConfig } from "./config.js";
 import { listRepoFiles } from "./files.js";
-import type { Box, Chart, Config, Port, PortField } from "./types.js";
+import { isPlannedLine } from "./connect.js";
+import type { Box, Chart, Config, Port, PortField, RhumbLine } from "./types.js";
 
 /**
  * Briefs: the chart as plain markdown for any planner, agent or person. `systemBrief` is a compact
@@ -83,7 +84,7 @@ export function systemBrief({ chart, filesByBox }: BriefInput): string {
       const indent = "  ".repeat(depth);
       const files = filesByBox[box.id]?.length ?? 0;
       const tags = [box.kind !== "component" ? box.kind : "", box.status === "planned" ? "PLANNED" : "", box.dragons ? "here be dragons" : ""].filter(Boolean);
-      const uses = box.lines.map((l) => (l.via ? `${l.to} via ${l.via}` : l.to));
+      const uses = box.lines.map((l) => `${l.via ? `${l.to} via ${l.via}` : l.to}${l.note ? ` (“${l.note}”)` : ""}`);
       out.push(
         `${indent}- **${box.label}** \`${box.id}\`${tags.length ? ` (${tags.join(", ")})` : ""}${box.description ? `: ${box.description}` : ""}`,
         `${indent}  code: ${where(box, files, chart.boxes.some((b) => b.parent === box.id))}${uses.length ? ` · uses: ${uses.join(", ")}` : ""}${box.ports.length ? ` · offers: ${box.ports.map((p) => p.name).join(", ")}` : ""}`,
@@ -107,6 +108,8 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
   const files = filesByBox[id] ?? [];
   const planned = box.status === "planned";
   const out: string[] = [];
+  /** Lines to or from another, planned box: part of that box's plan, not in the code yet. */
+  const plannedTag = (l: RhumbLine) => (!planned && isPlannedLine(chart, l) ? " (planned)" : "");
 
   out.push(`# ${box.label}${planned ? " (planned, not built yet)" : ""}`, "");
   out.push(`- Box \`${box.id}\` · ${box.kind} · defined in \`${box.file}\``);
@@ -162,7 +165,8 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
   if (!deps.length) out.push("None declared.");
   for (const l of deps) {
     const target = byId.get(l.to);
-    out.push(`- **${target?.label ?? l.to}** \`${l.to}\`${l.via ? ` via **${l.via}**` : ""}${target ? ` — code in ${target.covers.map((c) => `\`${c}\``).join(", ") || "nested boxes"}` : ""}`);
+    out.push(`- **${target?.label ?? l.to}** \`${l.to}\`${l.via ? ` via **${l.via}**` : ""}${plannedTag(l)}${target ? ` — code in ${target.covers.map((c) => `\`${c}\``).join(", ") || "nested boxes"}` : ""}`);
+    if (l.note) out.push(`  - What it means: ${l.note}`);
     const port = target?.ports.find((p) => p.name === l.via) ?? box.ports.find((p) => p.name === l.via);
     for (const op of port ? operations(port) : []) out.push(`  - \`${op}\``);
   }
@@ -170,7 +174,7 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
   const users = chart.lines.filter((l) => l.to === id || isAncestor(id, l.to));
   out.push("", "## Used by", "");
   if (!users.length) out.push("No box declares a line to it yet.");
-  for (const l of users) out.push(`- **${byId.get(l.from)?.label ?? l.from}** \`${l.from}\`${l.via ? ` via ${l.via}` : ""}`);
+  for (const l of users) out.push(`- **${byId.get(l.from)?.label ?? l.from}** \`${l.from}\`${l.via ? ` via ${l.via}` : ""}${plannedTag(l)}${l.note ? `: ${l.note}` : ""}`);
 
   const others = chart.boxes.filter((b) => b.id !== id && !isAncestor(id, b.id) && !isAncestor(b.id, id) && !deps.some((l) => l.to === b.id));
   const libraries = others.filter((b) => b.kind === "library");
@@ -195,6 +199,9 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
     "- Don't edit generated Mermaid blocks; edit frontmatter, then run `portolan render`.",
     "- When done, run `portolan check` and fix any errors the work introduced by changing code, not the chart.",
   );
+  if (chart.lines.some((l) => (l.from === id || l.to === id) && isPlannedLine(chart, l))) {
+    out.push("- The planned connections above were drawn while planning: build each one as its note says, through the port named if there is one (add the port if it doesn't exist yet).");
+  }
   if (planned) out.push("- Once the work adds no soundings errors and the box owns files, remove `status: planned` from its frontmatter (keep the goal).");
   return out.join("\n") + "\n";
 }
@@ -255,14 +262,14 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
     const target = byId.get(l.to);
     const port = target?.ports.find((p) => p.name === l.via);
     const ops = port ? ` (${port.operations.map((o) => o.name).join(", ")})` : "";
-    return `**${target?.label ?? l.to}** \`${l.to}\`${l.via ? ` via ${l.via}${ops}` : ""}`;
+    return `**${target?.label ?? l.to}** \`${l.to}\`${l.via ? ` via ${l.via}${ops}` : ""}${l.note ? ` (${l.note})` : ""}`;
   });
   lines.push(
     `- It may depend on: ${depText.length ? depText.join("; ") : "no other boxes"}${libraries.length ? `; libraries anyone may use: ${libraries.map((b) => `**${b.label}** \`${b.id}\``).join(", ")}` : ""}. Anything else needs a rhumb line proposed to the user first.`,
   );
   const users = chart.lines.filter((l) => l.to === id || isAncestor(l.to, id));
   if (users.length) {
-    lines.push(`- Used by: ${users.map((l) => `**${byId.get(l.from)?.label ?? l.from}**${l.via ? ` via ${l.via}` : ""}`).join(", ")}${box.ports.length ? `; keep its ports (${box.ports.map((p) => p.name).join(", ")}) compatible` : ""}.`);
+    lines.push(`- Used by: ${users.map((l) => `**${byId.get(l.from)?.label ?? l.from}**${l.via ? ` via ${l.via}` : ""}${l.note ? ` (${l.note})` : ""}`).join(", ")}${box.ports.length ? `; keep its ports (${box.ports.map((p) => p.name).join(", ")}) compatible` : ""}.`);
   }
   lines.push(`- Full brief: \`portolan brief ${box.id}\`.`);
   return { key: box.id, text: lines.join("\n") + "\n" };

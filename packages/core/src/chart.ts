@@ -101,8 +101,15 @@ function parseLines(v: unknown, from: string, file: string, findings: Finding[])
   for (const l of v) {
     if (typeof l === "string") lines.push({ from, to: l });
     else if (typeof l === "object" && l !== null && typeof (l as { to?: unknown }).to === "string") {
-      const { to, via } = l as { to: string; via?: unknown };
-      lines.push(via === undefined ? { from, to } : { from, to, via: String(via) });
+      const { to, via, note } = l as { to: string; via?: unknown; note?: unknown };
+      const line: RhumbLine = { from, to };
+      if (via !== undefined) line.via = String(via);
+      if (note !== undefined && note !== null) {
+        if (typeof note === "string") {
+          if (note.trim()) line.note = note.trim();
+        } else findings.push({ check: "parse", severity: "error", file, box: from, message: `rhumb line to ${to}: \`note\` must be text` });
+      }
+      lines.push(line);
     } else {
       findings.push({ check: "parse", severity: "error", file, box: from, message: `invalid rhumb line ${JSON.stringify(l)}` });
     }
