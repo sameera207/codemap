@@ -81,6 +81,11 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
           <span className={`dot ${errors(b.id) ? "dot-error" : "dot-ok"}`} />
           <span className="tree-label">{b.label}</span>
           {b.dragons && <span className="dragons-mark">⚠</span>}
+          {b.status === "planned" && (
+            <span className="planned-mark" title="Planned: not built yet">
+              planned
+            </span>
+          )}
           <span className="count">{analysis.filesByBox[b.id]?.length ?? 0}</span>
         </button>,
         ...tree(b.id, depth + 1),

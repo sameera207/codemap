@@ -44,6 +44,9 @@ function Legend() {
       <span>
         <i className="swatch swatch-uses" /> library use
       </span>
+      <span>
+        <i className="swatch-box-planned" /> planned box
+      </span>
     </div>
   );
 }

@@ -7,6 +7,8 @@ export interface NewBoxSeed {
   /** Nest the new box inside this box. */
   parent?: string;
   covers?: string[];
+  /** Start the dialog with "Planned" on. */
+  planned?: boolean;
 }
 
 interface Props {
@@ -37,6 +39,8 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
   const [parent, setParent] = useState(seed.parent ?? "");
   const [kind, setKind] = useState<BoxKind>("component");
   const [description, setDescription] = useState("");
+  const [planned, setPlanned] = useState(!!seed.planned);
+  const [goal, setGoal] = useState("");
   const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
   const [idProblem, setIdProblem] = useState<string>();
   const [error, setError] = useState<string>();
@@ -61,13 +65,13 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     };
   }, [id]);
 
-  const canCreate = !!label.trim() && !!name && !idProblem && !saving;
+  const canCreate = !!label.trim() && !!name && !idProblem && !saving && (!planned || !!goal.trim());
   const create = async () => {
     if (!canCreate) return;
     setSaving(true);
     setError(undefined);
     try {
-      await window.portolan.createBox({ id, label, kind, description, covers });
+      await window.portolan.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
       onCreated(id);
     } catch (e) {
       setError(errorText(e));
@@ -148,7 +152,27 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             </div>
             <label htmlFor="nb-desc">Description</label>
             <input id="nb-desc" value={description} placeholder="One line: what this box is for" onChange={(e) => setDescription(e.target.value)} disabled={saving} />
-            <label>Files</label>
+            <label className="check-row">
+              <input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} disabled={saving} />
+              <span>
+                <b>Planned</b>: not built yet. Claude builds it from the goal with <code>/portolan:build</code>.
+              </span>
+            </label>
+            {planned && (
+              <>
+                <label htmlFor="nb-goal">Goal</label>
+                <textarea
+                  id="nb-goal"
+                  className="goal-input"
+                  value={goal}
+                  rows={5}
+                  placeholder={"What should this box do? What should it offer other boxes, and what should it use?\ne.g. Generate an invoice when an order is paid. Orders calls it; it uses Payments for refunds."}
+                  onChange={(e) => setGoal(e.target.value)}
+                  disabled={saving}
+                />
+              </>
+            )}
+            <label>{planned ? "Where the code will go" : "Files"}</label>
           </div>
           <CoversEditor
             covers={covers}

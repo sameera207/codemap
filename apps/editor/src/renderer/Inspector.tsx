@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Analysis, Box, Finding, PortField } from "@portolan/core";
-import type { EditorState } from "../shared/state";
+import type { BoxEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
@@ -71,6 +71,9 @@ function BoxHeader({
 }) {
   const [label, setLabel] = useState(box.label);
   const [parent, setParent] = useState(box.parent ?? "");
+  const [planned, setPlanned] = useState(box.status === "planned");
+  const [goal, setGoal] = useState(box.goal ?? "");
+  const [copied, setCopied] = useState<"build" | "brief">();
   const [moveProblem, setMoveProblem] = useState<string>();
   const moving = parent !== (box.parent ?? "");
   const newId = parent ? `${parent}/${box.id.split("/").pop()}` : box.id.split("/").pop()!;
@@ -84,6 +87,8 @@ function BoxHeader({
     setLabel(box.label);
     setDescription(box.description ?? "");
     setParent(box.parent ?? "");
+    setPlanned(box.status === "planned");
+    setGoal(box.goal ?? "");
     setError(undefined);
     labelRef.current?.select();
   }, [editing]);
@@ -98,9 +103,11 @@ function BoxHeader({
   }, [parent, moving, box.id]);
 
   const save = async () => {
-    const update: { label?: string; description?: string } = {};
+    const update: BoxEdit = {};
     if (label.trim() !== box.label) update.label = label;
     if (description.trim() !== (box.description ?? "")) update.description = description;
+    if (planned !== (box.status === "planned")) update.status = planned ? "planned" : null;
+    if (goal.trim() !== (box.goal ?? "")) update.goal = goal;
     if (!Object.keys(update).length && !moving) return setEditing(false);
     if (moving && moveProblem) return;
     setSaving(true);
@@ -119,7 +126,9 @@ function BoxHeader({
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") setEditing(false);
-    if (e.key === "Enter" && !e.shiftKey) {
+    // The goal is multi-line: Enter adds a line there; Cmd/Ctrl+Enter saves.
+    const inGoal = (e.target as HTMLElement).id === "box-goal";
+    if (e.key === "Enter" && !e.shiftKey && (!inGoal || e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void save();
     }
@@ -139,6 +148,26 @@ function BoxHeader({
             onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, " "))}
             disabled={saving}
           />
+          <label className="check-row">
+            <input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} disabled={saving} />
+            <span>
+              <b>Planned</b>: not built yet
+            </span>
+          </label>
+          {(planned || goal) && (
+            <>
+              <label htmlFor="box-goal">Goal</label>
+              <textarea
+                id="box-goal"
+                className="goal-input"
+                rows={5}
+                value={goal}
+                placeholder="What should this box do? What should it offer other boxes, and what should it use?"
+                onChange={(e) => setGoal(e.target.value)}
+                disabled={saving}
+              />
+            </>
+          )}
           <label htmlFor="box-parent">Inside</label>
           <select id="box-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
             <option value="">Top level</option>
@@ -197,6 +226,57 @@ function BoxHeader({
         <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} file{files === 1 ? "" : "s"}
       </div>
       <div className={`inspector-desc ${box.description ? "" : "empty-desc"}`}>{box.description ?? "No description."}</div>
+      {box.status === "planned" && (
+        <div className="planned-panel">
+          <div className="planned-head">
+            <span className="planned-badge">planned</span>
+            <span className="field-note">Not built yet</span>
+          </div>
+          {box.goal ? <div className="goal-text">{box.goal}</div> : <div className="empty-desc">No goal yet. Click Edit to describe what to build.</div>}
+          <div className="edit-actions">
+            <button
+              className="button"
+              disabled={!box.goal}
+              onClick={async () => {
+                await window.portolan.copyText(`/portolan:build ${box.id}`);
+                setCopied("build");
+                setTimeout(() => setCopied(undefined), 2500);
+              }}
+              title="Copies /portolan:build: Claude proposes a plan from the goal, then builds it after you approve"
+            >
+              Build with Portolan
+            </button>
+            <button
+              className="button button-quiet"
+              onClick={async () => {
+                await window.portolan.copyBrief(box.id);
+                setCopied("brief");
+                setTimeout(() => setCopied(undefined), 2500);
+              }}
+              title="Copies the brief (goal, location, ports it can use, rules) to give to an epic planner or any other skill"
+            >
+              Copy brief
+            </button>
+          </div>
+          <div className="field-note planned-note">
+            {copied === "build" ? (
+              <>
+                Copied <code>/portolan:build {box.id}</code>: paste it into Claude Code.
+              </>
+            ) : copied === "brief" ? (
+              <>Copied the brief: paste it into your planner, or run <code>portolan brief {box.id}</code>.</>
+            ) : (
+              <>Build it with Portolan, or hand the brief to another skill. Claude also gets it when a prompt names this box.</>
+            )}
+          </div>
+        </div>
+      )}
+      {box.status !== "planned" && box.goal && (
+        <details className="goal-details">
+          <summary>Goal</summary>
+          <div className="goal-text">{box.goal}</div>
+        </details>
+      )}
     </header>
   );
 }
@@ -306,7 +386,7 @@ function BoxInspector({
                 {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
                 <ul className="covers">
                   {(state.coverStats[id] ?? []).map((c) => (
-                    <li key={c.glob} className={c.count === 0 ? "stale" : ""}>
+                    <li key={c.glob} className={c.count === 0 && box.status !== "planned" ? "stale" : ""}>
                       <code>{c.glob}</code>
                       <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
                     </li>
