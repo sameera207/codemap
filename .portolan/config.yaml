@@ -1,0 +1,12 @@
+portolan: 1
+chart_root: docs/arch
+pilots:
+  - node@^0.1
+strict: false
+# Only these files need a box; everything else (root config, docs, lockfiles) is never uncharted.
+include:
+  - "packages/**"
+  - "apps/**"
+  - "adapters/**"
+exclude:
+  - "fixtures/**"
