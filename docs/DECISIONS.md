@@ -1,4 +1,4 @@
-# Portolan — Design Decisions
+# Codemap — Design Decisions
 
 Short ADR-style log. Each entry: decision, why, and what was rejected.
 
@@ -13,13 +13,13 @@ bridge intent to implementation; templates can't.
 
 ### D2. Frontmatter is the source of truth; Mermaid is always generated
 **Decision:** Each chart `.md` has YAML frontmatter (boxes, covers, ports, lines) and a generated
-Mermaid block between `portolan:generated` markers.
+Mermaid block between `codemap:generated` markers.
 **Why:** Mermaid only models nodes/edges/labels. Embedding globs and port schemas in `%%`
 comments is fragile and unrendered. Generating Mermaid keeps GitHub's visual always accurate.
 **Rejected:** Mermaid as source with comment-encoded mappings; two independently editable sources.
 
 ### D3. Mermaid must regenerate on every change, enforced by CI
-**Decision:** Editor regenerates on save; rutter runs `portolan render`; soundings fail if the
+**Decision:** Editor regenerates on save; rutter runs `codemap render`; soundings fail if the
 committed Mermaid ≠ regenerated.
 **Why:** The GitHub-rendered diagram is how most people will see the architecture.
 
@@ -31,7 +31,7 @@ drill-down; GitHub browsable at every level.
 **Rejected:** Single `arch.yaml`.
 
 ### D5. Layout positions live outside the chart
-**Decision:** `.portolan/layout.json` holds x/y.
+**Decision:** `.codemap/layout.json` holds x/y.
 **Why:** Moving a box isn't an architecture change and shouldn't show up as one in review.
 
 ### D6. C4 component view only in v1
@@ -55,7 +55,7 @@ become the box kinds in D10. Update the types when starting M1.
 ### D9. Port contracts are generated code + locked
 **Decision:** Port interfaces are generated per language (TS interface, Python Protocol, Elixir
 behaviour, Ruby module + optional RBS) and marked do-not-edit. `ports.lock` records version +
-hash; `portolan approve` is the only way to change it.
+hash; `codemap approve` is the only way to change it.
 **Why:** Fully deterministic: regenerate-and-diff detects tampering in every language. Contract
 changes become explicit in PRs.
 
@@ -77,7 +77,7 @@ behaviour and must never make soundings pass by editing the chart; it refactors 
 
 ### D13. Pilots are executables speaking JSON, written in their own language
 **Decision:** Pilot = CLI with `describe`, `edges`, `signatures`, `routes`, `tables`, `messages`
-commands, JSON over stdout, validated against `@portolan/contract`.
+commands, JSON over stdout, validated against `@codemap/contract`.
 **Why:** Ruby is best parsed with Prism, Elixir with `mix xref`, Python with `ast`. Each
 community can contribute in its own stack. Core stays language-agnostic.
 **Rejected:** All parsing in TypeScript (tree-sitter only). May still be used as a fallback.
@@ -90,26 +90,26 @@ is the headline workflow.
 handling; optional precise mode via generated temporary Packwerk config.
 
 ### D15. Pilots are selected per repo, cached globally
-**Decision:** `.portolan/config.yaml` pins pilots; `portolan init` auto-detects from
-`Gemfile`, `mix.exs`, `package.json`, `pyproject.toml`. Installed into `~/.portolan/pilots/`.
+**Decision:** `.codemap/config.yaml` pins pilots; `codemap init` auto-detects from
+`Gemfile`, `mix.exs`, `package.json`, `pyproject.toml`. Installed into `~/.codemap/pilots/`.
 **Why:** One developer works across Ruby, Elixir, Python and Node repos; polyglot repos need
 several pilots at once.
 
 ### D16. Monorepo for core + plugin + editor; pilots in separate repos
 **Decision:** This repo (pnpm + Turborepo + Changesets) holds `core`, `contract`, `plugin`,
 `editor` and a reference Node pilot. Ruby/Elixir/Python pilots live in
-`portolan-pilot-<lang>` repos.
+`codemap-pilot-<lang>` repos.
 **Why:** Plugin and editor must ship as one unit with the core they were built against;
 atomic format changes. Pilots use their own toolchains and registries.
 **Mitigation:** Explicit contract version; conformance suite runs in each pilot's CI.
 
 ### D17. Core in TypeScript
-**Decision:** `@portolan/core` is TypeScript, shared by the Electron editor and the plugin.
+**Decision:** `@codemap/core` is TypeScript, shared by the Electron editor and the plugin.
 **Why:** No duplicated logic between editor and CLI; Node is present wherever Claude Code is.
 
 ### D18. Editor follows the draftflow pattern
-**Decision:** Electron app launched via `/portolan open` (bound to the session) or standalone.
-Handoff via file bridge `.portolan/pending/plan.json`. Watches files for live updates.
+**Decision:** Electron app launched via `/codemap open` (bound to the session) or standalone.
+Handoff via file bridge `.codemap/pending/plan.json`. Watches files for live updates.
 **Why:** Proven pattern; the editor never needs to call Claude directly.
 
 ---

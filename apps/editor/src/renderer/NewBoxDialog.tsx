@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Analysis, BoxKind } from "@portolan/core";
+import type { Analysis, BoxKind } from "@codemap/core";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
 
@@ -57,7 +57,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     if (!name) return setIdProblem(undefined);
     let live = true;
     const t = setTimeout(() => {
-      void window.portolan.checkNewBoxId(id).then((p) => live && setIdProblem(p));
+      void window.codemap.checkNewBoxId(id).then((p) => live && setIdProblem(p));
     }, ID_DEBOUNCE_MS);
     return () => {
       live = false;
@@ -71,7 +71,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.portolan.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
+      await window.codemap.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
       onCreated(id);
     } catch (e) {
       setError(errorText(e));
@@ -155,7 +155,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             <label className="check-row">
               <input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} disabled={saving} />
               <span>
-                <b>Planned</b>: not built yet. Claude builds it from the goal with <code>/portolan:build</code>.
+                <b>Planned</b>: not built yet. Claude builds it from the goal with <code>/codemap:build</code>.
               </span>
             </label>
             {planned && (

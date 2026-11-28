@@ -1,4 +1,4 @@
-portolan: 1
+codemap: 1
 name: CoreApi
 box: core
 direction: inbound

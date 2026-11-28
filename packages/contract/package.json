@@ -1,5 +1,5 @@
 {
-  "name": "@portolan/contract",
+  "name": "@codemap/contract",
   "version": "0.1.0",
   "description": "Pilot (language adapter) JSON schema and conformance suite.",
   "type": "module",

@@ -100,7 +100,7 @@ export function checkConnect(root: string, line: LineRef): string | undefined {
 
 /**
  * Add a planned connection: `{ to, via?, note }` in `from`'s `lines`. The note says what the
- * connection means; `/portolan:build` and the briefs pass it on to whoever builds the boxes.
+ * connection means; `/codemap:build` and the briefs pass it on to whoever builds the boxes.
  * Returns the repo-relative files written.
  */
 export function connectBoxes(root: string, line: LineRef & { note: string }): string[] {

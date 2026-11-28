@@ -3,10 +3,10 @@ import { dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import type { Config, PilotRef } from "./types.js";
 
-export const STATE_DIR = ".portolan";
+export const STATE_DIR = ".codemap";
 export const CONFIG_FILE = `${STATE_DIR}/config.yaml`;
 
-/** Walk up from `start` to the directory holding `.portolan/` (that's how Portolan finds a repo). */
+/** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {
   let dir = resolve(start);
   for (;;) {
@@ -45,8 +45,8 @@ export function loadConfig(root: string): Config {
   const raw = existsSync(path) ? (parseYaml(readFileSync(path, "utf8")) ?? {}) : {};
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${CONFIG_FILE} must be a YAML mapping`);
   const c = raw as Record<string, unknown>;
-  if (c.portolan !== undefined && c.portolan !== 1) {
-    throw new Error(`${CONFIG_FILE}: unsupported format version ${String(c.portolan)}`);
+  if (c.codemap !== undefined && c.codemap !== 1) {
+    throw new Error(`${CONFIG_FILE}: unsupported format version ${String(c.codemap)}`);
   }
   const chartRoot = typeof c.chart_root === "string" ? c.chart_root.replace(/\/+$/, "") : "docs/arch";
   const pilots = Array.isArray(c.pilots) ? c.pilots.map(parsePilotRef) : [];

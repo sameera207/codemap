@@ -12,7 +12,7 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import type { EditorState, PortolanBridge } from "../shared/state";
+import type { EditorState, CodemapBridge } from "../shared/state";
 import { BoxNode } from "./BoxNode";
 import { buildGraph, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
@@ -23,7 +23,7 @@ import { Sidebar } from "./Sidebar";
 
 declare global {
   interface Window {
-    portolan: PortolanBridge;
+    codemap: CodemapBridge;
   }
 }
 
@@ -128,7 +128,7 @@ function Editor({ state }: { state: EditorState }) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">Portolan</div>
+        <div className="brand">Codemap</div>
         <div className="repo" title={state.root}>
           {state.root}/<b>{analysis.config.chartRoot}</b>
         </div>
@@ -147,10 +147,10 @@ function Editor({ state }: { state: EditorState }) {
           <button className="button" onClick={() => setCreating({})}>
             + New box
           </button>
-          <button className="button button-quiet" onClick={() => window.portolan.refresh()} disabled={state.running}>
+          <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Sounding…" : "Run soundings"}
           </button>
-          <button className="button button-quiet" onClick={() => window.portolan.openRepo()}>
+          <button className="button button-quiet" onClick={() => window.codemap.openRepo()}>
             Open repo…
           </button>
         </div>
@@ -255,7 +255,7 @@ function Editor({ state }: { state: EditorState }) {
 
 export function App() {
   const [state, setState] = useState<EditorState>();
-  useEffect(() => window.portolan.onState(setState), []);
+  useEffect(() => window.codemap.onState(setState), []);
 
   if (!state) return <div className="splash">Opening chart…</div>;
   if (state.error && !state.analysis) {
@@ -264,7 +264,7 @@ export function App() {
         <div>
           <p className="text-error">Couldn't read the chart in {state.root}:</p>
           <pre>{state.error}</pre>
-          <button className="button" onClick={() => window.portolan.refresh()}>
+          <button className="button" onClick={() => window.codemap.refresh()}>
             Retry
           </button>
         </div>

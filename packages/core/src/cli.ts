@@ -13,9 +13,9 @@ import { analyze, whichBox, type Analysis } from "./soundings.js";
 import type { Finding } from "./types.js";
 import { VERSION } from "./version.js";
 
-const HELP = `portolan ${VERSION} — chart your codebase
+const HELP = `codemap ${VERSION} — chart your codebase
 
-Usage: portolan <command> [options]
+Usage: codemap <command> [options]
 
 Commands:
   check              Run soundings (exit 1 on errors)
@@ -34,11 +34,11 @@ Commands:
     --file <path>      a short card for a file: its box, what it may depend on, who uses it
                        (or, if no box covers it, where each box's code lives); --format json
   pilots             Show configured pilots and where they resolve
-  init               Create .portolan/config.yaml and docs/arch/system.md
+  init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
 
 Options:
-  --repo <dir>       Repo root (default: nearest directory with .portolan/)
+  --repo <dir>       Repo root (default: nearest directory with .codemap/)
 `;
 
 interface Args {
@@ -77,7 +77,7 @@ function repoRoot(args: Args): string {
   const explicit = flag(args, "repo");
   const root = explicit ? resolve(explicit) : findRepoRoot();
   if (!root || !existsSync(join(root, STATE_DIR))) {
-    console.error(`portolan: not a Portolan repo (no ${STATE_DIR}/ here or above). Run \`portolan init\`.`);
+    console.error(`codemap: not a Codemap repo (no ${STATE_DIR}/ here or above). Run \`codemap init\`.`);
     process.exit(2);
   }
   return root;
@@ -151,7 +151,7 @@ async function which(args: Args): Promise<number> {
   const root = repoRoot(args);
   const file = args.positional[0] ? toRepoPath(root, args.positional[0]) : undefined;
   if (!file) {
-    console.error("usage: portolan which <file>");
+    console.error("usage: codemap which <file>");
     return 2;
   }
   const config = loadConfig(root);
@@ -189,7 +189,7 @@ function init(args: Args): number {
     const pilots = existsSync(join(root, "package.json")) ? ["node@^0.1"] : [];
     writeFileSync(
       configPath,
-      `portolan: 1\nchart_root: docs/arch\npilots:\n${pilots.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
+      `codemap: 1\nchart_root: docs/arch\npilots:\n${pilots.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
     );
     console.log(`created ${CONFIG_FILE}`);
   }
@@ -207,8 +207,8 @@ function init(args: Args): number {
 
 /** Where `install:local` recorded the editor checkout. */
 function editorDir(): string | undefined {
-  if (process.env.PORTOLAN_EDITOR) return process.env.PORTOLAN_EDITOR;
-  const home = process.env.PORTOLAN_HOME ?? join(homedir(), ".portolan");
+  if (process.env.CODEMAP_EDITOR) return process.env.CODEMAP_EDITOR;
+  const home = process.env.CODEMAP_HOME ?? join(homedir(), ".codemap");
   const pointer = join(home, "editor-path");
   return existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : undefined;
 }
@@ -218,7 +218,7 @@ function open(args: Args): number {
   const dir = editorDir();
   const electron = dir && join(dir, "node_modules", ".bin", "electron");
   if (!dir || !electron || !existsSync(electron)) {
-    console.error("portolan: editor not installed. Run `pnpm install:local` in the Portolan checkout, or set PORTOLAN_EDITOR.");
+    console.error("codemap: editor not installed. Run `pnpm install:local` in the Codemap checkout, or set CODEMAP_EDITOR.");
     return 2;
   }
   const child = spawn(electron, [dir, "--repo", root], { detached: true, stdio: "ignore" });
@@ -249,7 +249,7 @@ async function brief(args: Args): Promise<number> {
   if (ref) {
     const box = findBox(input.chart, ref);
     if (!box) {
-      console.error(`portolan: no box ${ref}. Boxes: ${input.chart.boxes.map((b) => b.id).join(", ")}`);
+      console.error(`codemap: no box ${ref}. Boxes: ${input.chart.boxes.map((b) => b.id).join(", ")}`);
       return 2;
     }
     text = boxBrief(input, box.id);
@@ -291,7 +291,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(HELP);
       return 0;
     default:
-      console.error(`portolan: unknown command ${args.command}\n\n${HELP}`);
+      console.error(`codemap: unknown command ${args.command}\n\n${HELP}`);
       return 2;
   }
 }
@@ -299,7 +299,7 @@ async function main(argv: string[]): Promise<number> {
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (e: Error) => {
-    console.error(`portolan: ${e.message}`);
+    console.error(`codemap: ${e.message}`);
     process.exit(2);
   },
 );

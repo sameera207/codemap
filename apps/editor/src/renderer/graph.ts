@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Box, ObservedLine, RhumbLine } from "@portolan/core";
+import type { Analysis, Box, ObservedLine, RhumbLine } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
 export type LineStatus = "present" | "declared" | "planned" | "violation" | "uses";

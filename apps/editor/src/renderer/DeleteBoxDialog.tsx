@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { DeletePlan } from "@portolan/core";
+import type { DeletePlan } from "@codemap/core";
 
 interface Props {
   id: string;
@@ -20,7 +20,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    window.portolan.planDeleteBox(id).then(setPlan, (e) => setError(errorText(e)));
+    window.codemap.planDeleteBox(id).then(setPlan, (e) => setError(errorText(e)));
   }, [id]);
   useEffect(() => confirmRef.current?.focus(), [plan]);
 
@@ -29,7 +29,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
     if (!plan || blocked || deleting) return;
     setDeleting(true);
     try {
-      await window.portolan.deleteBox(id);
+      await window.codemap.deleteBox(id);
       onDeleted();
     } catch (e) {
       setError(errorText(e));

@@ -71,11 +71,11 @@ const RULES_SUMMARY =
 /** A compact map of every box, for session context. */
 export function systemBrief({ chart, filesByBox }: BriefInput): string {
   const out = [
-    `# Architecture chart (Portolan)`,
+    `# Architecture chart (Codemap)`,
     "",
     `This repo's modules are defined in \`${chart.chartRoot}/<id>/<name>.md\` (frontmatter: \`covers\` = where the code lives, \`ports\`, \`lines\` = allowed dependencies). ${RULES_SUMMARY}`,
     "",
-    "Before planning or building work in a box, run `portolan brief <box>` (or `~/.portolan/bin/portolan brief <box>`) for its goal, location, ports it can use and rules. Planned boxes are agreed but not built yet.",
+    "Before planning or building work in a box, run `codemap brief <box>` (or `~/.codemap/bin/codemap brief <box>`) for its goal, location, ports it can use and rules. Planned boxes are agreed but not built yet.",
     "",
   ];
   const planned = chart.boxes.filter((b) => b.status === "planned");
@@ -95,7 +95,7 @@ export function systemBrief({ chart, filesByBox }: BriefInput): string {
   };
   emit(undefined, 0);
   if (planned.length) {
-    out.push("", `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}. Build one with \`/portolan:build <id>\`, or plan it with any other skill using \`portolan brief <id>\`.`);
+    out.push("", `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}. Build one with \`/codemap:build <id>\`, or plan it with any other skill using \`codemap brief <id>\`.`);
   }
   return out.join("\n") + "\n";
 }
@@ -150,7 +150,7 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
       );
       if (b.goal) out.push(...b.goal.split("\n").map((l, i) => `${indent}  ${i === 0 ? "goal: " : "      "}${l}`));
     }
-    out.push("", `Run \`portolan brief <id>\` for any of them on its own.`);
+    out.push("", `Run \`codemap brief <id>\` for any of them on its own.`);
   }
 
   out.push("", "## Ports it offers", "");
@@ -196,8 +196,8 @@ export function boxBrief({ chart, filesByBox }: BriefInput, id: string): string 
         ? "- Put code in the nested box it belongs to, under that box's covers."
         : "- Agree where the code will live first: propose `covers` for this box before writing code.",
     "- Reference another box only through a declared line above, calling its port where it has one. To depend on something new, propose the line (and port) to the user first.",
-    "- Don't edit generated Mermaid blocks; edit frontmatter, then run `portolan render`.",
-    "- When done, run `portolan check` and fix any errors the work introduced by changing code, not the chart.",
+    "- Don't edit generated Mermaid blocks; edit frontmatter, then run `codemap render`.",
+    "- When done, run `codemap check` and fix any errors the work introduced by changing code, not the chart.",
   );
   if (chart.lines.some((l) => (l.from === id || l.to === id) && isPlannedLine(chart, l))) {
     out.push("- The planned connections above were drawn while planning: build each one as its note says, through the port named if there is one (add the port if it doesn't exist yet).");
@@ -233,26 +233,26 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
       const ids = [overlap.box, overlap.target].sort();
       return {
         key: `overlap:${ids.join(",")}`,
-        text: `Portolan: \`${file}\` is covered by both ${ids.map((i) => `**${byId.get(i)?.label ?? i}** \`${i}\``).join(" and ")} (an overlap). Ask the user which box should own it before building on it.\n`,
+        text: `Codemap: \`${file}\` is covered by both ${ids.map((i) => `**${byId.get(i)?.label ?? i}** \`${i}\``).join(" and ")} (an overlap). Ask the user which box should own it before building on it.\n`,
       };
     }
     if (!uncharted.includes(file)) return undefined;
     const lines = [
-      `Portolan: \`${file}\` isn't in any box of the architecture chart. Put code in the box it belongs to (under that box's covers); if it truly belongs nowhere yet, tell the user and suggest a box. Boxes and where their code lives:`,
+      `Codemap: \`${file}\` isn't in any box of the architecture chart. Put code in the box it belongs to (under that box's covers); if it truly belongs nowhere yet, tell the user and suggest a box. Boxes and where their code lives:`,
     ];
     for (const b of chart.boxes.slice(0, MAX_BOXES_LISTED)) {
       const loc = b.covers.length ? b.covers.map((c) => `\`${c}\``).join(", ") : b.status === "planned" ? "location not decided yet" : "groups nested boxes";
       lines.push(`- **${b.label}** \`${b.id}\`${b.status === "planned" ? " (planned)" : ""}: ${loc}${b.description ? ` — ${b.description}` : ""}`);
     }
-    if (chart.boxes.length > MAX_BOXES_LISTED) lines.push(`- … ${chart.boxes.length - MAX_BOXES_LISTED} more (\`portolan brief\`)`);
+    if (chart.boxes.length > MAX_BOXES_LISTED) lines.push(`- … ${chart.boxes.length - MAX_BOXES_LISTED} more (\`codemap brief\`)`);
     return { key: "uncharted", text: lines.join("\n") + "\n" };
   }
 
   const box = byId.get(id)!;
-  const lines = [`Portolan: \`${file}\` is in box **${box.label}** \`${box.id}\`${box.kind !== "component" ? ` (${box.kind})` : ""}${box.description ? `: ${box.description}` : ""}.`];
+  const lines = [`Codemap: \`${file}\` is in box **${box.label}** \`${box.id}\`${box.kind !== "component" ? ` (${box.kind})` : ""}${box.description ? `: ${box.description}` : ""}.`];
   if (box.covers.length) lines.push(`- Its code lives in ${box.covers.map((c) => `\`${c}\``).join(", ")}.`);
   if (box.status === "planned") {
-    lines.push(`- It's **planned, not built yet**. Build it only if the user asked (e.g. \`/portolan:build ${box.id}\`).${box.goal ? ` Goal: ${oneLine(box.goal, MAP_GOAL_CHARS)}` : ""}`);
+    lines.push(`- It's **planned, not built yet**. Build it only if the user asked (e.g. \`/codemap:build ${box.id}\`).${box.goal ? ` Goal: ${oneLine(box.goal, MAP_GOAL_CHARS)}` : ""}`);
   }
   if (box.dragons) lines.push("- **Here be dragons**: risky and not yet understood; change carefully and ask before restructuring.");
   // Lines declared by this box or any box it sits in apply to its code.
@@ -271,6 +271,6 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
   if (users.length) {
     lines.push(`- Used by: ${users.map((l) => `**${byId.get(l.from)?.label ?? l.from}**${l.via ? ` via ${l.via}` : ""}${l.note ? ` (${l.note})` : ""}`).join(", ")}${box.ports.length ? `; keep its ports (${box.ports.map((p) => p.name).join(", ")}) compatible` : ""}.`);
   }
-  lines.push(`- Full brief: \`portolan brief ${box.id}\`.`);
+  lines.push(`- Full brief: \`codemap brief ${box.id}\`.`);
   return { key: box.id, text: lines.join("\n") + "\n" };
 }

@@ -180,7 +180,7 @@ export function createBox(root: string, spec: NewBox): string[] {
   const covers = normalizeCovers(spec.covers ?? []);
 
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
-  const lines = ["---", "portolan: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
+  const lines = ["---", "codemap: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
   if (description) lines.push(`description: ${scalar(description)}`);
   if (spec.status === "planned") lines.push("status: planned");
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
@@ -351,7 +351,7 @@ export function deleteBox(root: string, id: string): string[] {
   return [...new Set([...plan.chartFiles, ...changed, ...writeRendered(root, renderChart(root, reloaded))])];
 }
 
-/** Apply `edit` to `.portolan/layout.json` if it exists; writes only when something changed. */
+/** Apply `edit` to `.codemap/layout.json` if it exists; writes only when something changed. */
 function editLayout(root: string, edit: (layout: Record<string, unknown>) => void): void {
   const path = join(root, STATE_DIR, "layout.json");
   if (!existsSync(path)) return;

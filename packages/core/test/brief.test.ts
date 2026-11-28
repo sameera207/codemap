@@ -11,7 +11,7 @@ const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.me
 let root: string;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "portolan-brief-"));
+  root = mkdtempSync(join(tmpdir(), "codemap-brief-"));
   cpSync(fixture, root, { recursive: true });
   createBox(root, {
     id: "billing",

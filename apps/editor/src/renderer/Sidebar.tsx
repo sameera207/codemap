@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import type { Analysis, Box } from "@portolan/core";
+import type { Analysis, Box } from "@codemap/core";
 import type { Selection } from "./App";
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
   onMoved(id: string): void;
 }
 
-const DRAG_TYPE = "application/x-portolan-box";
+const DRAG_TYPE = "application/x-codemap-box";
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 const MAX_UNCHARTED = 300;
@@ -49,7 +49,7 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
       e.preventDefault();
       e.stopPropagation();
       setMoveError(undefined);
-      window.portolan.moveBox(id, target || undefined).then(onMoved, (err) => setMoveError(errorText(err)));
+      window.codemap.moveBox(id, target || undefined).then(onMoved, (err) => setMoveError(errorText(err)));
     },
   });
   const { boxes } = analysis.chart;

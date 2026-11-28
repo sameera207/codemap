@@ -1,7 +1,7 @@
 {
-  "name": "@portolan/plugin",
+  "name": "@codemap/plugin",
   "version": "0.1.0",
-  "description": "Claude Code plugin: the rutter skill, soundings hooks and /portolan commands.",
+  "description": "Claude Code plugin: the rutter skill, soundings hooks and /codemap commands.",
   "type": "module",
   "private": true,
   "files": [
@@ -15,6 +15,6 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@portolan/core": "workspace:^"
+    "@codemap/core": "workspace:^"
   }
 }

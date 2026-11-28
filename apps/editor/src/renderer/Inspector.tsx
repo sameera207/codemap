@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Analysis, Box, Finding, PortField } from "@portolan/core";
+import type { Analysis, Box, Finding, PortField } from "@codemap/core";
 import type { BoxEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
@@ -97,7 +97,7 @@ function BoxHeader({
   useEffect(() => {
     if (!moving) return setMoveProblem(undefined);
     let live = true;
-    void window.portolan.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
+    void window.codemap.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
     return () => {
       live = false;
     };
@@ -114,8 +114,8 @@ function BoxHeader({
     setSaving(true);
     try {
       // Move first, so the label/description edit lands on the box's new file.
-      const id = moving ? await window.portolan.moveBox(box.id, parent || undefined) : box.id;
-      if (Object.keys(update).length) await window.portolan.updateBox(id, update);
+      const id = moving ? await window.codemap.moveBox(box.id, parent || undefined) : box.id;
+      if (Object.keys(update).length) await window.codemap.updateBox(id, update);
       setEditing(false);
       if (id !== box.id) onMoved(id);
     } catch (e) {
@@ -239,18 +239,18 @@ function BoxHeader({
               className="button"
               disabled={!box.goal}
               onClick={async () => {
-                await window.portolan.copyText(`/portolan:build ${box.id}`);
+                await window.codemap.copyText(`/codemap:build ${box.id}`);
                 setCopied("build");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
-              title="Copies /portolan:build: Claude proposes a plan from the goal, then builds it after you approve"
+              title="Copies /codemap:build: Claude proposes a plan from the goal, then builds it after you approve"
             >
-              Build with Portolan
+              Build with Codemap
             </button>
             <button
               className="button button-quiet"
               onClick={async () => {
-                await window.portolan.copyBrief(box.id);
+                await window.codemap.copyBrief(box.id);
                 setCopied("brief");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
@@ -262,13 +262,13 @@ function BoxHeader({
           <div className="field-note planned-note">
             {copied === "build" ? (
               <>
-                Copied <code>/portolan:build {box.id}</code>: paste it into Claude Code.
+                Copied <code>/codemap:build {box.id}</code>: paste it into Claude Code.
               </>
             ) : copied === "brief" ? (
-              <>Copied the brief: paste it into your planner, or run <code>portolan brief {box.id}</code>.</>
+              <>Copied the brief: paste it into your planner, or run <code>codemap brief {box.id}</code>.</>
             ) : (
               <>
-                Build it with Portolan, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
+                Build it with Codemap, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
                 works with other boxes, drag from its right edge to another box (or from another box to it) and describe the connection.
               </>
             )}
@@ -368,7 +368,7 @@ function BoxInspector({
                       setSavingCovers(true);
                       setCoversError(undefined);
                       try {
-                        await window.portolan.updateBox(id, { covers: draftCovers });
+                        await window.codemap.updateBox(id, { covers: draftCovers });
                         setDraftCovers(undefined);
                       } catch (e) {
                         setCoversError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -429,7 +429,7 @@ function BoxInspector({
             <ul className="file-list">
               {files.map((f) => (
                 <li key={f}>
-                  <button className="file" onClick={() => window.portolan.revealFile(f)} title="Reveal in Finder">
+                  <button className="file" onClick={() => window.codemap.revealFile(f)} title="Reveal in Finder">
                     {f}
                   </button>
                 </li>
@@ -532,7 +532,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
         <ul className="refs">
           {refs.map((r, i) => (
             <li key={i}>
-              <button className="file" onClick={() => window.portolan.revealFile(r.from)}>
+              <button className="file" onClick={() => window.codemap.revealFile(r.from)}>
                 {r.from}:{r.line}
               </button>
               <span className="ref-kind">{r.kind}</span>
@@ -564,7 +564,7 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
       setBusy(false);
     }
   };
-  const save = () => run(() => window.portolan.setLineNote(line, draft), () => setEditing(false));
+  const save = () => run(() => window.codemap.setLineNote(line, draft), () => setEditing(false));
 
   return (
     <>
@@ -606,7 +606,7 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
               {note ? "Edit note" : "Add note"}
             </button>
             {planned && (
-              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.portolan.disconnectBoxes(line), onRemoved)}>
+              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.codemap.disconnectBoxes(line), onRemoved)}>
                 Remove connection
               </button>
             )}
@@ -674,7 +674,7 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
                   New box with its folder
                 </button>
               )}
-              <button className="button button-quiet" onClick={() => window.portolan.revealFile(selection.file)}>
+              <button className="button button-quiet" onClick={() => window.codemap.revealFile(selection.file)}>
                 Reveal in Finder
               </button>
             </div>

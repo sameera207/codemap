@@ -1,4 +1,4 @@
-# @portolan/contract
+# @codemap/contract
 
 The pilot contract: JSON schemas (`schemas/*.schema.json`, normative for pilots in any language),
 plus TypeScript types and validators for `describe`, `edges` and `signatures`. Core validates

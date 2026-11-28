@@ -13,7 +13,7 @@ function runHook(mode: string, input: object, env: Record<string, string> = {}) 
   const r = spawnSync(process.execPath, [hook, mode], {
     input: JSON.stringify(input),
     encoding: "utf8",
-    env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: fixture, ...env },
+    env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: fixture, ...env },
   });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
@@ -33,7 +33,7 @@ describe("soundings hook", () => {
     expect(JSON.parse(warn.stdout).hookSpecificOutput.additionalContext).toContain("uncharted");
   });
 
-  it("ignores files outside the repo and repos without .portolan", () => {
+  it("ignores files outside the repo and repos without .codemap", () => {
     expect(runHook("post", { tool_input: { file_path: "/tmp/elsewhere.ts" } }).code).toBe(0);
     expect(runHook("post", { tool_input: { file_path: "/tmp/x.ts" } }, { CLAUDE_PROJECT_DIR: "/tmp" })).toMatchObject({ code: 0, stdout: "" });
   });
@@ -51,15 +51,15 @@ describe("stop hook: verify where changes landed", () => {
     const r = spawnSync(process.execPath, [hook, "stop"], {
       input: "{}",
       encoding: "utf8",
-      env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: repo },
+      env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: repo },
     });
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   };
 
   beforeEach(() => {
-    repo = mkdtempSync(join(tmpdir(), "portolan-stop-"));
+    repo = mkdtempSync(join(tmpdir(), "codemap-stop-"));
     cpSync(fixture, repo, { recursive: true });
-    const config = join(repo, ".portolan/config.yaml");
+    const config = join(repo, ".codemap/config.yaml");
     writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${pilot}`));
     git("init", "-q");
     git("add", "-A");

@@ -1,11 +1,11 @@
 ---
-description: Run Portolan soundings and explain any violations
+description: Run Codemap soundings and explain any violations
 argument-hint: "[--changed] [--strict]"
 allowed-tools: ["Bash"]
 ---
 
-Run Portolan soundings for this repo with `portolan check $ARGUMENTS`. Use `~/.portolan/bin/portolan`
-if `portolan` is not on PATH.
+Run Codemap soundings for this repo with `codemap check $ARGUMENTS`. Use `~/.codemap/bin/codemap`
+if `codemap` is not on PATH.
 
 Summarise the result. For each error, name the file and line, the two boxes involved, and
 the fix you'd suggest under the rutter skill's rules: refactor through a declared rhumb line,

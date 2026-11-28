@@ -1,5 +1,5 @@
 {
-  "name": "portolan",
+  "name": "codemap",
   "private": true,
   "description": "Chart your codebase. Mermaid architecture diagrams that drive code.",
   "packageManager": "pnpm@9.12.0",
@@ -9,7 +9,7 @@
     "lint": "turbo run lint",
     "changeset": "changeset",
     "install:local": "pnpm build && node scripts/install-local.mjs",
-    "portolan": "node packages/core/dist/cli.js"
+    "codemap": "node packages/core/dist/cli.js"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://portolan.dev/contract/1/signatures.schema.json",
+  "$id": "https://codemap.dev/contract/1/signatures.schema.json",
   "title": "Pilot signatures output",
   "type": "array",
   "items": {
