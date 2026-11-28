@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -15,6 +15,8 @@ import type { EditorState, PortolanBridge } from "../shared/state";
 import { BoxNode } from "./BoxNode";
 import { buildGraph, type BoxNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
+import { DeleteBoxDialog } from "./DeleteBoxDialog";
+import { NewBoxDialog, type NewBoxSeed } from "./NewBoxDialog";
 import { Sidebar } from "./Sidebar";
 
 declare global {
@@ -55,13 +57,17 @@ function Editor({ state }: { state: EditorState }) {
   const [selection, setSelectionRaw] = useState<Selection>();
   // Lifted so double-clicking a box on the canvas can open the rename form in the inspector.
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState<NewBoxSeed>();
+  const [deleting, setDeleting] = useState<string>();
   const setSelection = useCallback((sel: Selection | undefined) => {
     setSelectionRaw(sel);
     setEditing(false);
   }, []);
   const flow = useReactFlow();
 
-  // Keep positions the user dragged to during this session across live refreshes.
+  // Boxes the user dragged this session keep their spot; the rest follow the fresh auto-layout,
+  // so a newly created box doesn't land on top of one still sitting at its old position.
+  const dragged = useRef(new Set<string>());
   useEffect(() => {
     // Reuse existing node objects so React Flow keeps their measured size and handle bounds;
     // replacing them outright drops every edge until the nodes are re-measured.
@@ -69,7 +75,8 @@ function Editor({ state }: { state: EditorState }) {
       const existing = new Map(current.map((n) => [n.id, n]));
       return graph.nodes.map((n) => {
         const prev = existing.get(n.id);
-        return prev ? { ...prev, data: n.data, style: n.style, parentId: n.parentId } : n;
+        if (!prev) return n;
+        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, position: dragged.current.has(n.id) ? prev.position : n.position };
       });
     });
     setEdges(graph.edges);
@@ -85,6 +92,20 @@ function Editor({ state }: { state: EditorState }) {
     },
     [flow, setNodes, setSelection],
   );
+
+  // Delete/Backspace on a selected box asks to delete it (never while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || editing) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "box") {
+        e.preventDefault();
+        setDeleting(selection.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selection, creating, deleting, editing]);
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -108,7 +129,10 @@ function Editor({ state }: { state: EditorState }) {
           <span className="chip">{analysis.uncharted.length} uncharted</span>
         </div>
         <div className="actions">
-          <button className="button" onClick={() => window.portolan.refresh()} disabled={state.running}>
+          <button className="button" onClick={() => setCreating({})}>
+            + New box
+          </button>
+          <button className="button button-quiet" onClick={() => window.portolan.refresh()} disabled={state.running}>
             {state.running ? "Sounding…" : "Run soundings"}
           </button>
           <button className="button button-quiet" onClick={() => window.portolan.openRepo()}>
@@ -116,7 +140,7 @@ function Editor({ state }: { state: EditorState }) {
           </button>
         </div>
       </header>
-      <Sidebar analysis={analysis} selection={selection} onSelect={select} />
+      <Sidebar analysis={analysis} selection={selection} onSelect={select} onNewBox={() => setCreating({})} onMoved={(id) => select({ kind: "box", id })} />
       <main className="canvas">
         <ReactFlow
           nodes={nodes}
@@ -127,14 +151,19 @@ function Editor({ state }: { state: EditorState }) {
           onNodeClick={(_, n) => {
             if (selection?.kind !== "box" || selection.id !== n.id) setSelection({ kind: "box", id: n.id });
           }}
+          onNodeDragStop={(_, n) => dragged.current.add(n.id)}
           onNodeDoubleClick={(_, n) => {
             setSelection({ kind: "box", id: n.id });
             setEditing(true);
           }}
           zoomOnDoubleClick={false}
           onEdgeClick={(_, e) => setSelection({ kind: "line", from: e.data!.from, to: e.data!.to })}
-          onPaneClick={() => setSelection(undefined)}
+          onPaneClick={(e) => {
+            if (e.detail === 2) setCreating({});
+            else setSelection(undefined);
+          }}
           nodesConnectable={false}
+          deleteKeyCode={null}
           edgesFocusable
           fitView
           fitViewOptions={{ padding: 0.2 }}
@@ -150,7 +179,32 @@ function Editor({ state }: { state: EditorState }) {
         </ReactFlow>
         <Legend />
       </main>
-      <Inspector editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
+      <Inspector onNewBox={setCreating} onDelete={setDeleting} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
+      {creating && (
+        <NewBoxDialog
+          analysis={analysis}
+          seed={creating}
+          onClose={() => setCreating(undefined)}
+          onCreated={(id) => {
+            setCreating(undefined);
+            setSelection({ kind: "box", id });
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteBoxDialog
+          id={deleting}
+          onClose={() => setDeleting(undefined)}
+          onDeleted={() => {
+            setDeleting(undefined);
+            setSelection(undefined);
+          }}
+          onSelectBox={(id) => {
+            setDeleting(undefined);
+            select({ kind: "box", id });
+          }}
+        />
+      )}
       <footer className="bottombar">
         <span className={errors ? "text-error" : "text-ok"}>{errors ? "✖ soundings failed" : "✔ soundings clear"}</span>
         <span>

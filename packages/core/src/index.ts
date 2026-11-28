@@ -1,7 +1,7 @@
 export * from "./types.js";
 export { loadChart, type LoadedChart } from "./chart.js";
 export { CONFIG_FILE, STATE_DIR, findRepoRoot, loadConfig, parsePilotRef } from "./config.js";
-export { updateBox, type BoxUpdate } from "./edit.js";
+export { checkMoveBox, checkNewBoxId, createBox, deleteBox, moveBox, movedId, planDeleteBox, type DeletePlan, normalizeCovers, previewCovers, toCover, updateBox, type BoxUpdate, type CoverPreview, type NewBox } from "./edit.js";
 export { changedFiles, listRepoFiles, toPosix } from "./files.js";
 export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, splitFrontmatter } from "./markdown.js";
 export { isAncestor, matcher, related, resolveOwnership, type Ownership } from "./ownership.js";

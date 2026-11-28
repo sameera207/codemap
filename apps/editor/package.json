@@ -1,7 +1,7 @@
 {
   "name": "@portolan/editor",
   "version": "0.1.0",
-  "description": "Electron editor: a read-only canvas of the chart, ownership and soundings, updated live.",
+  "description": "Electron editor: canvas of the chart, ownership and soundings, updated live; creates and edits boxes.",
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {

@@ -13,7 +13,10 @@ Portolan's own architecture. Edit the box files under `docs/arch/`, then run `po
 flowchart LR
   contract["Language Interface"]
   core["Core - Cli"]
-  editor["Editor"]
+  subgraph editor["Editor"]
+    editor_main["main"]
+    editor_renderer["renderer"]
+  end
   subgraph pilots["language Packages"]
     pilots_node["Node Package"]
   end

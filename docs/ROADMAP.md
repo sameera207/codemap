@@ -88,9 +88,13 @@ editing in the editor, `plan.json` handoff, MCP server.
 ## M7 — Editor (`@portolan/editor`)
 - [ ] Electron shell; launch via `/portolan open` and standalone (draftflow pattern)
 - [ ] Canvas: pan/zoom/fit/minimap/auto-layout (React Flow); layout in `.portolan/layout.json`
-- [ ] Box tree + Uncharted bucket (drag to assign)
+- [ ] Box tree + Uncharted bucket (drag to assign; one-click "new box with this file/folder" done)
 - [x] Rename boxes (label) and edit descriptions from the inspector
-- [ ] Create/edit boxes, kinds, `covers` with live match count
+- [x] Create boxes (name, ID, kind, parent, description) and edit `covers` with live match count,
+      overlap preview, file/folder picker, Finder drop and uncharted suggestions
+- [x] Delete boxes (chart folder + lines to it; source files stay and become uncharted)
+- [x] Move boxes inside others (Edit form or sidebar drag); folder and every ID reference follow
+- [ ] Edit kinds; rename box IDs
 - [ ] Ports as border handles; port-to-port rhumb lines
 - [ ] Port contract editor
 - [ ] Soundings overlay (violation, drift, shoal states; thickness = ref count)

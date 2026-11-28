@@ -2,8 +2,21 @@ import { existsSync, readFileSync, watch, writeFileSync, type FSWatcher } from "
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { analyze, findRepoRoot, updateBox, type BoxUpdate, listRepoFiles, loadChart, loadConfig, matcher, STATE_DIR } from "@portolan/core";
-import type { EditorState } from "../shared/state.js";
+import {
+  analyze,
+  checkNewBoxId,
+  createBox,
+  deleteBox,
+  checkMoveBox,
+  moveBox,
+  planDeleteBox,
+  findRepoRoot,
+  previewCovers,
+  toCover,
+  updateBox,
+  type BoxUpdate,
+  type NewBox, listRepoFiles, loadChart, loadConfig, matcher, STATE_DIR } from "@portolan/core";
+import type { CoverResult, EditorState } from "../shared/state.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Changes under these never affect the chart or soundings.
@@ -139,6 +152,50 @@ ipcMain.handle("portolan:update-box", async (_e, id: string, update: BoxUpdate) 
   if (!state) throw new Error("no repo open");
   updateBox(state.root, id, update);
   await refresh();
+});
+
+function repoRoot(): string {
+  if (!state) throw new Error("no repo open");
+  return state.root;
+}
+
+function covers(paths: string[]): CoverResult {
+  const out: CoverResult = { covers: [], errors: [] };
+  for (const p of paths) {
+    try {
+      out.covers.push(toCover(repoRoot(), p));
+    } catch (e) {
+      out.errors.push((e as Error).message);
+    }
+  }
+  return out;
+}
+
+ipcMain.handle("portolan:create-box", async (_e, spec: NewBox) => {
+  createBox(repoRoot(), spec);
+  await refresh();
+});
+ipcMain.handle("portolan:plan-delete-box", (_e, id: string) => planDeleteBox(repoRoot(), id));
+ipcMain.handle("portolan:delete-box", async (_e, id: string) => {
+  deleteBox(repoRoot(), id);
+  await refresh();
+});
+ipcMain.handle("portolan:move-box", async (_e, id: string, parent?: string) => {
+  const moved = moveBox(repoRoot(), id, parent || undefined);
+  await refresh();
+  return moved.id;
+});
+ipcMain.handle("portolan:check-move-box", (_e, id: string, parent?: string) => checkMoveBox(repoRoot(), id, parent || undefined));
+ipcMain.handle("portolan:check-new-box-id", (_e, id: string) => checkNewBoxId(repoRoot(), id));
+ipcMain.handle("portolan:preview-covers", (_e, list: string[], boxId?: string) => previewCovers(repoRoot(), list, boxId));
+ipcMain.handle("portolan:paths-to-covers", (_e, paths: string[]) => covers(paths));
+ipcMain.handle("portolan:pick-covers", async () => {
+  const r = await dialog.showOpenDialog(win!, {
+    title: "Add files or folders to the box",
+    defaultPath: repoRoot(),
+    properties: ["openFile", "openDirectory", "multiSelections"],
+  });
+  return r.canceled ? { covers: [], errors: [] } : covers(r.filePaths);
 });
 
 app.whenReady().then(createWindow);
