@@ -1,4 +1,4 @@
-import type { Analysis, BoxKind, CoverPreview, DeletePlan, LineRef } from "@portolan/core";
+import type { Analysis, BoxKind, CoverPreview, DeletePlan, LineRef } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every soundings run. */
 export interface EditorState {
@@ -6,7 +6,7 @@ export interface EditorState {
   analysis?: Analysis;
   /** Per box: each `covers` entry and how many repo files it matches (live match count). */
   coverStats: Record<string, { glob: string; count: number }[]>;
-  /** Box positions from `.portolan/layout.json`, if any. */
+  /** Box positions from `.codemap/layout.json`, if any. */
   layout: Record<string, { x: number; y: number }>;
   ranAt: number;
   running: boolean;
@@ -38,14 +38,14 @@ export interface CoverResult {
   errors: string[];
 }
 
-/** The API preload exposes to the renderer as `window.portolan`. */
-export interface PortolanBridge {
+/** The API preload exposes to the renderer as `window.codemap`. */
+export interface CodemapBridge {
   onState(cb: (state: EditorState) => void): () => void;
   refresh(): Promise<void>;
   openRepo(): Promise<void>;
   revealFile(file: string): Promise<void>;
   copyText(text: string): Promise<void>;
-  /** Copy `portolan brief <id>` for a box to the clipboard, for any planning skill. */
+  /** Copy `codemap brief <id>` for a box to the clipboard, for any planning skill. */
   copyBrief(id: string): Promise<void>;
   /** Change a box's label, description and/or covers; rejects with the error message on failure. */
   updateBox(id: string, update: BoxEdit): Promise<void>;

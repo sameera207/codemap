@@ -1,4 +1,4 @@
-import type { DescribeOutput, Edge } from "@portolan/contract";
+import type { DescribeOutput, Edge } from "@codemap/contract";
 import { loadChart } from "./chart.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles } from "./files.js";
@@ -98,7 +98,7 @@ async function collectEdges(
     }
   }
   if (config.pilots.length === 0) {
-    findings.push({ check: "skipped", severity: "warning", message: "no pilots configured in .portolan/config.yaml; boundary checks skipped" });
+    findings.push({ check: "skipped", severity: "warning", message: "no pilots configured in .codemap/config.yaml; boundary checks skipped" });
   } else if (!pilots.some((p) => p.describe?.commands.includes("edges"))) {
     findings.push({ check: "skipped", severity: "warning", message: "no pilot serves `edges`; boundary checks skipped" });
   }

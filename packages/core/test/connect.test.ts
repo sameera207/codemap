@@ -16,7 +16,7 @@ const chart = () => loadChart(root, "docs/arch").chart;
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "portolan-connect-"));
+  root = mkdtempSync(join(tmpdir(), "codemap-connect-"));
   cpSync(fixture, root, { recursive: true });
   createBox(root, { id: "billing", label: "Billing", status: "planned", goal: "Invoice paid orders", covers: ["src/billing/**"] });
 });

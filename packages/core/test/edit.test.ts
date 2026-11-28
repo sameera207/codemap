@@ -12,7 +12,7 @@ import { analyze } from "../src/soundings.js";
 import { splitFrontmatter } from "../src/markdown.js";
 
 const BOX = `---
-portolan: 1
+codemap: 1
 id: core
 label: Core
 kind: component
@@ -68,7 +68,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "portolan-edit-"));
+    root = mkdtempSync(join(tmpdir(), "codemap-edit-"));
     cpSync(fixture, root, { recursive: true });
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -90,7 +90,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     expect(chart.boxes.find((b) => b.id === "misc")).toMatchObject({ label: "Misc: odds & ends", description: "Loose files", kind: "component", covers: ["src/uncharted.ts"] });
     const text = readFileSync(join(root, "docs/arch/misc/misc.md"), "utf8");
     expect(text).toContain("# Misc: odds & ends");
-    expect(text).toContain("<!-- portolan:generated:start -->");
+    expect(text).toContain("<!-- codemap:generated:start -->");
     expect(() => createBox(root, { id: "misc", label: "Again" })).toThrow(/already exists/);
   });
 
@@ -106,8 +106,8 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   });
 
   it("deletes a box: folder and inbound lines go, source files stay and become uncharted", () => {
-    mkdirSync(join(root, ".portolan"), { recursive: true });
-    writeFileSync(join(root, ".portolan/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 }, orders: { x: 3, y: 4 } }));
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(join(root, ".codemap/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 }, orders: { x: 3, y: 4 } }));
     const changed = deleteBox(root, "payments");
     expect(changed).toEqual(expect.arrayContaining(["docs/arch/payments/payments.md", "docs/arch/orders/orders.md"]));
     expect(existsSync(join(root, "docs/arch/payments"))).toBe(false);
@@ -120,7 +120,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     expect(findings.filter((f) => f.check === "chart")).toEqual([]);
     const config = loadConfig(root);
     expect(resolveOwnership(chart, listRepoFiles(root), config).uncharted).toContain("src/payments/charge.ts");
-    expect(JSON.parse(readFileSync(join(root, ".portolan/layout.json"), "utf8"))).toEqual({ orders: { x: 3, y: 4 } });
+    expect(JSON.parse(readFileSync(join(root, ".codemap/layout.json"), "utf8"))).toEqual({ orders: { x: 3, y: 4 } });
   });
 
   it("refuses to delete a box that has nested boxes", () => {
@@ -133,8 +133,8 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   });
 
   it("moves a box inside another: folder, id, ports and inbound lines follow", () => {
-    mkdirSync(join(root, ".portolan"), { recursive: true });
-    writeFileSync(join(root, ".portolan/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 } }));
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(join(root, ".codemap/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 } }));
     const { id } = moveBox(root, "payments", "shared");
     expect(id).toBe("shared/payments");
     expect(existsSync(join(root, "docs/arch/payments"))).toBe(false);
@@ -143,7 +143,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     expect(moved).toContain("  - { to: stripe, via: PaymentGateway }");
     expect(readFileSync(join(root, "docs/arch/shared/payments/ports/charge_customer.yaml"), "utf8")).toContain("box: shared/payments\n");
     expect(readFileSync(join(root, "docs/arch/orders/orders.md"), "utf8")).toContain("  - { to: shared/payments, via: ChargeCustomer }");
-    expect(JSON.parse(readFileSync(join(root, ".portolan/layout.json"), "utf8"))).toEqual({ "shared/payments": { x: 1, y: 2 } });
+    expect(JSON.parse(readFileSync(join(root, ".codemap/layout.json"), "utf8"))).toEqual({ "shared/payments": { x: 1, y: 2 } });
     expect(readFileSync(join(root, "docs/arch/stripe/stripe.md"), "utf8")).toContain("adapter: shared/payments\n");
 
     const { chart, findings } = loadChart(root, "docs/arch");
@@ -240,7 +240,7 @@ describe("planned boxes", () => {
   const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "portolan-planned-"));
+    root = mkdtempSync(join(tmpdir(), "codemap-planned-"));
     cpSync(fixture, root, { recursive: true });
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));

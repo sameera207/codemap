@@ -1,17 +1,17 @@
-# Guide: Where Portolan saves charts and mappings
+# Guide: Where Codemap saves charts and mappings
 
-Portolan stores everything as plain files in your repo, next to your code. Nothing is
+Codemap stores everything as plain files in your repo, next to your code. Nothing is
 kept in a database or in the editor. If it isn't in git, it isn't part of the chart.
 
 There are two locations, both at the repo root:
 
 | Location | What it holds | Who reads it |
 |---|---|---|
-| `docs/arch/` | **Charts**: boxes, file mappings, ports, rhumb lines, generated Mermaid | People (on GitHub, in PRs) and Portolan |
-| `.portolan/` | **Tool state**: config, layout, locks, baseline | Portolan, the rutter skill, CI |
+| `docs/arch/` | **Charts**: boxes, file mappings, ports, rhumb lines, generated Mermaid | People (on GitHub, in PRs) and Codemap |
+| `.codemap/` | **Tool state**: config, layout, locks, baseline | Codemap, the rutter skill, CI |
 
-Portolan never annotates or modifies your source files to record mappings. Mappings
-point *at* your code from the chart. The only code Portolan writes is **generated port
+Codemap never annotates or modifies your source files to record mappings. Mappings
+point *at* your code from the chart. The only code Codemap writes is **generated port
 interfaces**, into a folder you choose.
 
 ---
@@ -21,7 +21,7 @@ interfaces**, into a folder you choose.
 ```
 your-rails-app/
 ├── app/  config/  db/  lib/  ...      ← your code, untouched
-│   └── ports/                         ← generated port interfaces (Portolan writes these)
+│   └── ports/                         ← generated port interfaces (Codemap writes these)
 │       └── charge_customer.rb
 │
 ├── docs/arch/                         ← THE CHARTS
@@ -37,7 +37,7 @@ your-rails-app/
 │       └── fulfilment/
 │           └── fulfilment.md          ← nested box
 │
-└── .portolan/                         ← TOOL STATE
+└── .codemap/                         ← TOOL STATE
     ├── config.yaml                    ← pilots (e.g. ruby@^1), strictness, chart root
     ├── layout.json                    ← box positions on the canvas
     ├── ports.lock                     ← approved port versions + hashes
@@ -54,7 +54,7 @@ your-rails-app/
   is box `orders/fulfilment`.
 - **Each box has a `.md` file** named after its folder. Its YAML frontmatter is the source
   of truth; below it, a Mermaid block is **generated** between
-  `<!-- portolan:generated:start -->` and `<!-- portolan:generated:end -->`. Anything else in
+  `<!-- codemap:generated:start -->` and `<!-- codemap:generated:end -->`. Anything else in
   the file (your notes) is preserved.
 - **`system.md`** is the top-level view that GitHub renders as the overview diagram.
 - **Ports** live in a `ports/` folder inside the box that owns them, one YAML file each.
@@ -66,7 +66,7 @@ In each box's frontmatter, under `covers`:
 ```yaml
 # docs/arch/payments/payments.md
 ---
-portolan: 1
+codemap: 1
 id: payments
 kind: component
 covers:
@@ -84,31 +84,31 @@ Rules:
 - New files that match a box's globs are owned automatically. No chart change is needed.
 
 Edit mappings in the editor (Files tab, or drag from Uncharted) or directly in the
-frontmatter. Then run `portolan render` (the editor and the rutter skill do this for you).
+frontmatter. Then run `codemap render` (the editor and the rutter skill do this for you).
 
 ---
 
-## `.portolan/`: tool state
+## `.codemap/`: tool state
 
 | File | Purpose | Commit? |
 |---|---|---|
 | `config.yaml` | Pilots and versions, strict mode, chart root, generated-interface folders | Yes |
 | `layout.json` | Box x/y on the canvas. Kept separate so moving boxes doesn't show up as an architecture change | Yes |
-| `ports.lock` | Version + hash of each approved port contract. Changed only via `portolan approve` | Yes |
-| `baseline.json` | Legacy violations frozen by `portolan baseline`; they're reported but don't fail | Yes |
+| `ports.lock` | Version + hash of each approved port contract. Changed only via `codemap approve` | Yes |
+| `baseline.json` | Legacy violations frozen by `codemap baseline`; they're reported but don't fail | Yes |
 | `pending/plan.json` | Approved change plan handed from the editor to your Claude Code session | **No** |
 
 Add to `.gitignore`:
 
 ```gitignore
-.portolan/pending/
+.codemap/pending/
 ```
 
 ---
 
 ## Generated port interfaces
 
-When you define a port, Portolan generates an idiomatic interface for each language in the
+When you define a port, Codemap generates an idiomatic interface for each language in the
 repo and marks it `GENERATED — edit in the chart`:
 
 | Language | Default folder | Generates |
@@ -125,10 +125,10 @@ chart instead.
 
 ## Configuring locations
 
-Both the chart root and the interface folders are set in `.portolan/config.yaml`:
+Both the chart root and the interface folders are set in `.codemap/config.yaml`:
 
 ```yaml
-portolan: 1
+codemap: 1
 chart_root: docs/arch            # e.g. "architecture" if you prefer
 pilots:
   - ruby@^1.0
@@ -137,13 +137,13 @@ generated_interfaces:
   node: { dir: src/ports }
 ```
 
-`.portolan/` itself always lives at the repo root; that's how Portolan finds a repo.
+`.codemap/` itself always lives at the repo root; that's how Codemap finds a repo.
 
 ---
 
 ## In this repo (dogfooding)
 
-Portolan charts itself with the same layout:
+Codemap charts itself with the same layout:
 
 ```
 docs/arch/
@@ -153,7 +153,7 @@ docs/arch/
   plugin/plugin.md      covers: packages/plugin/**
   editor/editor.md      covers: apps/editor/**
   pilots/node/node.md   covers: adapters/node/**
-.portolan/
+.codemap/
   config.yaml           pilots: [node]
 ```
 

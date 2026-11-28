@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://portolan.dev/contract/1/edges.schema.json",
+  "$id": "https://codemap.dev/contract/1/edges.schema.json",
   "title": "Pilot edges output",
   "type": "array",
   "items": {

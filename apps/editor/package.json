@@ -1,5 +1,5 @@
 {
-  "name": "@portolan/editor",
+  "name": "@codemap/editor",
   "version": "0.1.0",
   "description": "Electron editor: canvas of the chart, ownership and soundings, updated live; creates and edits boxes.",
   "type": "module",
@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1",
-    "@portolan/core": "workspace:^",
+    "@codemap/core": "workspace:^",
     "@xyflow/react": "^12",
     "react": "^18.3",
     "react-dom": "^18.3"

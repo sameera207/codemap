@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * portolan-pilot-node: the reference pilot. Speaks the @portolan/contract JSON protocol:
+ * codemap-pilot-node: the reference pilot. Speaks the @codemap/contract JSON protocol:
  * one command per invocation, JSON on stdout, diagnostics on stderr.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { CONTRACT_VERSION, type DescribeOutput } from "@portolan/contract";
+import { CONTRACT_VERSION, type DescribeOutput } from "@codemap/contract";
 import { EXTENSIONS, extractEdges, isSource } from "./edges.js";
 import { extractSignatures } from "./signatures.js";
 
@@ -68,14 +68,14 @@ function main(argv: string[]): number {
       const file = flagValues(argv, "file")?.[0];
       const symbol = flagValues(argv, "symbol")?.[0];
       if (!file || !symbol) {
-        console.error("usage: portolan-pilot-node signatures --file <f> --symbol <name>");
+        console.error("usage: codemap-pilot-node signatures --file <f> --symbol <name>");
         return 2;
       }
       console.log(JSON.stringify(extractSignatures(root, file, symbol)));
       return 0;
     }
     default:
-      console.error(`usage: portolan-pilot-node <describe|edges|signatures> [--root <dir>]`);
+      console.error(`usage: codemap-pilot-node <describe|edges|signatures> [--root <dir>]`);
       return 2;
   }
 }

@@ -1,12 +1,12 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "portolan",
-  "description": "Portolan: architecture charts that live next to your code and drive it.",
+  "name": "codemap",
+  "description": "Codemap: architecture charts that live next to your code and drive it.",
   "owner": { "name": "sameera207" },
   "plugins": [
     {
-      "name": "portolan",
-      "description": "The rutter skill, soundings hooks and /portolan commands.",
+      "name": "codemap",
+      "description": "The rutter skill, soundings hooks and /codemap commands.",
       "source": "./packages/plugin",
       "category": "development"
     }

@@ -10,12 +10,12 @@ import {
   type DescribeOutput,
   type Edge,
   type Signature,
-} from "@portolan/contract";
+} from "@codemap/contract";
 import type { PilotRef } from "./types.js";
 
-/** Global pilot cache, shared across repos (D15): `~/.portolan/pilots/<lang>@<version>/`. */
+/** Global pilot cache, shared across repos (D15): `~/.codemap/pilots/<lang>@<version>/`. */
 export function pilotCacheDir(): string {
-  return process.env.PORTOLAN_HOME ? join(process.env.PORTOLAN_HOME, "pilots") : join(homedir(), ".portolan", "pilots");
+  return process.env.CODEMAP_HOME ? join(process.env.CODEMAP_HOME, "pilots") : join(homedir(), ".codemap", "pilots");
 }
 
 export interface ResolvedPilot {
@@ -39,7 +39,7 @@ function fromCache(ref: PilotRef): string[] | undefined {
   const version = maxSatisfying(versions, ref.range ?? "*");
   if (!version) return undefined;
   const base = join(dir, `${ref.name}@${version}`);
-  for (const entry of [`bin/portolan-pilot-${ref.name}`, "pilot.mjs", "pilot.js"]) {
+  for (const entry of [`bin/codemap-pilot-${ref.name}`, "pilot.mjs", "pilot.js"]) {
     if (existsSync(join(base, entry))) return entryCommand(join(base, entry));
   }
   return undefined;
@@ -60,7 +60,7 @@ export function resolvePilot(root: string, ref: PilotRef): ResolvedPilot | undef
   }
   const cached = fromCache(ref);
   if (cached) return { ref, command: cached, source: "cache" };
-  const bin = `portolan-pilot-${ref.name}`;
+  const bin = `codemap-pilot-${ref.name}`;
   const local = join(root, "node_modules", ".bin", bin);
   if (existsSync(local)) return { ref, command: [local], source: "node_modules" };
   const global = onPath(bin);
@@ -70,7 +70,7 @@ export function resolvePilot(root: string, ref: PilotRef): ResolvedPilot | undef
 
 export class PilotError extends Error {}
 
-const TIMEOUT_MS = Number(process.env.PORTOLAN_PILOT_TIMEOUT_MS ?? 120_000);
+const TIMEOUT_MS = Number(process.env.CODEMAP_PILOT_TIMEOUT_MS ?? 120_000);
 
 function run(pilot: ResolvedPilot, args: string[], cwd: string): Promise<unknown> {
   const [exe, ...pre] = pilot.command;
@@ -105,7 +105,7 @@ function run(pilot: ResolvedPilot, args: string[], cwd: string): Promise<unknown
   });
 }
 
-/** A pilot process wrapper: every output is validated against `@portolan/contract`. */
+/** A pilot process wrapper: every output is validated against `@codemap/contract`. */
 export class Pilot {
   private described?: DescribeOutput;
 

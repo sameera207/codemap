@@ -1,5 +1,5 @@
 {
-  "description": "Portolan: put the architecture chart in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
+  "description": "Codemap: put the architecture chart in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
   "hooks": {
     "SessionStart": [
       {

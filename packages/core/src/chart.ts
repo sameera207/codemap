@@ -9,7 +9,7 @@ export interface LoadedChart {
   findings: Finding[];
 }
 
-const KNOWN_BOX_KEYS = new Set(["portolan", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons"]);
+const KNOWN_BOX_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -139,8 +139,8 @@ function loadBox(root: string, chartRoot: string, id: string, findings: Finding[
   if (fm.goal !== undefined && typeof fm.goal !== "string") {
     findings.push({ check: "parse", severity: "error", file, box: id, message: "`goal` must be a string" });
   }
-  if (fm.portolan !== 1) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "frontmatter must declare `portolan: 1`" });
+  if (fm.codemap !== 1) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "frontmatter must declare `codemap: 1`" });
   }
   if (fm.id !== undefined && fm.id !== id) {
     findings.push({

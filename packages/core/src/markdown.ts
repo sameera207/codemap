@@ -1,7 +1,7 @@
 import { parse as parseYaml } from "yaml";
 
-export const GENERATED_START = "<!-- portolan:generated:start -->";
-export const GENERATED_END = "<!-- portolan:generated:end -->";
+export const GENERATED_START = "<!-- codemap:generated:start -->";
+export const GENERATED_END = "<!-- codemap:generated:end -->";
 
 export interface MarkdownFile {
   frontmatter: Record<string, unknown> | undefined;

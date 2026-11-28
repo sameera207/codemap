@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from "react";
-import type { CoverPreview } from "@portolan/core";
+import type { CoverPreview } from "@codemap/core";
 import type { CoverResult } from "../shared/state";
 
 interface Props {
@@ -46,7 +46,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      window.portolan
+      window.codemap
         .previewCovers(covers, boxId)
         .then((p) => live && setPreview(p))
         .catch((e) => live && setErrors([errorText(e)]));
@@ -84,7 +84,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
     setDragging(false);
     if (disabled) return;
     const files = [...e.dataTransfer.files];
-    if (files.length) void window.portolan.dropCovers(files).then(take, (err) => setErrors([errorText(err)]));
+    if (files.length) void window.codemap.dropCovers(files).then(take, (err) => setErrors([errorText(err)]));
   };
 
   const count = (glob: string) => preview?.covers.find((c) => c.glob === glob)?.count;
@@ -136,7 +136,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
         </button>
       </div>
       <div className="cover-actions">
-        <button className="button button-quiet" onClick={() => void window.portolan.pickCovers().then(take, (e) => setErrors([errorText(e)]))} disabled={disabled}>
+        <button className="button button-quiet" onClick={() => void window.codemap.pickCovers().then(take, (e) => setErrors([errorText(e)]))} disabled={disabled}>
           Choose files or folders…
         </button>
         <span className="drop-hint">or drop from Finder</span>

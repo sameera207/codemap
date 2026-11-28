@@ -1,4 +1,4 @@
-portolan: 1
+codemap: 1
 chart_root: docs/arch
 pilots:
   # The workspace build, so tests exercise the current pilot.
