@@ -1,6 +1,6 @@
 import type React from "react";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
-import { descriptionTop, type BoxNodeData } from "./graph";
+import { descriptionTop, type ComponentNodeData } from "./graph";
 
 export const KIND_LABEL: Record<string, string> = {
   module: "module",
@@ -15,20 +15,20 @@ export const KIND_LABEL: Record<string, string> = {
 const PORT_TOP = 52;
 const PORT_ROW = 20;
 
-export function BoxNode({ data, selected }: NodeProps<Node<BoxNodeData>>) {
-  const { box, files, errors, warnings, group, codebase, external } = data;
-  const inbound = box.ports.filter((p) => p.direction === "inbound");
-  const outbound = box.ports.filter((p) => p.direction === "outbound");
-  const planned = box.status === "planned";
-  const classes = ["box", `kind-${box.kind}`, planned ? "planned" : "", codebase ? "external-codebase" : "", group ? "group" : "", box.dragons ? "dragons" : "", errors ? "has-errors" : "", selected ? "selected" : ""];
+export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeData>>) {
+  const { component, files, errors, warnings, group, codebase, external } = data;
+  const inbound = component.ports.filter((p) => p.direction === "inbound");
+  const outbound = component.ports.filter((p) => p.direction === "outbound");
+  const planned = component.status === "planned";
+  const classes = ["component", `kind-${component.kind}`, planned ? "planned" : "", codebase ? "external-codebase" : "", group ? "group" : "", component.dragons ? "dragons" : "", errors ? "has-errors" : "", selected ? "selected" : ""];
 
   return (
     <div className={classes.filter(Boolean).join(" ")} style={codebase ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
       <Handle type="target" position={Position.Left} id="in" className="handle-default" style={{ top: 26 }} />
       <Handle type="source" position={Position.Right} id="out" className="handle-default" style={{ top: 26 }} />
-      <div className="box-head">
-        <span className="box-label" title={box.description}>
-          {box.label}
+      <div className="component-head">
+        <span className="component-label" title={component.description}>
+          {component.label}
         </span>
         {codebase && (
           <span className="codebase-badge" title={`Code lives in the ${codebase.name} codebase`}>
@@ -36,11 +36,11 @@ export function BoxNode({ data, selected }: NodeProps<Node<BoxNodeData>>) {
           </span>
         )}
         {planned && (
-          <span className="planned-badge" title={box.goal ?? "Planned: not built yet"}>
+          <span className="planned-badge" title={component.goal ?? "Planned: not built yet"}>
             planned
           </span>
         )}
-        {box.dragons && (
+        {component.dragons && (
           <span className="dragons-mark" title="Here be dragons">
             ⚠
           </span>
@@ -49,14 +49,14 @@ export function BoxNode({ data, selected }: NodeProps<Node<BoxNodeData>>) {
         {warnings > 0 && <span className="badge badge-warning">{warnings}</span>}
       </div>
       {!group && (
-        <div className="box-meta">
-          <span className="kind">{KIND_LABEL[box.kind]}</span>
+        <div className="component-meta">
+          <span className="kind">{KIND_LABEL[component.kind]}</span>
           <span>{external ? "other repo" : planned && files === 0 ? "not built yet" : `${files} file${files === 1 ? "" : "s"}`}</span>
         </div>
       )}
-      {!group && box.description && (
-        <div className="box-desc" style={{ top: descriptionTop(box) }} title={box.description}>
-          {box.description}
+      {!group && component.description && (
+        <div className="component-desc" style={{ top: descriptionTop(component) }} title={component.description}>
+          {component.description}
         </div>
       )}
       {inbound.map((p, i) => (

@@ -2,15 +2,15 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { splitFrontmatter } from "./markdown.js";
-import { parseCodebases, resolveBoxCodebases } from "./codebases.js";
-import { BOX_KINDS, type Box, type Codebase, type BoxKind, type CodeMap, type Finding, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { parseCodebases, resolveComponentCodebases } from "./codebases.js";
+import { COMPONENT_KINDS, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
   findings: Finding[];
 }
 
-const KNOWN_BOX_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
+const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -36,30 +36,32 @@ function parseFields(v: unknown): Record<string, PortField> {
   return Object.fromEntries(Object.entries(v).map(([k, f]) => [k, parseField(f)]));
 }
 
-function parsePort(file: string, text: string, boxId: string, findings: Finding[]): Port | undefined {
+function parsePort(file: string, text: string, componentId: string, findings: Finding[]): Port | undefined {
   let raw: unknown;
   try {
     raw = parseYaml(text);
   } catch (e) {
-    findings.push({ check: "parse", severity: "error", file, box: boxId, message: `invalid YAML: ${(e as Error).message}` });
+    findings.push({ check: "parse", severity: "error", file, component: componentId, message: `invalid YAML: ${(e as Error).message}` });
     return undefined;
   }
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    findings.push({ check: "parse", severity: "error", file, box: boxId, message: "port file must be a YAML mapping" });
+    findings.push({ check: "parse", severity: "error", file, component: componentId, message: "port file must be a YAML mapping" });
     return undefined;
   }
   const p = raw as Record<string, unknown>;
   if (typeof p.name !== "string") {
-    findings.push({ check: "parse", severity: "error", file, box: boxId, message: "port is missing `name`" });
+    findings.push({ check: "parse", severity: "error", file, component: componentId, message: "port is missing `name`" });
     return undefined;
   }
-  if (p.box !== undefined && p.box !== boxId) {
+  // `box:` is the key's name from before boxes became components; still read.
+  const owner = p.component ?? p.box;
+  if (owner !== undefined && owner !== componentId) {
     findings.push({
       check: "map",
       severity: "error",
       file,
-      box: boxId,
-      message: `port ${p.name} declares box ${String(p.box)} but lives in box ${boxId}`,
+      component: componentId,
+      message: `port ${p.name} declares component ${String(owner)} but lives in component ${componentId}`,
     });
   }
   const operations: Operation[] = Array.isArray(p.operations)
@@ -82,7 +84,7 @@ function parsePort(file: string, text: string, boxId: string, findings: Finding[
       : {};
   return {
     name: p.name,
-    box: boxId,
+    component: componentId,
     direction: p.direction === "outbound" ? "outbound" : "inbound",
     version: p.version === undefined ? undefined : String(p.version),
     implementedBy,
@@ -95,7 +97,7 @@ function parsePort(file: string, text: string, boxId: string, findings: Finding[
 function parseLines(v: unknown, from: string, file: string, findings: Finding[]): Line[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) {
-    findings.push({ check: "parse", severity: "error", file, box: from, message: "`lines` must be a list" });
+    findings.push({ check: "parse", severity: "error", file, component: from, message: "`lines` must be a list" });
     return [];
   }
   const lines: Line[] = [];
@@ -108,81 +110,81 @@ function parseLines(v: unknown, from: string, file: string, findings: Finding[])
       if (note !== undefined && note !== null) {
         if (typeof note === "string") {
           if (note.trim()) line.note = note.trim();
-        } else findings.push({ check: "parse", severity: "error", file, box: from, message: `line to ${to}: \`note\` must be text` });
+        } else findings.push({ check: "parse", severity: "error", file, component: from, message: `line to ${to}: \`note\` must be text` });
       }
       lines.push(line);
     } else {
-      findings.push({ check: "parse", severity: "error", file, box: from, message: `invalid line ${JSON.stringify(l)}` });
+      findings.push({ check: "parse", severity: "error", file, component: from, message: `invalid line ${JSON.stringify(l)}` });
     }
   }
   return lines;
 }
 
-function loadBox(root: string, mapRoot: string, id: string, findings: Finding[], declared: Map<string, string>): Box | undefined {
+function loadComponent(root: string, mapRoot: string, id: string, findings: Finding[], declared: Map<string, string>): Component | undefined {
   const file = posix.join(mapRoot, id, `${basename(id)}.md`);
   let fm: Record<string, unknown> | undefined;
   try {
     fm = splitFrontmatter(readFileSync(join(root, file), "utf8")).frontmatter;
   } catch (e) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: (e as Error).message });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: (e as Error).message });
     return undefined;
   }
   if (!fm) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "box file has no frontmatter" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "component file has no frontmatter" });
     return undefined;
   }
   if (fm.description !== undefined && typeof fm.description !== "string") {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "`description` must be a string" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "`description` must be a string" });
   }
   if (fm.status !== undefined && fm.status !== "planned") {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "`status` must be `planned` (or left out once the box is built)" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "`status` must be `planned` (or left out once the component is built)" });
   }
   if (fm.goal !== undefined && typeof fm.goal !== "string") {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "`goal` must be a string" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "`goal` must be a string" });
   }
   if (fm.codemap !== 1) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "frontmatter must declare `codemap: 1`" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "frontmatter must declare `codemap: 1`" });
   }
   if (fm.id !== undefined && fm.id !== id) {
     findings.push({
       check: "map",
       severity: "error",
       file,
-      box: id,
-      message: `id ${String(fm.id)} does not match the folder path ${id} (box ID = folder path)`,
+      component: id,
+      message: `id ${String(fm.id)} does not match the folder path ${id} (component ID = folder path)`,
     });
   }
   if (fm.codebase !== undefined) {
     if (typeof fm.codebase === "string" && fm.codebase.trim()) declared.set(id, fm.codebase.trim());
-    else findings.push({ check: "parse", severity: "error", file, box: id, message: "`codebase` must be the ID of a codebase in system.md" });
+    else findings.push({ check: "parse", severity: "error", file, component: id, message: "`codebase` must be the ID of a codebase in system.md" });
   }
-  // `component` was the default kind's name before boxes became components; read it as `module`.
-  const kind = (fm.kind === undefined || fm.kind === "component" ? "module" : fm.kind) as BoxKind;
-  if (!BOX_KINDS.includes(kind)) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: `unknown kind ${String(fm.kind)}` });
+  // `component` was the default kind's name before components became components; read it as `module`.
+  const kind = (fm.kind === undefined || fm.kind === "component" ? "module" : fm.kind) as ComponentKind;
+  if (!COMPONENT_KINDS.includes(kind)) {
+    findings.push({ check: "parse", severity: "error", file, component: id, message: `unknown kind ${String(fm.kind)}` });
   }
   const covers = fm.covers ?? [];
   if (!Array.isArray(covers) || !covers.every((c) => typeof c === "string")) {
-    findings.push({ check: "parse", severity: "error", file, box: id, message: "`covers` must be a list of strings" });
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "`covers` must be a list of strings" });
   }
   const ports: Port[] = [];
   for (const rel of Array.isArray(fm.ports) ? fm.ports : []) {
     const portFile = posix.join(mapRoot, id, String(rel));
     if (!existsSync(join(root, portFile))) {
-      findings.push({ check: "map", severity: "error", file, box: id, message: `port file ${portFile} does not exist` });
+      findings.push({ check: "map", severity: "error", file, component: id, message: `port file ${portFile} does not exist` });
       continue;
     }
     const port = parsePort(portFile, readFileSync(join(root, portFile), "utf8"), id, findings);
     if (port) ports.push(port);
   }
-  const extra = Object.fromEntries(Object.entries(fm).filter(([k]) => !KNOWN_BOX_KEYS.has(k)));
+  const extra = Object.fromEntries(Object.entries(fm).filter(([k]) => !KNOWN_COMPONENT_KEYS.has(k)));
   return {
     id,
     label: typeof fm.label === "string" ? fm.label : titleCase(id),
     ...(typeof fm.description === "string" && fm.description.trim() ? { description: fm.description.trim() } : {}),
     ...(fm.status === "planned" ? { status: "planned" as const } : {}),
     ...(typeof fm.goal === "string" && fm.goal.trim() ? { goal: fm.goal.trim() } : {}),
-    kind: BOX_KINDS.includes(kind) ? kind : "module",
+    kind: COMPONENT_KINDS.includes(kind) ? kind : "module",
     covers: Array.isArray(covers) ? covers.map(String) : [],
     ports,
     lines: parseLines(fm.lines, id, file, findings),
@@ -192,8 +194,8 @@ function loadBox(root: string, mapRoot: string, id: string, findings: Finding[],
   };
 }
 
-/** Box folders under the map root: every folder holding `<name>/<name>.md`. */
-function boxIds(root: string, mapRoot: string): string[] {
+/** Component folders under the map root: every folder holding `<name>/<name>.md`. */
+function componentIds(root: string, mapRoot: string): string[] {
   const ids: string[] = [];
   const walk = (rel: string) => {
     const dir = join(root, mapRoot, rel);
@@ -211,17 +213,17 @@ function boxIds(root: string, mapRoot: string): string[] {
 /** Load and validate the map under `mapRoot` (SPEC §4–5). */
 export function loadMap(root: string, mapRoot: string): LoadedMap {
   const findings: Finding[] = [];
-  const boxes: Box[] = [];
+  const components: Component[] = [];
   const declaredCodebase = new Map<string, string>();
-  for (const id of boxIds(root, mapRoot)) {
-    const box = loadBox(root, mapRoot, id, findings, declaredCodebase);
-    if (box) boxes.push(box);
+  for (const id of componentIds(root, mapRoot)) {
+    const component = loadComponent(root, mapRoot, id, findings, declaredCodebase);
+    if (component) components.push(component);
   }
-  const byId = new Map(boxes.map((b) => [b.id, b]));
-  for (const box of boxes) {
-    for (let up = posix.dirname(box.id); up !== "."; up = posix.dirname(up)) {
+  const byId = new Map(components.map((b) => [b.id, b]));
+  for (const component of components) {
+    for (let up = posix.dirname(component.id); up !== "."; up = posix.dirname(up)) {
       if (byId.has(up)) {
-        box.parent = up;
+        component.parent = up;
         break;
       }
     }
@@ -241,27 +243,27 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
       findings.push({ check: "parse", severity: "error", file: sys, message: (e as Error).message });
     }
   }
-  resolveBoxCodebases(boxes, codebases, declaredCodebase, findings);
+  resolveComponentCodebases(components, codebases, declaredCodebase, findings);
 
-  const ports = boxes.flatMap((b) => b.ports);
+  const ports = components.flatMap((b) => b.ports);
   const portOwner = new Map<string, string>();
   for (const port of ports) {
     const prev = portOwner.get(port.name);
     if (prev) {
-      findings.push({ check: "map", severity: "error", file: port.file, box: port.box, message: `port name ${port.name} is also used by box ${prev}` });
-    } else portOwner.set(port.name, port.box);
+      findings.push({ check: "map", severity: "error", file: port.file, component: port.component, message: `port name ${port.name} is also used by component ${prev}` });
+    } else portOwner.set(port.name, port.component);
   }
 
-  const lines = boxes.flatMap((b) => b.lines);
+  const lines = components.flatMap((b) => b.lines);
   for (const line of lines) {
     const file = byId.get(line.from)?.file;
     const target = byId.get(line.to);
     if (!target) {
-      findings.push({ check: "map", severity: "error", file, box: line.from, message: `line to unknown box ${line.to}` });
+      findings.push({ check: "map", severity: "error", file, component: line.from, message: `line to unknown component ${line.to}` });
       continue;
     }
     if (line.to === line.from) {
-      findings.push({ check: "map", severity: "error", file, box: line.from, message: "line points at its own box" });
+      findings.push({ check: "map", severity: "error", file, component: line.from, message: "line points at its own component" });
     }
     // `via` names the target's inbound port, or the source's outbound (driven) port.
     const source = byId.get(line.from)!;
@@ -271,12 +273,12 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
         check: "map",
         severity: "error",
         file,
-        box: line.from,
+        component: line.from,
         target: line.to,
         message: `line ${line.from} → ${line.to} goes via ${line.via}, which is neither a port of ${line.to} nor an outbound port of ${line.from}`,
       });
     }
   }
 
-  return { map: { mapRoot, systemFile, systemLabel, codebases, boxes, lines, ports }, findings };
+  return { map: { mapRoot, systemFile, systemLabel, codebases, components, lines, ports }, findings };
 }

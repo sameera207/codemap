@@ -13,12 +13,12 @@ import {
   type Node,
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
-import { BoxNode } from "./BoxNode";
-import { buildGraph, isCross, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
+import { ComponentNode } from "./ComponentNode";
+import { buildGraph, isCross, isPlanned, isWithin, type ComponentNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
-import { DeleteBoxDialog } from "./DeleteBoxDialog";
-import { NewBoxDialog, type NewBoxSeed } from "./NewBoxDialog";
+import { DeleteComponentDialog } from "./DeleteComponentDialog";
+import { NewComponentDialog, type NewComponentSeed } from "./NewComponentDialog";
 import { Sidebar } from "./Sidebar";
 import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
@@ -30,9 +30,9 @@ declare global {
   }
 }
 
-export type Selection = { kind: "box"; id: string } | { kind: "line"; from: string; to: string } | { kind: "file"; file: string };
+export type Selection = { kind: "component"; id: string } | { kind: "line"; from: string; to: string } | { kind: "file"; file: string };
 
-const nodeTypes = { box: BoxNode };
+const nodeTypes = { component: ComponentNode };
 
 /** A drag between two handles: the port comes from a port handle (`port:<name>`), if either end used one. */
 function connectSeed(c: Connection): ConnectSeed {
@@ -62,7 +62,7 @@ function Legend() {
         <i className="swatch swatch-uses" /> library use
       </span>
       <span>
-        <i className="swatch-box-planned" /> planned box
+        <i className="swatch-component-planned" /> planned component
       </span>
     </div>
   );
@@ -72,12 +72,12 @@ function Editor({ state }: { state: EditorState }) {
   const analysis = state.analysis!;
   // Rebuild only when checks produce a new result, not when `running` toggles.
   const graph = useMemo(() => buildGraph(state), [state.analysis, state.layout]);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<BoxNodeData>>(graph.nodes);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<ComponentNodeData>>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
-  // Lifted so double-clicking a box on the canvas can open the rename form in the inspector.
+  // Lifted so double-clicking a component on the canvas can open the rename form in the inspector.
   const [editing, setEditing] = useState(false);
-  const [creating, setCreating] = useState<NewBoxSeed>();
+  const [creating, setCreating] = useState<NewComponentSeed>();
   const [deleting, setDeleting] = useState<string>();
   const [connecting, setConnecting] = useState<ConnectSeed>();
   // `{ codebase: undefined }` adds a new one.
@@ -88,8 +88,8 @@ function Editor({ state }: { state: EditorState }) {
   }, []);
   const flow = useReactFlow();
 
-  // Boxes the user dragged this session keep their spot; the rest follow the fresh auto-layout,
-  // so a newly created box doesn't land on top of one still sitting at its old position.
+  // Components the user dragged this session keep their spot; the rest follow the fresh auto-layout,
+  // so a newly created component doesn't land on top of one still sitting at its old position.
   const dragged = useRef(new Set<string>());
   useEffect(() => {
     // Reuse existing node objects so React Flow keeps their measured size and handle bounds;
@@ -108,7 +108,7 @@ function Editor({ state }: { state: EditorState }) {
   const select = useCallback(
     (sel: Selection) => {
       setSelection(sel);
-      if (sel.kind === "box") {
+      if (sel.kind === "component") {
         setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === sel.id })));
         void flow.fitView({ nodes: [{ id: sel.id }], duration: 300, padding: 0.6, maxZoom: 1.2 });
       }
@@ -116,12 +116,12 @@ function Editor({ state }: { state: EditorState }) {
     [flow, setNodes, setSelection],
   );
 
-  // Delete/Backspace on a selected box asks to delete it (never while typing).
+  // Delete/Backspace on a selected component asks to delete it (never while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "box") {
+      if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "component") {
         e.preventDefault();
         setDeleting(selection.id);
       }
@@ -152,7 +152,7 @@ function Editor({ state }: { state: EditorState }) {
         </div>
         <div className="actions">
           <button className="button" onClick={() => setCreating({})}>
-            + New box
+            + New component
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
@@ -163,8 +163,8 @@ function Editor({ state }: { state: EditorState }) {
         analysis={analysis}
         selection={selection}
         onSelect={select}
-        onNewBox={() => setCreating({})}
-        onMoved={(id) => select({ kind: "box", id })}
+        onNewComponent={() => setCreating({})}
+        onMoved={(id) => select({ kind: "component", id })}
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
       />
       <main className="canvas">
@@ -175,11 +175,11 @@ function Editor({ state }: { state: EditorState }) {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={(_, n) => {
-            if (selection?.kind !== "box" || selection.id !== n.id) setSelection({ kind: "box", id: n.id });
+            if (selection?.kind !== "component" || selection.id !== n.id) setSelection({ kind: "component", id: n.id });
           }}
           onNodeDragStop={(_, n) => dragged.current.add(n.id)}
           onNodeDoubleClick={(_, n) => {
-            setSelection({ kind: "box", id: n.id });
+            setSelection({ kind: "component", id: n.id });
             setEditing(true);
           }}
           zoomOnDoubleClick={false}
@@ -188,7 +188,7 @@ function Editor({ state }: { state: EditorState }) {
             if (e.detail === 2) setCreating({});
             else setSelection(undefined);
           }}
-          // Connections are drawn by hand only while planning (one end is a planned box), or across
+          // Connections are drawn by hand only while planning (one end is a planned component), or across
           // codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
@@ -196,7 +196,7 @@ function Editor({ state }: { state: EditorState }) {
             !!c.target &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source) &&
-            (isPlanned(analysis.map.boxes, { from: c.source, to: c.target }) || isCross(analysis.map.boxes, analysis.map.codebases, { from: c.source, to: c.target }))
+            (isPlanned(analysis.map.components, { from: c.source, to: c.target }) || isCross(analysis.map.components, analysis.map.codebases, { from: c.source, to: c.target }))
           }
           onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}
@@ -215,15 +215,15 @@ function Editor({ state }: { state: EditorState }) {
         </ReactFlow>
         <Legend />
       </main>
-      <Inspector onNewBox={setCreating} onDelete={setDeleting} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
+      <Inspector onNewComponent={setCreating} onDelete={setDeleting} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
       {creating && (
-        <NewBoxDialog
+        <NewComponentDialog
           analysis={analysis}
           seed={creating}
           onClose={() => setCreating(undefined)}
           onCreated={(id) => {
             setCreating(undefined);
-            setSelection({ kind: "box", id });
+            setSelection({ kind: "component", id });
           }}
         />
       )}
@@ -240,16 +240,16 @@ function Editor({ state }: { state: EditorState }) {
         />
       )}
       {deleting && (
-        <DeleteBoxDialog
+        <DeleteComponentDialog
           id={deleting}
           onClose={() => setDeleting(undefined)}
           onDeleted={() => {
             setDeleting(undefined);
             setSelection(undefined);
           }}
-          onSelectBox={(id) => {
+          onSelectComponent={(id) => {
             setDeleting(undefined);
-            select({ kind: "box", id });
+            select({ kind: "component", id });
           }}
         />
       )}

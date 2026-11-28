@@ -261,7 +261,7 @@ button.chip {
   border: 1px solid var(--border);
 }
 
-.box {
+.component {
   position: relative;
   height: 100%;
   background: var(--panel);
@@ -270,60 +270,60 @@ button.chip {
   padding: 8px 12px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
-.box.selected {
+.component.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
-.box.has-errors {
+.component.has-errors {
   border-color: var(--error);
 }
-.box.group {
+.component.group {
   background: color-mix(in srgb, var(--panel-2) 60%, transparent);
   border-style: dashed;
 }
-.box.dragons {
+.component.dragons {
   background: var(--dragons-bg);
   border-color: var(--dragons);
 }
-.box.kind-database,
-.box.kind-external {
+.component.kind-database,
+.component.kind-external {
   border-radius: 18px;
 }
-.box.kind-external {
+.component.kind-external {
   border-style: dashed;
 }
-.box.kind-library {
+.component.kind-library {
   border-width: 1.5px 4px;
 }
-.box.kind-job {
+.component.kind-job {
   border-radius: 999px;
 }
-.box.kind-http_api {
+.component.kind-http_api {
   clip-path: none;
   border-radius: 4px;
   border-left-width: 4px;
   border-right-width: 4px;
 }
-.box-head {
+.component-head {
   display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 600;
 }
-.box-label {
+.component-label {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.box-meta {
+.component-meta {
   display: flex;
   justify-content: space-between;
   color: var(--muted);
   font-size: 11px;
   margin-top: 2px;
 }
-.box-desc {
+.component-desc {
   position: absolute;
   left: 12px;
   right: 12px;
@@ -737,7 +737,7 @@ ul.adapters {
   color: var(--ok);
 }
 
-/* Creating boxes and editing covers */
+/* Creating components and editing covers */
 .text-warning {
   color: var(--warning);
 }
@@ -1004,12 +1004,12 @@ ul.adapters {
   font-size: 12px;
 }
 
-/* Planned boxes */
-.box.planned {
+/* Planned components */
+.component.planned {
   border-style: dashed;
   background: color-mix(in srgb, var(--panel) 70%, var(--canvas));
 }
-.box.planned .box-label {
+.component.planned .component-label {
   color: var(--muted);
 }
 .planned-badge,
@@ -1028,7 +1028,7 @@ ul.adapters {
   margin-left: auto;
   margin-right: 6px;
 }
-.swatch-box-planned {
+.swatch-component-planned {
   display: inline-block;
   width: 16px;
   height: 10px;
@@ -1161,7 +1161,7 @@ ul.adapters {
 .swatch-cross {
   border-top: 2px dashed var(--line-cross);
 }
-.box.external-codebase {
+.component.external-codebase {
   border-left: 4px solid var(--codebase);
 }
 .codebase-badge {

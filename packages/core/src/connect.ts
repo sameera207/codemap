@@ -1,6 +1,6 @@
 // Hand-drawn connections, each with a note on what it means: planned connections (at least one end
-// is a planned box) and connections to a box in another codebase (code here can't show those).
-// Other lines between built boxes come from the code (checks show what it actually references),
+// is a planned component) and connections to a component in another codebase (code here can't show those).
+// Other lines between built components come from the code (checks show what it actually references),
 // so they aren't drawn here.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,37 +8,37 @@ import { isMap, isScalar, isSeq, parseDocument, YAMLMap, YAMLSeq, type Document 
 import { loadMap } from "./map.js";
 import { loadConfig } from "./config.js";
 import { isAncestor } from "./ownership.js";
-import { isExternalBox } from "./codebases.js";
+import { isExternalComponent } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
 import type { CodeMap } from "./types.js";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
-/** Which line: the box it starts in, the box it goes to and the port it goes through, if any. */
+/** Which line: the component it starts in, the component it goes to and the port it goes through, if any. */
 export interface LineRef {
   from: string;
   to: string;
   via?: string;
 }
 
-/** A line is planned while either end is a planned box. */
-export function isPlannedLine(map: Pick<CodeMap, "boxes">, line: LineRef): boolean {
-  return map.boxes.some((b) => (b.id === line.from || b.id === line.to) && b.status === "planned");
+/** A line is planned while either end is a planned component. */
+export function isPlannedLine(map: Pick<CodeMap, "components">, line: LineRef): boolean {
+  return map.components.some((b) => (b.id === line.from || b.id === line.to) && b.status === "planned");
 }
 
 /**
- * A line between boxes in different codebases where at least one is in another repo: checks here
+ * A line between components in different codebases where at least one is in another repo: checks here
  * can't see it in the code, so it's drawn by hand, like a planned connection.
  */
-export function isCrossCodebaseLine(map: Pick<CodeMap, "boxes" | "codebases">, line: LineRef): boolean {
-  const from = map.boxes.find((b) => b.id === line.from);
-  const to = map.boxes.find((b) => b.id === line.to);
+export function isCrossCodebaseLine(map: Pick<CodeMap, "components" | "codebases">, line: LineRef): boolean {
+  const from = map.components.find((b) => b.id === line.from);
+  const to = map.components.find((b) => b.id === line.to);
   if (!from || !to || (from.codebase ?? "") === (to.codebase ?? "")) return false;
-  return isExternalBox(map, from) || isExternalBox(map, to);
+  return isExternalComponent(map, from) || isExternalComponent(map, to);
 }
 
 /** Drawn by hand rather than observed in code: planned, or to another codebase. */
-export function isDrawnLine(map: Pick<CodeMap, "boxes" | "codebases">, line: LineRef): boolean {
+export function isDrawnLine(map: Pick<CodeMap, "components" | "codebases">, line: LineRef): boolean {
   return isPlannedLine(map, line) || isCrossCodebaseLine(map, line);
 }
 
@@ -52,14 +52,14 @@ function cleanNote(note: string): string {
 
 /** Why `from` can't be connected to `to` (via `via`), or undefined if it can. */
 export function connectProblem(map: CodeMap, line: LineRef): string | undefined {
-  const from = map.boxes.find((b) => b.id === line.from);
-  const to = map.boxes.find((b) => b.id === line.to);
-  if (!from) return `no box ${line.from}`;
-  if (!to) return `no box ${line.to}`;
-  if (from.id === to.id) return "a box can't connect to itself";
-  if (isAncestor(from.id, to.id) || isAncestor(to.id, from.id)) return "a box and a box nested in it are already related; they don't need a line";
+  const from = map.components.find((b) => b.id === line.from);
+  const to = map.components.find((b) => b.id === line.to);
+  if (!from) return `no component ${line.from}`;
+  if (!to) return `no component ${line.to}`;
+  if (from.id === to.id) return "a component can't connect to itself";
+  if (isAncestor(from.id, to.id) || isAncestor(to.id, from.id)) return "a component and a component nested in it are already related; they don't need a line";
   if (from.status !== "planned" && to.status !== "planned" && !isCrossCodebaseLine(map, line)) {
-    return "both boxes are built in this repo, so their connections come from the code: checks show what it references. Connect a planned box, or a box in another codebase, instead";
+    return "both components are built in this repo, so their connections come from the code: checks show what it references. Connect a planned component, or a component in another codebase, instead";
   }
   if (line.via) {
     const known = to.ports.some((p) => p.name === line.via) || from.ports.some((p) => p.name === line.via && p.direction === "outbound");
@@ -69,10 +69,10 @@ export function connectProblem(map: CodeMap, line: LineRef): string | undefined 
   return undefined;
 }
 
-/** Edit one box file's frontmatter `lines` list and write it back with the notes intact. */
+/** Edit one component file's frontmatter `lines` list and write it back with the notes intact. */
 function editLines(text: string, edit: (lines: YAMLSeq, doc: Document) => void): string {
   const m = FRONTMATTER.exec(text);
-  if (!m) throw new Error("box file has no frontmatter");
+  if (!m) throw new Error("component file has no frontmatter");
   const doc = parseDocument(m[1]);
   if (doc.errors.length) throw new Error(doc.errors[0].message);
   let lines = doc.get("lines", true);
@@ -95,16 +95,16 @@ function findItem(lines: YAMLSeq, to: string, via: string | undefined): number {
   });
 }
 
-function writeBox(root: string, from: string, edit: (text: string) => string): string[] {
+function writeComponent(root: string, from: string, edit: (text: string) => string): string[] {
   const config = loadConfig(root);
-  const box = loadMap(root, config.mapRoot).map.boxes.find((b) => b.id === from);
-  if (!box) throw new Error(`no box ${from}`);
-  const path = join(root, box.file);
+  const component = loadMap(root, config.mapRoot).map.components.find((b) => b.id === from);
+  if (!component) throw new Error(`no component ${from}`);
+  const path = join(root, component.file);
   const before = readFileSync(path, "utf8");
   const after = edit(before);
   if (after !== before) writeFileSync(path, after);
   const { map } = loadMap(root, config.mapRoot);
-  return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderMap(root, map))])];
+  return [...new Set([...(after !== before ? [component.file] : []), ...writeRendered(root, renderMap(root, map))])];
 }
 
 function loaded(root: string): CodeMap {
@@ -118,15 +118,15 @@ export function checkConnect(root: string, line: LineRef): string | undefined {
 
 /**
  * Add a planned connection: `{ to, via?, note }` in `from`'s `lines`. The note says what the
- * connection means; `/codemap:build` and the briefs pass it on to whoever builds the boxes.
+ * connection means; `/codemap:build` and the briefs pass it on to whoever builds the components.
  * Returns the repo-relative files written.
  */
-export function connectBoxes(root: string, line: LineRef & { note: string }): string[] {
+export function connectComponents(root: string, line: LineRef & { note: string }): string[] {
   const problem = checkConnect(root, line);
   if (problem) throw new Error(problem);
   const note = cleanNote(line.note);
   if (!note) throw new Error("say what the connection means");
-  return writeBox(root, line.from, (text) =>
+  return writeComponent(root, line.from, (text) =>
     editLines(text, (lines, doc) => {
       const node = doc.createNode(line.via ? { to: line.to, via: line.via, note } : { to: line.to, note }) as YAMLMap;
       node.flow = !!lines.flow;
@@ -139,7 +139,7 @@ export function connectBoxes(root: string, line: LineRef & { note: string }): st
 export function setLineNote(root: string, line: LineRef, note: string): string[] {
   const clean = cleanNote(note);
   if (!loaded(root).lines.some((l) => sameLine(l, line))) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
-  return writeBox(root, line.from, (text) =>
+  return writeComponent(root, line.from, (text) =>
     editLines(text, (lines, doc) => {
       const i = findItem(lines, line.to, line.via);
       if (i < 0) throw new Error(`no line to ${line.to} in ${line.from}`);
@@ -158,12 +158,12 @@ export function setLineNote(root: string, line: LineRef, note: string): string[]
   );
 }
 
-/** Remove a planned or cross-codebase connection. Lines between built boxes are left to the code and the map file. */
-export function disconnectBoxes(root: string, line: LineRef): string[] {
+/** Remove a planned or cross-codebase connection. Lines between built components are left to the code and the map file. */
+export function disconnectComponents(root: string, line: LineRef): string[] {
   const map = loaded(root);
   if (!map.lines.some((l) => sameLine(l, line))) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
-  if (!isDrawnLine(map, line)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built boxes in this repo");
-  return writeBox(root, line.from, (text) =>
+  if (!isDrawnLine(map, line)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built components in this repo");
+  return writeComponent(root, line.from, (text) =>
     editLines(text, (lines) => {
       const i = findItem(lines, line.to, line.via);
       if (i >= 0) lines.items.splice(i, 1);

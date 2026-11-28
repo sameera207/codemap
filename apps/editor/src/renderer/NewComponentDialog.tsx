@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { Analysis, BoxKind } from "@codemap/core";
-import { KIND_LABEL } from "./BoxNode";
+import type { Analysis, ComponentKind } from "@codemap/core";
+import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
 import { CodebaseSelect } from "./Inspector";
 import { isExternal } from "./graph";
 
-export interface NewBoxSeed {
-  /** Nest the new box inside this box. */
+export interface NewComponentSeed {
+  /** Nest the new component inside this component. */
   parent?: string;
   covers?: string[];
   /** Start the dialog with "Planned" on. */
@@ -15,7 +15,7 @@ export interface NewBoxSeed {
 
 interface Props {
   analysis: Analysis;
-  seed: NewBoxSeed;
+  seed: NewComponentSeed;
   onClose(): void;
   onCreated(id: string): void;
 }
@@ -34,12 +34,12 @@ export function slug(label: string): string {
 
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
+export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props) {
   const [label, setLabel] = useState("");
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [parent, setParent] = useState(seed.parent ?? "");
-  const [kind, setKind] = useState<BoxKind>("module");
+  const [kind, setKind] = useState<ComponentKind>("module");
   const [description, setDescription] = useState("");
   const [planned, setPlanned] = useState(!!seed.planned);
   const [goal, setGoal] = useState("");
@@ -56,16 +56,16 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
   }, [label, nameEdited]);
 
   const id = parent ? `${parent}/${name}` : name;
-  const { codebases, boxes } = analysis.map;
-  // A nested box lives in its parent's codebase; a top-level box picks one.
-  const codebase = parent ? (boxes.find((b) => b.id === parent)?.codebase ?? "") : ownCodebase;
+  const { codebases, components } = analysis.map;
+  // A nested component lives in its parent's codebase; a top-level component picks one.
+  const codebase = parent ? (components.find((b) => b.id === parent)?.codebase ?? "") : ownCodebase;
   const codebaseName = codebases.find((c) => c.id === codebase)?.name;
   const external = isExternal(codebases, { codebase: codebase || undefined }) ? codebaseName : undefined;
   useEffect(() => {
     if (!name) return setIdProblem(undefined);
     let live = true;
     const t = setTimeout(() => {
-      void window.codemap.checkNewBoxId(id).then((p) => live && setIdProblem(p));
+      void window.codemap.checkNewComponentId(id).then((p) => live && setIdProblem(p));
     }, ID_DEBOUNCE_MS);
     return () => {
       live = false;
@@ -79,7 +79,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.codemap.createBox({
+      await window.codemap.createComponent({
         id,
         label,
         kind,
@@ -100,14 +100,14 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
       <div
         className="modal"
         role="dialog"
-        aria-label="New box"
+        aria-label="New component"
         onKeyDown={(e) => {
           if (e.key === "Escape" && !saving) onClose();
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create();
         }}
       >
         <header className="modal-head">
-          <div className="inspector-title">New box</div>
+          <div className="inspector-title">New component</div>
           <button className="icon-button" onClick={onClose} disabled={saving} title="Close">
             ✕
           </button>
@@ -129,7 +129,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
                 <label htmlFor="nb-parent">Inside</label>
                 <select id="nb-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
                   <option value="">Top level</option>
-                  {analysis.map.boxes.map((b) => (
+                  {analysis.map.components.map((b) => (
                     <option key={b.id} value={b.id}>
                       {"  ".repeat(b.id.split("/").length - 1)}
                       {b.label}
@@ -139,7 +139,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
               </div>
               <div className="form-col">
                 <label htmlFor="nb-kind">Kind</label>
-                <select id="nb-kind" value={kind} onChange={(e) => setKind(e.target.value as BoxKind)} disabled={saving}>
+                <select id="nb-kind" value={kind} onChange={(e) => setKind(e.target.value as ComponentKind)} disabled={saving}>
                   {Object.entries(KIND_LABEL).map(([k, l]) => (
                     <option key={k} value={k}>
                       {l}
@@ -153,7 +153,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
                 <label htmlFor="nb-codebase">Codebase</label>
                 {parent ? (
                   <div className="field-note">
-                    Same as the box it's inside: <b>{codebaseName ?? "this repo"}</b>.
+                    Same as the component it's inside: <b>{codebaseName ?? "this repo"}</b>.
                   </div>
                 ) : (
                   <CodebaseSelect id="nb-codebase" codebases={codebases} value={ownCodebase} onChange={setOwnCodebase} disabled={saving} />
@@ -176,10 +176,10 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
               />
             </div>
             <div className={idProblem ? "text-error field-note" : "field-note"}>
-              {idProblem ?? "The folder name for the box. Lines refer to it, so it doesn't change when you rename the box."}
+              {idProblem ?? "The folder name for the component. Lines refer to it, so it doesn't change when you rename the component."}
             </div>
             <label htmlFor="nb-desc">Description</label>
-            <input id="nb-desc" value={description} placeholder="One line: what this box is for" onChange={(e) => setDescription(e.target.value)} disabled={saving} />
+            <input id="nb-desc" value={description} placeholder="One line: what this component is for" onChange={(e) => setDescription(e.target.value)} disabled={saving} />
             <label className="check-row">
               <input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} disabled={saving} />
               <span>
@@ -194,7 +194,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
                   className="goal-input"
                   value={goal}
                   rows={5}
-                  placeholder={"What should this box do? What should it offer other boxes, and what should it use?\ne.g. Generate an invoice when an order is paid. Orders calls it; it uses Payments for refunds."}
+                  placeholder={"What should this component do? What should it offer other components, and what should it use?\ne.g. Generate an invoice when an order is paid. Orders calls it; it uses Payments for refunds."}
                   onChange={(e) => setGoal(e.target.value)}
                   disabled={saving}
                 />
@@ -205,10 +205,10 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
           <CoversEditor
             covers={covers}
             onChange={setCovers}
-            boxId={id || undefined}
+            componentId={id || undefined}
             unmapped={analysis.unmapped}
             disabled={saving}
-            labels={Object.fromEntries(analysis.map.boxes.map((b) => [b.id, b.label]))}
+            labels={Object.fromEntries(analysis.map.components.map((b) => [b.id, b.label]))}
             onNestInside={setParent}
             external={external}
           />
@@ -220,7 +220,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             Cancel
           </button>
           <button className="button" onClick={() => void create()} disabled={!canCreate}>
-            {saving ? "Creating…" : "Create box"}
+            {saving ? "Creating…" : "Create component"}
           </button>
         </footer>
       </div>

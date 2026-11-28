@@ -26,9 +26,9 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const noteRef = useRef<HTMLInputElement>(null);
-  const box = (id: string) => analysis.map.boxes.find((b) => b.id === id);
-  const source = box(from);
-  const target = box(to);
+  const component = (id: string) => analysis.map.components.find((b) => b.id === id);
+  const source = component(from);
+  const target = component(to);
   // A line goes via the target's inbound port, or the source's outbound one.
   const ports = [
     ...(target?.ports.filter((p) => p.direction === "inbound").map((p) => ({ name: p.name, on: target.label })) ?? []),
@@ -53,7 +53,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.codemap.connectBoxes({ from, to, via: via || undefined, note });
+      await window.codemap.connectComponents({ from, to, via: via || undefined, note });
       onConnected({ from, to, via: via || undefined });
     } catch (e) {
       setError(errorText(e));
@@ -64,9 +64,9 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
-      <div className="modal modal-narrow" role="dialog" aria-label="Connect boxes" onKeyDown={(e) => e.key === "Escape" && !saving && onClose()}>
+      <div className="modal modal-narrow" role="dialog" aria-label="Connect components" onKeyDown={(e) => e.key === "Escape" && !saving && onClose()}>
         <header className="modal-head">
-          <div className="inspector-title">Connect boxes</div>
+          <div className="inspector-title">Connect components</div>
           <button className="icon-button" onClick={onClose} disabled={saving} title="Close">
             ✕
           </button>
@@ -90,7 +90,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
               </button>
             </div>
             <div className="field-note">
-              {source?.label ?? from} uses {target?.label ?? to}. The arrow points at the box being used.
+              {source?.label ?? from} uses {target?.label ?? to}. The arrow points at the component being used.
             </div>
             <label htmlFor="cn-note">What does this connection mean?</label>
             <input

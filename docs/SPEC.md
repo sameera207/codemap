@@ -12,13 +12,13 @@ Design rationale lives in [DECISIONS.md](./DECISIONS.md); build order in [ROADMA
 A visual editor for **C4 component-level** architecture maps that live in the repo as
 markdown and **drive the code**:
 
-- **Map → code:** edit the map (add a box, connect boxes, change a port) and the architecture
+- **Map → code:** edit the map (add a component, connect components, change a port) and the architecture
   skill turns the diff into a plan for Claude Code to implement.
 - **Code → map:** change the code and **checks** (a deterministic checker) report whether a
   boundary was crossed or a port contract changed.
 
 The user designs **interfaces between modules**; internals are delegated to the agent.
-Inside a box, anything goes — new files, refactors, renames — as long as the box's ports and
+Inside a component, anything goes — new files, refactors, renames — as long as the component's ports and
 lines hold.
 
 ### Out of scope for v1
@@ -32,39 +32,39 @@ lines hold.
 
 | Concept | Definition |
 |---|---|
-| **Box** | A region of code. Owns files via `covers` (globs and/or single files). Has a `kind`. |
-| **Port** | An interface on a box with typed inputs/outputs. Direction: `inbound` (driving) or `outbound` (driven). |
-| **Line** | A declared dependency from one box's outbound side to another box's port. |
+| **Component** | A region of code. Owns files via `covers` (globs and/or single files). Has a `kind`. |
+| **Port** | An interface on a component with typed inputs/outputs. Direction: `inbound` (driving) or `outbound` (driven). |
+| **Line** | A declared dependency from one component's outbound side to another component's port. |
 | **Adapter** | A language adapter: an executable that extracts facts (edges, signatures, routes, tables) from code. |
 | **Checks** | The deterministic checker. Compares facts from adapters against the map. |
 | **Architecture** | The Claude Code skill that keeps map and code in sync. |
-| **Unmapped** | Files covered by no box. |
+| **Unmapped** | Files covered by no component. |
 | **Non-breaking change** | A non-breaking port change (e.g. optional field added). |
 | **Breaking change** | A breaking port change (e.g. required input removed). |
-| **Here be dragons** | A box or area explicitly flagged as risky / not yet understood. |
+| **Here be dragons** | A component or area explicitly flagged as risky / not yet understood. |
 
 ### Ownership rules
-1. Every file belongs to **at most one** box. Overlapping `covers` is an error.
-2. Files covered by no box are **unmapped** (warning, never an error).
-3. New files inside a box's globs are automatically owned. No map change needed.
-4. A box with `dragons: true` is rendered with a warning marker and excluded from strict mode.
+1. Every file belongs to **at most one** component. Overlapping `covers` is an error.
+2. Files covered by no component are **unmapped** (warning, never an error).
+3. New files inside a component's globs are automatically owned. No map change needed.
+4. A component with `dragons: true` is rendered with a warning marker and excluded from strict mode.
 
 ---
 
-## 3. Box kinds
+## 3. Component kinds
 
 `kind` decides what a port *means* and which check run. Kinds are plugins
 (schema + required adapter commands + rules), so new kinds can be added without core changes.
 
 | Kind | Port means | Checks | Mermaid shape | Adapter commands needed |
 |---|---|---|---|---|
-| `module` (default) | Code-level contract (method signatures) | Cross-box references only via declared lines into port files | `[Box]` | `edges`, `signatures` |
-| `http_api` | Endpoints (verb, path, request, response) | Routes extracted from code match declared endpoints; OpenAPI diff for breaking changes | `{{Box}}` | `routes` |
-| `database` | Tables/schemas owned | Only the owning box accesses its tables; migrations only touch owned tables | `[(Box)]` | `tables` |
-| `queue` | Message names + payload schemas | Only declared boxes publish/consume each message | `[/Box/]` | `messages` |
-| `external` | What we use from a provider (Stripe, Twilio) | Only the adapter box imports the provider SDK | `[(Box)]` dashed | `edges` (package imports) |
-| `library` | Shared utilities | May be imported by anyone; may not import any `module` | `[[Box]]` | `edges` |
-| `job` | Triggers (queue or schedule) | Only triggered via declared queue/schedule, never called directly | `([Box])` | `edges` |
+| `module` (default) | Code-level contract (method signatures) | Cross-component references only via declared lines into port files | `[Component]` | `edges`, `signatures` |
+| `http_api` | Endpoints (verb, path, request, response) | Routes extracted from code match declared endpoints; OpenAPI diff for breaking changes | `{{Component}}` | `routes` |
+| `database` | Tables/schemas owned | Only the owning component accesses its tables; migrations only touch owned tables | `[(Component)]` | `tables` |
+| `queue` | Message names + payload schemas | Only declared components publish/consume each message | `[/Component/]` | `messages` |
+| `external` | What we use from a provider (Stripe, Twilio) | Only the adapter component imports the provider SDK | `[(Component)]` dashed | `edges` (package imports) |
+| `library` | Shared utilities | May be imported by anyone; may not import any `module` | `[[Component]]` | `edges` |
+| `job` | Triggers (queue or schedule) | Only triggered via declared queue/schedule, never called directly | `([Component])` | `edges` |
 
 If a repo's adapter does not support a command a kind needs, checks **skip that rule with a
 warning** rather than fail.
@@ -75,35 +75,35 @@ warning** rather than fail.
 
 ```
 docs/arch/
-  system.md                    # top-level map: boxes + lines, generated Mermaid
+  system.md                    # top-level map: components + lines, generated Mermaid
   payments/
-    payments.md                # box definition + generated Mermaid of its neighbourhood
+    payments.md                # component definition + generated Mermaid of its neighbourhood
     ports/
       charge_customer.yaml     # one port contract per file
   orders/
     orders.md
-    fulfilment/                # nested boxes for large domains
+    fulfilment/                # nested components for large domains
       fulfilment.md
 .codemap/
   config.yaml                  # adapters, enabled rules, strictness
   local.yaml                   # where other codebases are checked out here (gitignored)
-  layout.json                  # box x/y positions (kept out of map diffs)
+  layout.json                  # component x/y positions (kept out of map diffs)
   ports.lock                   # hash + version per port signature
   baseline.json                # frozen legacy violations (monolith adoption)
   pending/
     plan.json                  # editor → Claude Code handoff (file bridge)
 ```
 
-- **Box ID = folder path** under `docs/arch/` (e.g. `orders/fulfilment`). Unambiguous references.
-- `system.md` is the C4 component overview. Every box `.md` renders its own Mermaid, so the map
+- **Component ID = folder path** under `docs/arch/` (e.g. `orders/fulfilment`). Unambiguous references.
+- `system.md` is the C4 component overview. Every component `.md` renders its own Mermaid, so the map
   is browsable on GitHub at every level.
-- `layout.json` is separate so moving boxes around doesn't produce noisy architecture diffs.
+- `layout.json` is separate so moving components around doesn't produce noisy architecture diffs.
 
 ---
 
 ## 5. File formats
 
-### 5.1 Box file (`docs/arch/<id>/<name>.md`)
+### 5.1 Component file (`docs/arch/<id>/<name>.md`)
 
 Frontmatter is the **source of truth**. The Mermaid block is **generated** and never hand-edited.
 
@@ -115,7 +115,7 @@ label: Payments
 description: Charges customers and keeps the ledger   # one line, shown on the canvas
 # codebase: billing                                   # code lives in another repo (see 5.1.2)
 # status: planned                                     # agreed but not built yet (see 5.1.1)
-# goal: |                                             # the brief Claude builds a planned box from
+# goal: |                                             # the brief Claude builds a planned component from
 #   Charge customers through Stripe; Orders calls it.
 kind: module
 covers:
@@ -133,7 +133,7 @@ dragons: false
 
 # Payments
 
-Free-form human notes about the box go here. Codemap preserves this section.
+Free-form human notes about the component go here. Codemap preserves this section.
 
 <!-- codemap:generated:start -->
 ```mermaid
@@ -146,21 +146,21 @@ flowchart LR
 <!-- codemap:generated:end -->
 ````
 
-### 5.1.1 Planned boxes
+### 5.1.1 Planned components
 
-A box with `status: planned` is agreed in the map but not built yet. Its `goal` (free text,
-multi-line) is the brief: what the box does, what it should offer other boxes and what it should
-use. `covers` says where its code will go and may match no files yet, so planned boxes get no
+A component with `status: planned` is agreed in the map but not built yet. Its `goal` (free text,
+multi-line) is the brief: what the component does, what it should offer other components and what it should
+use. `covers` says where its code will go and may match no files yet, so planned components get no
 stale-cover warnings. `/codemap:build <id>` has Claude read the goal and the map, propose
 files, ports and lines for approval, build them, and remove `status: planned` once
 checks are clear. The `goal` stays as a record.
 
 **Planned connections.** While planning, a line may be drawn by hand when at least one end
-is a planned box, with a `note` saying what the connection means (`{ to: billing, note: "Orders
-asks Billing to invoice a paid order" }`). It lives in the `lines` of the box that uses the other,
+is a planned component, with a `note` saying what the connection means (`{ to: billing, note: "Orders
+asks Billing to invoice a paid order" }`). It lives in the `lines` of the component that uses the other,
 like any line. Briefs show the note, mark the line "(planned)" while either end is planned, and
-tell whoever builds the box to build each connection as its note says. Once both ends are built
-it is an ordinary line, checked against the code. Lines between two built boxes are never drawn
+tell whoever builds the component to build each connection as its note says. Once both ends are built
+it is an ordinary line, checked against the code. Lines between two built components are never drawn
 by hand: they come from the code, and checks show what it actually references. `note` is
 allowed on any line.
 
@@ -174,7 +174,7 @@ services around it. Each repo is a **codebase**, declared once in `system.md`:
 codemap: 1
 label: Shop
 codebases:
-  - id: billing                      # boxes refer to it by this ID
+  - id: billing                      # components refer to it by this ID
     name: Billing service            # shown in the editor and briefs
     repo: git@github.com:acme/billing.git
 ---
@@ -188,21 +188,21 @@ codebases:
   billing: ../billing                # relative to this repo, or absolute
 ```
 
-- A top-level box names its codebase with `codebase: billing`. A box without one lives in the
+- A top-level component names its codebase with `codebase: billing`. A component without one lives in the
   repo the map is in.
-- **Nested boxes inherit** their parent's codebase and don't write it. A nested box that names a
-  different codebase is an error. Moving a box inside another drops its own `codebase`. Moving it
+- **Nested components inherit** their parent's codebase and don't write it. A nested component that names a
+  different codebase is an error. Moving a component inside another drops its own `codebase`. Moving it
   out to the top level writes down the one it had.
 - A codebase is **this repo** when its local path resolves to the repo root, or its `repo` URL
   matches one of this repo's git remotes. SSH, HTTPS and `scp` forms are treated as equal. Its
-  boxes are checked like any other, so a team can list every codebase, this one included.
-- Boxes in **another** codebase are labels for now. Their `covers` are paths in that repo, so
+  components are checked like any other, so a team can list every codebase, this one included.
+- Components in **another** codebase are labels for now. Their `covers` are paths in that repo, so
   checks here don't match them against this repo's files. They get no unmapped, overlap or
   stale-cover findings, and their briefs say which repo the code is in and where it's checked out.
-- Lines to a box in another codebase can't be seen in this repo's code (they're HTTP calls, queues
+- Lines to a component in another codebase can't be seen in this repo's code (they're HTTP calls, queues
   and the like), so they're drawn by hand with a `note`, like planned connections (§5.1.1).
-- Errors: an unknown codebase ID, a codebase declared twice, or a nested box naming a different
-  codebase from its parent. A codebase still used by a box can't be removed.
+- Errors: an unknown codebase ID, a codebase declared twice, or a nested component naming a different
+  codebase from its parent. A codebase still used by a component can't be removed.
 
 Checking the other repos (resolving covers in each checkout, running their adapters) is future work.
 
@@ -238,7 +238,7 @@ Type system is **language-neutral** (JSON-Schema-ish) because ports span four la
 ```yaml
 codemap: 1
 name: ChargeCustomer
-box: payments
+component: payments
 direction: inbound            # inbound (driving) | outbound (driven)
 version: 1.4.0
 implemented_by:
@@ -293,7 +293,7 @@ NotifyCustomer: { version: 2.1.0, hash: "sha256:…" }
 1. User edits in the editor (or edits frontmatter directly).
 2. On save: frontmatter written, Mermaid regenerated, layout saved separately.
 3. Editor computes a **semantic diff** against the last committed map:
-   box added/removed/renamed, files moved between boxes, line added/removed,
+   component added/removed/renamed, files moved between components, line added/removed,
    port added/changed (classified breaking or non-breaking).
 4. Diff is shown as a reviewable **change plan**. On approval it's written to
    `.codemap/pending/plan.json`.
@@ -303,9 +303,9 @@ NotifyCustomer: { version: 2.1.0, hash: "sha256:…" }
 |---|---|
 | Line removed | Eliminate references from A into B |
 | Line added | Define/route the dependency through B's port |
-| Box added with `covers` | Scaffold the box; move listed files; fix references |
-| File moved between boxes | Move the file (if path-based), fix references |
-| Port added | Generate the interface; implement it in the box |
+| Component added with `covers` | Scaffold the component; move listed files; fix references |
+| File moved between components | Move the file (if path-based), fix references |
+| Port added | Generate the interface; implement it in the component |
 | Port changed (non-breaking) | Regenerate interface; update implementation |
 | Port changed (breaking) | Regenerate interface; update implementation **and all callers** |
 
@@ -327,10 +327,10 @@ No AI. Same verdict for a human, an agent and CI.
 ### 7.1 Checks
 | # | Check | Result |
 |---|---|---|
-| 1 | **Boundary**: a reference from box A into box B with no declared A→B line | error |
+| 1 | **Boundary**: a reference from component A into component B with no declared A→B line | error |
 | 2 | **Port surface**: a reference into B that hits a file not mapped to one of B's ports | error |
-| 3 | **Unmapped**: a file covered by no box | warning (error in strict) |
-| 4 | **Overlap**: a file covered by two boxes | error |
+| 3 | **Unmapped**: a file covered by no component | warning (error in strict) |
+| 4 | **Overlap**: a file covered by two components | error |
 | 5 | **Stale cover**: a glob matching zero files | warning |
 | 6 | **Generated Mermaid out of date**: regenerated block ≠ committed block | error |
 | 7 | **Generated interface edited**: regenerated interface file ≠ committed file | error |
@@ -429,7 +429,7 @@ breaking-change classifier, interface generators. Imported by both plugin and ed
 
 Commands:
 ```
-codemap init              # detect adapters, create .codemap/, bootstrap boxes for an existing repo
+codemap init              # detect adapters, create .codemap/, bootstrap components for an existing repo
 codemap check             # checks
 codemap render            # regenerate all Mermaid blocks + generated interface files
 codemap diff [ref]        # semantic map diff vs a git ref
@@ -446,13 +446,13 @@ codemap adapters install    # install adapters listed in config
   - On `.codemap/pending/plan.json`: implement the plan, run `codemap check`, report.
   - After any edit to `docs/arch/**`: run `codemap render`.
 - **Hooks:** `PostToolUse` (Edit/Write) → `codemap check --changed`; `Stop` → full check + render;
-  `SessionStart` → an index of the boxes; `UserPromptSubmit` → the briefs of the boxes the prompt
+  `SessionStart` → an index of the components; `UserPromptSubmit` → the briefs of the components the prompt
   is about (named, or owning a path it mentions), each once per session. Claude loads other areas
-  with `codemap brief <box>` as the work reaches them, never the whole map by default. The `Stop` hook also hands back changed files no box covers,
-  with where each box's code lives, so they're moved into place before the work ends. Any planning skill (e.g. an epic planner) gets the
-  architecture this way, and `codemap brief <box>` can be handed to it directly.
+  with `codemap brief <component>` as the work reaches them, never the whole map by default. The `Stop` hook also hands back changed files no component covers,
+  with where each component's code lives, so they're moved into place before the work ends. Any planning skill (e.g. an epic planner) gets the
+  architecture this way, and `codemap brief <component>` can be handed to it directly.
 - **Commands:** `/codemap open`, `/codemap check`, `/codemap plan`, `/codemap init`.
-- **MCP server (optional):** `which_box(file)`, `get_port(name)`, `list_lines(box)`,
+- **MCP server (optional):** `which_component(file)`, `get_port(name)`, `list_lines(component)`,
   `check(files)` — lets the agent query the map instead of reading YAML.
 
 ### 9.3 `@codemap/editor` (Electron)
@@ -469,10 +469,10 @@ Adapter JSON schemas, TypeScript types, conformance suite (fixtures + expected o
 
 ## 10. GitHub integration
 - Every map `.md` renders on GitHub via its generated Mermaid block.
-- Generated Mermaid uses `classDef`/`linkStyle` to mark state: changed boxes, breaking-change ports
+- Generated Mermaid uses `classDef`/`linkStyle` to mark state: changed components, breaking-change ports
   (orange), non-breaking-change ports (blue), dragons.
 - GitHub Action: on PR, run `codemap check`, post a **before / after** Mermaid comment with
-  changed boxes and lines highlighted and breaking changes labelled.
+  changed components and lines highlighted and breaking changes labelled.
 
 ---
 
@@ -484,35 +484,35 @@ Mockups: three directions on the design canvas
 ### 11.1 Layout (A)
 - **Top bar:** repo/map path, status chips (breaking changes pending, violations), Run checks,
   Send plan to Claude Code.
-- **Left sidebar:** box tree (nested), box file counts, **Unmapped** bucket (drag files onto boxes).
+- **Left sidebar:** component tree (nested), component file counts, **Unmapped** bucket (drag files onto components).
 - **Canvas:** pan, zoom, fit, minimap, snap-to-grid, auto-layout (React Flow).
 - **Right inspector** (selection-dependent), tabs:
   - **Files:** `covers` globs + single files, add/remove, live match count.
   - **Ports:** port list; contract editor (operations, inputs, outputs, errors).
-  - **Health:** violations + baseline count for this box.
+  - **Health:** violations + baseline count for this component.
 - **Bottom bar:** latest check result, sync status.
 
 ### 11.2 Interactions
-- **Create box:** toolbar or double-click canvas → choose kind → name → map files.
-- **Reuse box:** drag an existing box from the sidebar (from another map level).
+- **Create component:** toolbar or double-click canvas → choose kind → name → map files.
+- **Reuse component:** drag an existing component from the sidebar (from another map level).
 - **Map files:** glob input, file picker, or drag from Unmapped. Live preview of matched files.
-- **Ports render as handles on box borders:** inbound on the left, outbound on the right.
-- **Planned connections:** dragging from one box's handle to another's opens "Connect boxes" when
+- **Ports render as handles on component borders:** inbound on the left, outbound on the right.
+- **Planned connections:** dragging from one component's handle to another's opens "Connect components" when
   at least one end is planned: direction (with Reverse), the port (preset when dropped on a port
-  handle) and a required "what does this connection mean?" note. Lines between built boxes can't be
+  handle) and a required "what does this connection mean?" note. Lines between built components can't be
   drawn; they come from the code. A line's note can be edited from its inspector; planned
   connections can be removed there.
 - **Visual states:** solid = declared & present; dashed = declared, not yet in code; purple dotted =
   planned connection (labelled with its port, else its note);
   red dashed = violation (undeclared dependency, with ref count); orange = breaking change pending;
   blue = non-breaking change pending; line thickness = number of references.
-- **Drill down:** double-click a box with nested boxes to open its map level.
+- **Drill down:** double-click a component with nested components to open its map level.
 
 ### 11.3 Contract change review (B)
 - Counts: breaking changes, non-breaking changes, impacted call sites.
 - Side-by-side locked vs proposed contract.
 - Each change labelled BREAKING / NON-BREAKING with a one-line reason.
-- Blast radius: affected boxes and call sites (file:line).
+- Blast radius: affected components and call sites (file:line).
 - Plan preview for Claude Code.
 - Actions: Approve breaking changes & send plan · Keep non-breaking changes only (minor bump) · Discard.
 
@@ -529,10 +529,10 @@ Mockups: three directions on the design canvas
 
 For a codebase with no defined boundaries (e.g. a Rails monolith without Packwerk):
 
-1. **`codemap init`** — adapter builds the reference graph; Claude proposes boxes by clustering
-   folders + references. Rails folders are layered by type (`models/`, `controllers/`), so boxes
+1. **`codemap init`** — adapter builds the reference graph; Claude proposes components by clustering
+   folders + references. Rails folders are layered by type (`models/`, `controllers/`), so components
    must cut across folders — `covers` with globs **and** single files handles this.
-2. **Observe mode** — boxes drawn and mapped, no enforcement. Canvas shows **actual** edges,
+2. **Observe mode** — components drawn and mapped, no enforcement. Canvas shows **actual** edges,
    thickness = reference count.
 3. **Baseline** — `codemap baseline` freezes current violations. Existing mess passes; new
    mess fails.

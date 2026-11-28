@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Claude Code hook: give Claude the part of the architecture it's about to work on, not all of it.
-//   session  SessionStart: a one-line index of the boxes, and how to load an area
-//   prompt   UserPromptSubmit: work out the area from the prompt (box names or IDs, file or folder
-//            paths) and add those boxes' briefs (`codemap brief <box>`), each once per session
+//   session  SessionStart: a one-line index of the components, and how to load an area
+//   prompt   UserPromptSubmit: work out the area from the prompt (component names or IDs, file or folder
+//            paths) and add those components' briefs (`codemap brief <component>`), each once per session
 // Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +24,7 @@ function clip(text, max, more) {
   return text.length <= max ? text : `${text.slice(0, max)}\n\n… (truncated; ${more})`;
 }
 
-function listBoxes(cli, root) {
+function listComponents(cli, root) {
   try {
     return JSON.parse(codemap(cli, root, ["brief", "--list", "--format", "json"]).stdout);
   } catch {
@@ -32,7 +32,7 @@ function listBoxes(cli, root) {
   }
 }
 
-/** Boxes whose brief this session already has, so each area loads once. */
+/** Components whose brief this session already has, so each area loads once. */
 function seenPath(sessionId) {
   return sessionId ? join(tmpdir(), `codemap-context-${String(sessionId).replace(/[^\w-]/g, "_")}.json`) : undefined;
 }
@@ -54,17 +54,17 @@ function writeSeen(path, seen) {
   }
 }
 
-/** The index: box IDs and names only. Areas load on demand. */
-export function sessionIndex(boxes) {
+/** The index: component IDs and names only. Areas load on demand. */
+export function sessionIndex(components) {
   // Show the label only when it says more than the ID (ignoring case and punctuation).
   const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
   const name = (b) => (norm(b.label) === norm(b.id.split("/").pop()) ? `\`${b.id}\`` : `\`${b.id}\` (${b.label})`);
-  const planned = boxes.filter((b) => b.status === "planned");
+  const planned = components.filter((b) => b.status === "planned");
   return [
-    `Codemap architecture map: this repo's code is divided into boxes: ${boxes.map(name).join(", ")}.`,
+    `Codemap architecture map: this repo's code is divided into components: ${components.map(name).join(", ")}.`,
     planned.length ? `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}.` : "",
-    "Before working in an area, load just that area: `codemap brief <box>` gives where its code goes, what it may depend on, " +
-      "who uses it and the rules (`codemap brief --file <path>` finds the box for a file). Don't load the whole map unless the work spans it.",
+    "Before working in an area, load just that area: `codemap brief <component>` gives where its code goes, what it may depend on, " +
+      "who uses it and the rules (`codemap brief --file <path>` finds the component for a file). Don't load the whole map unless the work spans it.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -74,24 +74,24 @@ function session(input, root, cli) {
   // A new, cleared or compacted context has lost earlier briefs: let them load again.
   const seen = seenPath(input.session_id);
   if (seen) rmSync(seen, { force: true });
-  const boxes = listBoxes(cli, root);
-  if (boxes?.length) emit("SessionStart", sessionIndex(boxes));
+  const components = listComponents(cli, root);
+  if (components?.length) emit("SessionStart", sessionIndex(components));
   return 0;
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const mentions = (prompt, term) => term.length >= MIN_TERM && new RegExp(`(^|[^\\w/-])${escape(term)}($|[^\\w/-])`, "i").test(prompt);
-/** One word, like "main" or "renderer": too often an ordinary word to name a nested box alone. */
+/** One word, like "main" or "renderer": too often an ordinary word to name a nested component alone. */
 const oneWord = (term) => !/[\s_-]/.test(term.trim());
 
 /**
- * Boxes the prompt names (whole words, any case): by full ID or label, or by the last ID segment.
- * A nested box with a one-word name ("main") counts only when its parent is named too, so
+ * Components the prompt names (whole words, any case): by full ID or label, or by the last ID segment.
+ * A nested component with a one-word name ("main") counts only when its parent is named too, so
  * "switch to main" doesn't pull in `editor/main` but "the editor's main process" does.
  */
-export function namedBoxes(prompt, boxes) {
-  const byId = new Map(boxes.map((b) => [b.id, b]));
+export function namedComponents(prompt, components) {
+  const byId = new Map(components.map((b) => [b.id, b]));
   const names = (b) => [...new Set([b.id, b.id.split("/").pop(), b.label])];
   const named = (b) => {
     const parentId = b.id.includes("/") ? b.id.slice(0, b.id.lastIndexOf("/")) : undefined;
@@ -102,7 +102,7 @@ export function namedBoxes(prompt, boxes) {
     const parent = byId.get(parentId);
     return parent ? names(parent).some((t) => mentions(prompt, t)) : false;
   };
-  return boxes.filter(named);
+  return components.filter(named);
 }
 
 /** Repo paths in the prompt: anything with a `/` that isn't a URL, e.g. `src/orders/` or `packages/core/src/cli.ts`. */
@@ -115,7 +115,7 @@ export function mentionedPaths(prompt) {
   return out.slice(0, MAX_PATHS);
 }
 
-/** The box that owns a path; a folder is probed with a file inside it. */
+/** The component that owns a path; a folder is probed with a file inside it. */
 function ownerOf(cli, root, path) {
   const abs = isAbsolute(path) ? path : join(root, path);
   if (relative(root, abs).startsWith("..")) return undefined;
@@ -129,7 +129,7 @@ function ownerOf(cli, root, path) {
   }
 }
 
-/** Keep the outermost box when a box and one nested in it are both in play: its brief lists the nested ones. */
+/** Keep the outermost component when a component and one nested in it are both in play: its brief lists the nested ones. */
 function outermost(ids) {
   return ids.filter((id) => !ids.some((o) => o !== id && id.startsWith(o + "/")));
 }
@@ -137,10 +137,10 @@ function outermost(ids) {
 function prompt(input, root, cli) {
   const text = input.prompt ?? "";
   if (!text.trim()) return 0;
-  const boxes = listBoxes(cli, root);
-  if (!boxes?.length) return 0;
+  const components = listComponents(cli, root);
+  if (!components?.length) return 0;
 
-  const named = namedBoxes(text, boxes).map((b) => b.id);
+  const named = namedComponents(text, components).map((b) => b.id);
   const fromPaths = mentionedPaths(text)
     .map((p) => ownerOf(cli, root, p))
     .filter(Boolean);
@@ -158,8 +158,8 @@ function prompt(input, root, cli) {
   const ids = briefs.map(({ id }) => `\`${id}\``).join(", ");
   const intro =
     `Codemap: this work touches ${ids}. Here ${briefs.length === 1 ? "is its brief" : "are their briefs"}: where the code goes, ` +
-    "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `codemap brief <box>` if the work spreads.";
-  emit("UserPromptSubmit", clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `codemap brief <box>`"));
+    "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `codemap brief <component>` if the work spreads.";
+  emit("UserPromptSubmit", clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `codemap brief <component>`"));
   return 0;
 }
 

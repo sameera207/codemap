@@ -5,9 +5,9 @@ import { listRepoFiles } from "./files.js";
 import { isAncestor, related, resolveOwnership } from "./ownership.js";
 import { Adapter, resolveAdapter } from "./adapters.js";
 import { mermaidFindings, renderMap } from "./render.js";
-import type { Box, CodeMap, Config, Finding } from "./types.js";
+import type { Component, CodeMap, Config, Finding } from "./types.js";
 
-/** An actual dependency between two boxes, aggregated from adapter edges. */
+/** An actual dependency between two components, aggregated from adapter edges. */
 export interface ObservedLine {
   from: string;
   to: string;
@@ -29,7 +29,7 @@ export interface Analysis {
   root: string;
   config: Config;
   map: CodeMap;
-  filesByBox: Record<string, string[]>;
+  filesByComponent: Record<string, string[]>;
   unmapped: string[];
   edges: Edge[];
   observed: ObservedLine[];
@@ -52,8 +52,8 @@ function lineAllows(map: CodeMap, from: string, to: string): boolean {
   );
 }
 
-function externalPackages(box: Box): string[] {
-  const p = box.extra.packages;
+function externalPackages(component: Component): string[] {
+  const p = component.extra.packages;
   if (Array.isArray(p)) return p.map(String);
   if (typeof p === "object" && p !== null) return Object.values(p).flatMap((v) => (Array.isArray(v) ? v.map(String) : []));
   return [];
@@ -127,25 +127,25 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
   }
 
   const { edges, adapters } = await collectEdges(root, config, scope, findings);
-  const byId = new Map(map.boxes.map((b) => [b.id, b]));
+  const byId = new Map(map.components.map((b) => [b.id, b]));
   const observed = new Map<string, ObservedLine>();
-  const externals = map.boxes.filter((b) => b.kind === "external");
+  const externals = map.components.filter((b) => b.kind === "external");
 
   for (const e of edges) {
-    const fromBox = ownership.owner.get(e.from);
-    if (!fromBox) continue;
+    const fromComponent = ownership.owner.get(e.from);
+    if (!fromComponent) continue;
 
     if (e.kind === "package" && e.package) {
       for (const ext of externals) {
         const adapter = typeof ext.extra.adapter === "string" ? ext.extra.adapter : undefined;
         if (!externalPackages(ext).some((p) => packageMatches(e.package!, p))) continue;
-        if (related(fromBox, ext.id) || (adapter && related(fromBox, adapter))) continue;
+        if (related(fromComponent, ext.id) || (adapter && related(fromComponent, adapter))) continue;
         findings.push({
           check: "external",
           severity: "error",
           file: e.from,
           line: e.line,
-          box: fromBox,
+          component: fromComponent,
           target: ext.id,
           message: `${e.from}:${e.line} imports ${e.package}, which only ${adapter ?? ext.id} may use (${ext.id})`,
         });
@@ -153,26 +153,26 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
       continue;
     }
 
-    const toBox = e.to ? ownership.owner.get(e.to) : undefined;
-    if (!toBox || related(fromBox, toBox)) continue;
-    const target = byId.get(toBox)!;
-    const declared = target.kind === "library" || lineAllows(map, fromBox, toBox);
+    const toComponent = e.to ? ownership.owner.get(e.to) : undefined;
+    if (!toComponent || related(fromComponent, toComponent)) continue;
+    const target = byId.get(toComponent)!;
+    const declared = target.kind === "library" || lineAllows(map, fromComponent, toComponent);
 
-    const key = `${fromBox}\0${toBox}`;
-    const o = observed.get(key) ?? { from: fromBox, to: toBox, count: 0, declared, refs: [] };
+    const key = `${fromComponent}\0${toComponent}`;
+    const o = observed.get(key) ?? { from: fromComponent, to: toComponent, count: 0, declared, refs: [] };
     o.count++;
     o.refs.push({ from: e.from, to: e.to!, line: e.line, kind: e.kind });
     observed.set(key, o);
 
-    if (byId.get(fromBox)!.kind === "library" && target.kind === "module") {
+    if (byId.get(fromComponent)!.kind === "library" && target.kind === "module") {
       findings.push({
         check: "library",
         severity: "error",
         file: e.from,
         line: e.line,
-        box: fromBox,
-        target: toBox,
-        message: `${e.from}:${e.line} references ${e.to}: library ${fromBox} may not depend on module ${toBox}`,
+        component: fromComponent,
+        target: toComponent,
+        message: `${e.from}:${e.line} references ${e.to}: library ${fromComponent} may not depend on module ${toComponent}`,
       });
     } else if (!declared) {
       findings.push({
@@ -180,9 +180,9 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         severity: "error",
         file: e.from,
         line: e.line,
-        box: fromBox,
-        target: toBox,
-        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${fromBox} → ${toBox}`,
+        component: fromComponent,
+        target: toComponent,
+        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${fromComponent} → ${toComponent}`,
       });
     }
   }
@@ -191,7 +191,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
 
   if (opts.strict ?? config.strict) {
     for (const f of findings) {
-      const dragons = f.box ? byId.get(f.box)?.dragons : false;
+      const dragons = f.component ? byId.get(f.component)?.dragons : false;
       if (f.severity === "warning" && !dragons) f.severity = "error";
     }
   }
@@ -200,7 +200,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     root,
     config,
     map,
-    filesByBox: Object.fromEntries(ownership.filesByBox),
+    filesByComponent: Object.fromEntries(ownership.filesByComponent),
     unmapped: ownership.unmapped,
     edges,
     observed: [...observed.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)),
@@ -211,8 +211,8 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
   };
 }
 
-/** Which box owns `file`, if any. */
-export function whichBox(analysis: Analysis, file: string): string | undefined {
-  for (const [box, files] of Object.entries(analysis.filesByBox)) if (files.includes(file)) return box;
+/** Which component owns `file`, if any. */
+export function whichComponent(analysis: Analysis, file: string): string | undefined {
+  for (const [component, files] of Object.entries(analysis.filesByComponent)) if (files.includes(file)) return component;
   return undefined;
 }

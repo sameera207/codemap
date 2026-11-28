@@ -5,7 +5,7 @@ label: Codemap
 
 # Codemap, mapped by Codemap
 
-Codemap's own architecture. Edit the box files under `docs/arch/`, then run `codemap render`.
+Codemap's own architecture. Edit the component files under `docs/arch/`, then run `codemap render`.
 
 <!-- codemap:generated:start -->
 ```mermaid

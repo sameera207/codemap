@@ -7,7 +7,7 @@ There are two locations, both at the repo root:
 
 | Location | What it holds | Who reads it |
 |---|---|---|
-| `docs/arch/` | **Maps**: boxes, file mappings, ports, lines, generated Mermaid | People (on GitHub, in PRs) and Codemap |
+| `docs/arch/` | **Maps**: components, file mappings, ports, lines, generated Mermaid | People (on GitHub, in PRs) and Codemap |
 | `.codemap/` | **Tool state**: config, layout, locks, baseline | Codemap, the architecture skill, CI |
 
 Codemap never annotates or modifies your source files to record mappings. Mappings
@@ -25,9 +25,9 @@ your-rails-app/
 │       └── charge_customer.rb
 │
 ├── docs/arch/                         ← THE MAPS
-│   ├── system.md                      ← top-level C4 view: all boxes + lines
+│   ├── system.md                      ← top-level C4 view: all components + lines
 │   ├── payments/
-│   │   ├── payments.md                ← box: kind, covers (file mapping), lines + Mermaid
+│   │   ├── payments.md                ← component: kind, covers (file mapping), lines + Mermaid
 │   │   └── ports/
 │   │       └── charge_customer.yaml   ← one port contract per file
 │   ├── payments_db/
@@ -35,11 +35,11 @@ your-rails-app/
 │   └── orders/
 │       ├── orders.md
 │       └── fulfilment/
-│           └── fulfilment.md          ← nested box
+│           └── fulfilment.md          ← nested component
 │
 └── .codemap/                         ← TOOL STATE
     ├── config.yaml                    ← adapters (e.g. ruby@^1), strictness, map root
-    ├── layout.json                    ← box positions on the canvas
+    ├── layout.json                    ← component positions on the canvas
     ├── ports.lock                     ← approved port versions + hashes
     ├── baseline.json                  ← frozen legacy violations
     └── pending/                       ← editor → Claude Code handoff (gitignored)
@@ -50,18 +50,18 @@ your-rails-app/
 
 ## `docs/arch/`: the maps
 
-- **One folder per box.** The folder path is the box ID: `docs/arch/orders/fulfilment/`
-  is box `orders/fulfilment`.
-- **Each box has a `.md` file** named after its folder. Its YAML frontmatter is the source
+- **One folder per component.** The folder path is the component ID: `docs/arch/orders/fulfilment/`
+  is component `orders/fulfilment`.
+- **Each component has a `.md` file** named after its folder. Its YAML frontmatter is the source
   of truth; below it, a Mermaid block is **generated** between
   `<!-- codemap:generated:start -->` and `<!-- codemap:generated:end -->`. Anything else in
   the file (your notes) is preserved.
 - **`system.md`** is the top-level view that GitHub renders as the overview diagram.
-- **Ports** live in a `ports/` folder inside the box that owns them, one YAML file each.
+- **Ports** live in a `ports/` folder inside the component that owns them, one YAML file each.
 
 ### Where the file mapping lives
 
-In each box's frontmatter, under `covers`:
+In each component's frontmatter, under `covers`:
 
 ```yaml
 # docs/arch/payments/payments.md
@@ -79,9 +79,9 @@ ports:
 ```
 
 Rules:
-- A file belongs to **at most one** box. Two boxes covering the same file is an error.
-- A file covered by **no** box is **unmapped** (shown in the editor's Unmapped bucket).
-- New files that match a box's globs are owned automatically. No map change is needed.
+- A file belongs to **at most one** component. Two components covering the same file is an error.
+- A file covered by **no** component is **unmapped** (shown in the editor's Unmapped bucket).
+- New files that match a component's globs are owned automatically. No map change is needed.
 
 Edit mappings in the editor (Files tab, or drag from Unmapped) or directly in the
 frontmatter. Then run `codemap render` (the editor and the architecture skill do this for you).
@@ -93,7 +93,7 @@ frontmatter. Then run `codemap render` (the editor and the architecture skill do
 | File | Purpose | Commit? |
 |---|---|---|
 | `config.yaml` | Adapters and versions, strict mode, map root, generated-interface folders | Yes |
-| `layout.json` | Box x/y on the canvas. Kept separate so moving boxes doesn't show up as an architecture change | Yes |
+| `layout.json` | Component x/y on the canvas. Kept separate so moving components doesn't show up as an architecture change | Yes |
 | `ports.lock` | Version + hash of each approved port contract. Changed only via `codemap approve` | Yes |
 | `baseline.json` | Legacy violations frozen by `codemap baseline`; they're reported but don't fail | Yes |
 | `pending/plan.json` | Approved change plan handed from the editor to your Claude Code session | **No** |

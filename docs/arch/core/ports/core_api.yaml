@@ -1,6 +1,6 @@
 codemap: 1
 name: CoreApi
-box: core
+component: core
 direction: inbound
 version: 0.1.0
 implemented_by:

@@ -4,25 +4,25 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
 import {
   analyze,
-  boxBrief,
+  componentBrief,
   checkConnect,
-  connectBoxes,
-  disconnectBoxes,
+  connectComponents,
+  disconnectComponents,
   setLineNote,
   type LineRef,
   loadBriefInput,
-  checkNewBoxId,
-  createBox,
-  deleteBox,
-  checkMoveBox,
-  moveBox,
-  planDeleteBox,
+  checkNewComponentId,
+  createComponent,
+  deleteComponent,
+  checkMoveComponent,
+  moveComponent,
+  planDeleteComponent,
   findRepoRoot,
   previewCovers,
   toCover,
-  updateBox,
-  type BoxUpdate,
-  type NewBox,
+  updateComponent,
+  type ComponentUpdate,
+  type NewComponent,
   saveCodebase,
   removeCodebase,
   checkCodebaseId,
@@ -62,7 +62,7 @@ function coverStats(root: string): EditorState["coverStats"] {
   const { map } = loadMap(root, config.mapRoot);
   const files = listRepoFiles(root);
   return Object.fromEntries(
-    map.boxes.map((b) => [
+    map.components.map((b) => [
       b.id,
       b.covers.map((glob) => {
         const test = matcher([glob.replace(/^!/, "")]);
@@ -190,14 +190,14 @@ ipcMain.handle("codemap:recent-maps", () => readRecent());
 ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));
 ipcMain.handle("codemap:open-folder", (_e, path: string) => shell.openPath(path));
 ipcMain.handle("codemap:copy-text", (_e, text: string) => clipboard.writeText(text));
-ipcMain.handle("codemap:copy-brief", (_e, id: string) => clipboard.writeText(boxBrief(loadBriefInput(repoRoot()), id)));
+ipcMain.handle("codemap:copy-brief", (_e, id: string) => clipboard.writeText(componentBrief(loadBriefInput(repoRoot()), id)));
 ipcMain.handle("codemap:reveal-file", (_e, file: string) => {
   if (state) shell.showItemInFolder(join(state.root, file));
 });
 
-ipcMain.handle("codemap:update-box", async (_e, id: string, update: BoxUpdate) => {
+ipcMain.handle("codemap:update-component", async (_e, id: string, update: ComponentUpdate) => {
   if (!state) throw new Error("no repo open");
-  updateBox(state.root, id, update);
+  updateComponent(state.root, id, update);
   await refresh();
 });
 
@@ -218,32 +218,32 @@ function covers(paths: string[]): CoverResult {
   return out;
 }
 
-ipcMain.handle("codemap:create-box", async (_e, spec: NewBox) => {
-  createBox(repoRoot(), spec);
+ipcMain.handle("codemap:create-component", async (_e, spec: NewComponent) => {
+  createComponent(repoRoot(), spec);
   await refresh();
 });
-ipcMain.handle("codemap:plan-delete-box", (_e, id: string) => planDeleteBox(repoRoot(), id));
-ipcMain.handle("codemap:delete-box", async (_e, id: string) => {
-  deleteBox(repoRoot(), id);
+ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => planDeleteComponent(repoRoot(), id));
+ipcMain.handle("codemap:delete-component", async (_e, id: string) => {
+  deleteComponent(repoRoot(), id);
   await refresh();
 });
-ipcMain.handle("codemap:move-box", async (_e, id: string, parent?: string) => {
-  const moved = moveBox(repoRoot(), id, parent || undefined);
+ipcMain.handle("codemap:move-component", async (_e, id: string, parent?: string) => {
+  const moved = moveComponent(repoRoot(), id, parent || undefined);
   await refresh();
   return moved.id;
 });
-ipcMain.handle("codemap:check-move-box", (_e, id: string, parent?: string) => checkMoveBox(repoRoot(), id, parent || undefined));
+ipcMain.handle("codemap:check-move-component", (_e, id: string, parent?: string) => checkMoveComponent(repoRoot(), id, parent || undefined));
 ipcMain.handle("codemap:check-connect", (_e, line: LineRef) => checkConnect(repoRoot(), line));
-ipcMain.handle("codemap:connect-boxes", async (_e, line: LineRef & { note: string }) => {
-  connectBoxes(repoRoot(), line);
+ipcMain.handle("codemap:connect-components", async (_e, line: LineRef & { note: string }) => {
+  connectComponents(repoRoot(), line);
   await refresh();
 });
 ipcMain.handle("codemap:set-line-note", async (_e, line: LineRef, note: string) => {
   setLineNote(repoRoot(), line, note);
   await refresh();
 });
-ipcMain.handle("codemap:disconnect-boxes", async (_e, line: LineRef) => {
-  disconnectBoxes(repoRoot(), line);
+ipcMain.handle("codemap:disconnect-components", async (_e, line: LineRef) => {
+  disconnectComponents(repoRoot(), line);
   await refresh();
 });
 ipcMain.handle("codemap:save-codebase", async (_e, spec: CodebaseSpec) => {
@@ -252,7 +252,7 @@ ipcMain.handle("codemap:save-codebase", async (_e, spec: CodebaseSpec) => {
 });
 ipcMain.handle("codemap:remove-codebase", async (_e, id: string) => {
   const root = repoRoot();
-  removeCodebase(root, id, loadMap(root, loadConfig(root).mapRoot).map.boxes);
+  removeCodebase(root, id, loadMap(root, loadConfig(root).mapRoot).map.components);
   await refresh();
 });
 ipcMain.handle("codemap:check-codebase-id", (_e, id: string) => checkCodebaseId(repoRoot(), id));
@@ -260,12 +260,12 @@ ipcMain.handle("codemap:pick-folder", async () => {
   const r = await dialog.showOpenDialog(win!, { title: "Where is this codebase checked out?", defaultPath: dirname(repoRoot()), properties: ["openDirectory"] });
   return r.canceled ? undefined : r.filePaths[0];
 });
-ipcMain.handle("codemap:check-new-box-id", (_e, id: string) => checkNewBoxId(repoRoot(), id));
-ipcMain.handle("codemap:preview-covers", (_e, list: string[], boxId?: string) => previewCovers(repoRoot(), list, boxId));
+ipcMain.handle("codemap:check-new-component-id", (_e, id: string) => checkNewComponentId(repoRoot(), id));
+ipcMain.handle("codemap:preview-covers", (_e, list: string[], componentId?: string) => previewCovers(repoRoot(), list, componentId));
 ipcMain.handle("codemap:paths-to-covers", (_e, paths: string[]) => covers(paths));
 ipcMain.handle("codemap:pick-covers", async () => {
   const r = await dialog.showOpenDialog(win!, {
-    title: "Add files or folders to the box",
+    title: "Add files or folders to the component",
     defaultPath: repoRoot(),
     properties: ["openFile", "openDirectory", "multiSelections"],
   });

@@ -6,20 +6,20 @@ import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
 import { renderMap, writeRendered } from "./render.js";
-import { BOX_KINDS, type BoxKind, type Line } from "./types.js";
+import { COMPONENT_KINDS, type ComponentKind, type Line } from "./types.js";
 
-/** Fields of a box the editor can change. Box IDs are folder paths and are not renamed here. */
-export interface BoxUpdate {
+/** Fields of a component the editor can change. Component IDs are folder paths and are not renamed here. */
+export interface ComponentUpdate {
   label?: string;
   /** An empty string removes the description. */
   description?: string;
-  /** Replaces the box's `covers` list. */
+  /** Replaces the component's `covers` list. */
   covers?: string[];
-  /** Multi-line brief for a planned box; an empty string removes it. */
+  /** Multi-line brief for a planned component; an empty string removes it. */
   goal?: string;
-  /** `planned` marks the box as not built yet; null removes the status (the box is built). */
+  /** `planned` marks the component as not built yet; null removes the status (the component is built). */
   status?: "planned" | null;
-  /** Codebase ID for a top-level box; null puts it back in this repo. Nested boxes inherit theirs. */
+  /** Codebase ID for a top-level component; null puts it back in this repo. Nested components inherit theirs. */
   codebase?: string | null;
 }
 
@@ -51,12 +51,12 @@ function setKey(doc: ReturnType<typeof parseDocument>, key: string, value: strin
 }
 
 /**
- * Apply `update` to one box file's frontmatter text, leaving comments, key order and the notes
+ * Apply `update` to one component file's frontmatter text, leaving comments, key order and the notes
  * intact. A `# Heading` that matched the old label follows the rename.
  */
-export function applyBoxUpdate(text: string, update: BoxUpdate): string {
+export function applyComponentUpdate(text: string, update: ComponentUpdate): string {
   const m = FRONTMATTER.exec(text);
-  if (!m) throw new Error("box file has no frontmatter");
+  if (!m) throw new Error("component file has no frontmatter");
   const doc = parseDocument(m[1]);
   if (doc.errors.length) throw new Error(doc.errors[0].message);
   let body = text.slice(m[0].length);
@@ -107,31 +107,31 @@ export function applyBoxUpdate(text: string, update: BoxUpdate): string {
   return `---\n${yaml}\n---\n${body}`;
 }
 
-/** Update a box's label and/or description on disk, then re-render the map's Mermaid. */
-export function updateBox(root: string, id: string, update: BoxUpdate): string[] {
+/** Update a component's label and/or description on disk, then re-render the map's Mermaid. */
+export function updateComponent(root: string, id: string, update: ComponentUpdate): string[] {
   const config = loadConfig(root);
-  const box = loadMap(root, config.mapRoot).map.boxes.find((b) => b.id === id);
-  if (!box) throw new Error(`no box ${id}`);
-  if (update.codebase !== undefined) checkCodebaseChoice(root, box.parent, update.codebase);
-  const path = join(root, box.file);
+  const component = loadMap(root, config.mapRoot).map.components.find((b) => b.id === id);
+  if (!component) throw new Error(`no component ${id}`);
+  if (update.codebase !== undefined) checkCodebaseChoice(root, component.parent, update.codebase);
+  const path = join(root, component.file);
   const before = readFileSync(path, "utf8");
-  const after = applyBoxUpdate(before, update);
+  const after = applyComponentUpdate(before, update);
   if (after !== before) writeFileSync(path, after);
   const { map } = loadMap(root, config.mapRoot);
-  return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderMap(root, map))])];
+  return [...new Set([...(after !== before ? [component.file] : []), ...writeRendered(root, renderMap(root, map))])];
 }
 
-/** A top-level box can name any declared codebase; a nested box always uses its parent's. */
+/** A top-level component can name any declared codebase; a nested component always uses its parent's. */
 function checkCodebaseChoice(root: string, parent: string | undefined, codebase: string | null | undefined): void {
   if (!codebase) {
-    if (parent && codebase === null) throw new Error("a nested box uses its parent's codebase; move it to the top level to change it");
+    if (parent && codebase === null) throw new Error("a nested component uses its parent's codebase; move it to the top level to change it");
     return;
   }
   const { map } = loadMap(root, loadConfig(root).mapRoot);
   if (!map.codebases.some((c) => c.id === codebase)) throw new Error(`no codebase ${codebase}; add it under Codebases first`);
   if (parent) {
-    const inherited = map.boxes.find((b) => b.id === parent)?.codebase;
-    if (inherited !== codebase) throw new Error(`a nested box uses its parent's codebase (${inherited ?? "this repo"})`);
+    const inherited = map.components.find((b) => b.id === parent)?.codebase;
+    if (inherited !== codebase) throw new Error(`a nested component uses its parent's codebase (${inherited ?? "this repo"})`);
   }
 }
 
@@ -161,46 +161,46 @@ export function normalizeCovers(covers: string[]): string[] {
   return out;
 }
 
-export interface NewBox {
-  /** Folder path under the map root; nested IDs (`a/b`) must sit under an existing box. */
+export interface NewComponent {
+  /** Folder path under the map root; nested IDs (`a/b`) must sit under an existing component. */
   id: string;
   label: string;
-  kind?: BoxKind;
+  kind?: ComponentKind;
   description?: string;
   covers?: string[];
-  /** Create the box as planned: agreed but not built yet. */
+  /** Create the component as planned: agreed but not built yet. */
   status?: "planned";
   goal?: string;
-  /** Codebase ID (top-level boxes; a nested box inherits its parent's and this must match or be left out). */
+  /** Codebase ID (top-level components; a nested component inherits its parent's and this must match or be left out). */
   codebase?: string;
 }
 
 const ID_SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 
-/** Problems with a proposed box ID, or undefined if it can be created. */
-export function checkNewBoxId(root: string, id: string): string | undefined {
+/** Problems with a proposed component ID, or undefined if it can be created. */
+export function checkNewComponentId(root: string, id: string): string | undefined {
   const config = loadConfig(root);
   const segments = id.split("/");
   if (!id || !segments.every((s) => ID_SEGMENT.test(s))) {
-    return "ID must be lowercase letters, digits, - and _, with / between nested boxes";
+    return "ID must be lowercase letters, digits, - and _, with / between nested components";
   }
   if (segments.includes("ports")) return "`ports` is reserved for port files";
   const { map } = loadMap(root, config.mapRoot);
-  if (map.boxes.some((b) => b.id === id)) return `box ${id} already exists`;
+  if (map.components.some((b) => b.id === id)) return `component ${id} already exists`;
   if (existsSync(join(root, config.mapRoot, id))) return `${config.mapRoot}/${id} already exists`;
   const parent = posix.dirname(id);
-  if (parent !== "." && !map.boxes.some((b) => b.id === parent)) return `parent box ${parent} does not exist`;
+  if (parent !== "." && !map.components.some((b) => b.id === parent)) return `parent component ${parent} does not exist`;
   return undefined;
 }
 
 /** Create `<mapRoot>/<id>/<name>.md`, then re-render the map. Returns the files written. */
-export function createBox(root: string, spec: NewBox): string[] {
-  const problem = checkNewBoxId(root, spec.id);
+export function createComponent(root: string, spec: NewComponent): string[] {
+  const problem = checkNewComponentId(root, spec.id);
   if (problem) throw new Error(problem);
   const label = oneLine("label", spec.label);
   if (!label) throw new Error("label cannot be empty");
   const kind = spec.kind ?? "module";
-  if (!BOX_KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
+  if (!COMPONENT_KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
   const description = spec.description === undefined ? "" : oneLine("description", spec.description);
   const covers = normalizeCovers(spec.covers ?? []);
   const parentId = posix.dirname(spec.id) === "." ? undefined : posix.dirname(spec.id);
@@ -209,7 +209,7 @@ export function createBox(root: string, spec: NewBox): string[] {
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
   const lines = ["---", "codemap: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
   if (description) lines.push(`description: ${scalar(description)}`);
-  // Nested boxes inherit the codebase, so only a top-level box writes it.
+  // Nested components inherit the codebase, so only a top-level component writes it.
   if (spec.codebase && !parentId) lines.push(`codebase: ${spec.codebase}`);
   if (spec.status === "planned") lines.push("status: planned");
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
@@ -242,21 +242,21 @@ export function toCover(root: string, path: string): string {
 export interface CoverPreview {
   /** Per cover: how many mapped-candidate files it matches. */
   covers: { glob: string; count: number }[];
-  /** Files the box would own. */
+  /** Files the component would own. */
   files: string[];
   /** How many of those are unmapped today. */
   newlyMapped: number;
-  /** Files an enclosing box owns today; they move to this box, since the deepest box wins. */
+  /** Files an enclosing component owns today; they move to this component, since the deepest component wins. */
   moved: { file: string; from: string }[];
-  /** Files another, unrelated box already owns: these would become overlaps. */
+  /** Files another, unrelated component already owns: these would become overlaps. */
   conflicts: { file: string; owner: string }[];
 }
 
 /**
- * What a box with these covers would own. `boxId` is the box being edited or created; files owned
- * by that box, its ancestors or its descendants don't conflict (the deepest box wins).
+ * What a component with these covers would own. `componentId` is the component being edited or created; files owned
+ * by that component, its ancestors or its descendants don't conflict (the deepest component wins).
  */
-export function previewCovers(root: string, covers: string[], boxId?: string): CoverPreview {
+export function previewCovers(root: string, covers: string[], componentId?: string): CoverPreview {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
   const all = listRepoFiles(root);
@@ -268,16 +268,16 @@ export function previewCovers(root: string, covers: string[], boxId?: string): C
   const positives = clean.filter((c) => !c.startsWith("!"));
   const test = matcher(positives);
   const matched = candidates.filter((f) => test(f) && !negated(f));
-  // Files a box nested inside this one owns stay there: the deepest box wins.
-  const files = boxId === undefined ? matched : matched.filter((f) => !isAncestor(boxId, owner.get(f) ?? boxId));
+  // Files a component nested inside this one owns stay there: the deepest component wins.
+  const files = componentId === undefined ? matched : matched.filter((f) => !isAncestor(componentId, owner.get(f) ?? componentId));
   const conflicts: CoverPreview["conflicts"] = [];
   const moved: CoverPreview["moved"] = [];
   let newlyMapped = 0;
   for (const f of files) {
     const o = owner.get(f);
     if (!o) newlyMapped++;
-    else if (o === boxId) continue;
-    else if (boxId !== undefined && isAncestor(o, boxId)) moved.push({ file: f, from: o });
+    else if (o === componentId) continue;
+    else if (componentId !== undefined && isAncestor(o, componentId)) moved.push({ file: f, from: o });
     else conflicts.push({ file: f, owner: o });
   }
   return {
@@ -292,7 +292,7 @@ export function previewCovers(root: string, covers: string[], boxId?: string): C
   };
 }
 
-/** Remove every line to `target` from one box file's frontmatter; drops `lines` if it empties. */
+/** Remove every line to `target` from one component file's frontmatter; drops `lines` if it empties. */
 export function removeLinesTo(text: string, target: string): string {
   const m = FRONTMATTER.exec(text);
   if (!m) return text;
@@ -313,22 +313,22 @@ export function removeLinesTo(text: string, target: string): string {
 export interface DeletePlan {
   id: string;
   label: string;
-  /** Map files that go away with the box folder (box file, ports, anything else in it). */
+  /** Map files that go away with the component folder (component file, ports, anything else in it). */
   mapFiles: string[];
-  /** Source files the box owns today; they stay on disk and become unmapped. */
+  /** Source files the component owns today; they stay on disk and become unmapped. */
   ownedFiles: number;
-  /** Lines in other boxes that point at this one and will be removed. */
+  /** Lines in other components that point at this one and will be removed. */
   linesRemoved: Line[];
-  /** Nested boxes; a box with any can't be deleted until they're deleted or moved. */
+  /** Nested components; a component with any can't be deleted until they're deleted or moved. */
   nested: string[];
 }
 
-/** What deleting box `id` would do, without changing anything. */
-export function planDeleteBox(root: string, id: string): DeletePlan {
+/** What deleting component `id` would do, without changing anything. */
+export function planDeleteComponent(root: string, id: string): DeletePlan {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
-  const box = map.boxes.find((b) => b.id === id);
-  if (!box) throw new Error(`no box ${id}`);
+  const component = map.components.find((b) => b.id === id);
+  if (!component) throw new Error(`no component ${id}`);
   const dir = posix.join(config.mapRoot, id);
   const mapFiles: string[] = [];
   const walk = (rel: string) => {
@@ -339,30 +339,30 @@ export function planDeleteBox(root: string, id: string): DeletePlan {
     }
   };
   walk(dir);
-  const { filesByBox } = resolveOwnership(map, listRepoFiles(root), config);
+  const { filesByComponent } = resolveOwnership(map, listRepoFiles(root), config);
   return {
     id,
-    label: box.label,
+    label: component.label,
     mapFiles: mapFiles.sort(),
-    ownedFiles: filesByBox.get(id)?.length ?? 0,
+    ownedFiles: filesByComponent.get(id)?.length ?? 0,
     linesRemoved: map.lines.filter((l) => l.to === id && l.from !== id),
-    nested: map.boxes.filter((b) => isAncestor(id, b.id)).map((b) => b.id),
+    nested: map.components.filter((b) => isAncestor(id, b.id)).map((b) => b.id),
   };
 }
 
 /**
- * Delete box `id`: remove its map folder, drop other boxes' lines to it and its saved
- * layout position, then re-render. Source files are never touched; the box's files become
- * unmapped. Refuses a box that still has nested boxes. Returns the map files changed or removed.
+ * Delete component `id`: remove its map folder, drop other components' lines to it and its saved
+ * layout position, then re-render. Source files are never touched; the component's files become
+ * unmapped. Refuses a component that still has nested components. Returns the map files changed or removed.
  */
-export function deleteBox(root: string, id: string): string[] {
-  const plan = planDeleteBox(root, id);
-  if (plan.nested.length) throw new Error(`${id} has nested boxes (${plan.nested.join(", ")}); delete or move them first`);
+export function deleteComponent(root: string, id: string): string[] {
+  const plan = planDeleteComponent(root, id);
+  if (plan.nested.length) throw new Error(`${id} has nested components (${plan.nested.join(", ")}); delete or move them first`);
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
   const changed: string[] = [];
   for (const from of new Set(plan.linesRemoved.map((l) => l.from))) {
-    const file = map.boxes.find((b) => b.id === from)!.file;
+    const file = map.components.find((b) => b.id === from)!.file;
     const before = readFileSync(join(root, file), "utf8");
     const after = removeLinesTo(before, id);
     if (after !== before) {
@@ -396,17 +396,17 @@ function editLayout(root: string, edit: (layout: Record<string, unknown>) => voi
   }
 }
 
-/** Box `id`, or one nested in it, mapped to where it lives after `id` becomes `to`. */
+/** Component `id`, or one nested in it, mapped to where it lives after `id` becomes `to`. */
 function remapId(from: string, to: string, x: string): string {
   return x === from ? to : isAncestor(from, x) ? to + x.slice(from.length) : x;
 }
 
 /**
- * Rewrite a box file's frontmatter after box `from` became `to`: its own `id` (if it's the moved
- * box or nested in it), every line pointing at the moved box or its nested boxes, and
- * kind-specific fields that name boxes.
+ * Rewrite a component file's frontmatter after component `from` became `to`: its own `id` (if it's the moved
+ * component or nested in it), every line pointing at the moved component or its nested components, and
+ * kind-specific fields that name components.
  */
-export function retargetBoxFile(text: string, from: string, to: string): string {
+export function retargetComponentFile(text: string, from: string, to: string): string {
   const m = FRONTMATTER.exec(text);
   if (!m) return text;
   const doc = parseDocument(m[1]);
@@ -416,7 +416,7 @@ export function retargetBoxFile(text: string, from: string, to: string): string 
     doc.set("id", remapId(from, to, id));
     changed = true;
   }
-  // Kind-specific fields that name boxes (SPEC §5.2): external `adapter`, database `owner`,
+  // Kind-specific fields that name components (SPEC §5.2): external `adapter`, database `owner`,
   // queue messages' `publishers` / `consumers`.
   for (const key of ["adapter", "owner"]) {
     const v = doc.get(key);
@@ -459,35 +459,35 @@ export function retargetBoxFile(text: string, from: string, to: string): string 
   return changed ? `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${text.slice(m[0].length)}` : text;
 }
 
-/** Where box `id` would end up inside `parent` (undefined = top level). */
+/** Where component `id` would end up inside `parent` (undefined = top level). */
 export function movedId(id: string, parent: string | undefined): string {
   return parent ? `${parent}/${basename(id)}` : basename(id);
 }
 
-/** Why box `id` can't move inside `parent`, or undefined if it can. */
-export function checkMoveBox(root: string, id: string, parent: string | undefined): string | undefined {
+/** Why component `id` can't move inside `parent`, or undefined if it can. */
+export function checkMoveComponent(root: string, id: string, parent: string | undefined): string | undefined {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
-  if (!map.boxes.some((b) => b.id === id)) return `no box ${id}`;
+  if (!map.components.some((b) => b.id === id)) return `no component ${id}`;
   if (parent !== undefined) {
-    if (!map.boxes.some((b) => b.id === parent)) return `no box ${parent}`;
-    if (parent === id || isAncestor(id, parent)) return "a box can't move inside itself or a box nested in it";
+    if (!map.components.some((b) => b.id === parent)) return `no component ${parent}`;
+    if (parent === id || isAncestor(id, parent)) return "a component can't move inside itself or a component nested in it";
   }
   const to = movedId(id, parent);
   if (to === id) return parent ? `already inside ${parent}` : "already at the top level";
-  if (map.boxes.some((b) => b.id === to) || existsSync(join(root, config.mapRoot, to))) {
-    return `${config.mapRoot}/${to} already exists; rename one of the boxes first`;
+  if (map.components.some((b) => b.id === to) || existsSync(join(root, config.mapRoot, to))) {
+    return `${config.mapRoot}/${to} already exists; rename one of the components first`;
   }
   return undefined;
 }
 
 /**
- * Move box `id` (and everything nested in it) inside `parent`, or to the top level. The box folder
- * moves to match, and every reference to the old IDs follows: `id` fields, lines in all boxes,
- * the moved ports' `box`, and saved layout positions. Returns the new ID and the files written.
+ * Move component `id` (and everything nested in it) inside `parent`, or to the top level. The component folder
+ * moves to match, and every reference to the old IDs follows: `id` fields, lines in all components,
+ * the moved ports' `component`, and saved layout positions. Returns the new ID and the files written.
  */
-export function moveBox(root: string, id: string, parent: string | undefined): { id: string; changed: string[] } {
-  const problem = checkMoveBox(root, id, parent);
+export function moveComponent(root: string, id: string, parent: string | undefined): { id: string; changed: string[] } {
+  const problem = checkMoveComponent(root, id, parent);
   if (problem) throw new Error(problem);
   const to = movedId(id, parent);
   const config = loadConfig(root);
@@ -496,19 +496,20 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
   const changed = new Set<string>();
 
   // Rewrite in place first; the folder then moves with the edited files in it.
-  for (const box of map.boxes) {
-    const before = readFileSync(join(root, box.file), "utf8");
-    const after = retargetBoxFile(before, id, to);
+  for (const component of map.components) {
+    const before = readFileSync(join(root, component.file), "utf8");
+    const after = retargetComponentFile(before, id, to);
     if (after !== before) {
-      writeFileSync(join(root, box.file), after);
-      changed.add(remap(box.id) === box.id ? box.file : box.file.replace(`${config.mapRoot}/${id}/`, `${config.mapRoot}/${to}/`));
+      writeFileSync(join(root, component.file), after);
+      changed.add(remap(component.id) === component.id ? component.file : component.file.replace(`${config.mapRoot}/${id}/`, `${config.mapRoot}/${to}/`));
     }
   }
-  for (const port of map.ports.filter((p) => remap(p.box) !== p.box)) {
+  for (const port of map.ports.filter((p) => remap(p.component) !== p.component)) {
     const text = readFileSync(join(root, port.file), "utf8");
     const doc = parseDocument(text);
-    if (doc.get("box") === port.box) {
-      doc.set("box", remap(port.box));
+    const key = doc.has("component") ? "component" : "box"; // `box:` in older port files
+    if (doc.get(key) === port.component) {
+      doc.set(key, remap(port.component));
       writeFileSync(join(root, port.file), doc.toString({ lineWidth: 0 }));
     }
   }
@@ -516,16 +517,16 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
   const dest = join(root, config.mapRoot, to);
   mkdirSync(dirname(dest), { recursive: true });
   renameSync(src, dest);
-  for (const box of map.boxes.filter((b) => remap(b.id) !== b.id)) {
-    changed.add(posix.join(config.mapRoot, remap(box.id), `${basename(box.id)}.md`));
+  for (const component of map.components.filter((b) => remap(b.id) !== b.id)) {
+    changed.add(posix.join(config.mapRoot, remap(component.id), `${basename(component.id)}.md`));
   }
 
-  // Nested boxes inherit the codebase: drop the moved box's own when it goes inside another box,
+  // Nested components inherit the codebase: drop the moved component's own when it goes inside another component,
   // and write down the one it had when it comes out to the top level.
   const movedFile = join(root, config.mapRoot, to, `${basename(to)}.md`);
-  const codebase = map.boxes.find((b) => b.id === id)?.codebase;
+  const codebase = map.components.find((b) => b.id === id)?.codebase;
   const text = readFileSync(movedFile, "utf8");
-  const fixed = applyBoxUpdate(text, { codebase: parent ? null : (codebase ?? null) });
+  const fixed = applyComponentUpdate(text, { codebase: parent ? null : (codebase ?? null) });
   if (fixed !== text) writeFileSync(movedFile, fixed);
 
   editLayout(root, (layout) => {

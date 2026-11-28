@@ -1,6 +1,6 @@
-// Codebases (SPEC §5.1.2): the repos a map's boxes live in. Declared in `system.md` (id, name, git
-// URL; shared with the map) and located per machine in `.codemap/local.yaml` (gitignored). Boxes
-// name one with `codebase:`; nested boxes inherit their parent's. Boxes in another codebase are
+// Codebases (SPEC §5.1.2): the repos a map's components live in. Declared in `system.md` (id, name, git
+// URL; shared with the map) and located per machine in `.codemap/local.yaml` (gitignored). Components
+// name one with `codebase:`; nested components inherit their parent's. Components in another codebase are
 // labels for now: their covers point into that repo, so checks here leave them alone.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
 import { STATE_DIR, loadConfig } from "./config.js";
 import { splitFrontmatter } from "./markdown.js";
-import type { Box, Codebase, CodeMap, Finding } from "./types.js";
+import type { Component, Codebase, CodeMap, Finding } from "./types.js";
 
 export const LOCAL_FILE = `${STATE_DIR}/local.yaml`;
 const ID = /^[a-z0-9][a-z0-9_-]*$/;
@@ -98,38 +98,38 @@ export function parseCodebases(root: string, raw: unknown, file: string, finding
 }
 
 /**
- * Give each box its effective codebase: its own `codebase:` at the top level, its parent's when
- * nested. Reports unknown codebases and nested boxes that name a different one.
+ * Give each component its effective codebase: its own `codebase:` at the top level, its parent's when
+ * nested. Reports unknown codebases and nested components that name a different one.
  */
-export function resolveBoxCodebases(boxes: Box[], codebases: Codebase[], declared: Map<string, string>, findings: Finding[]): void {
+export function resolveComponentCodebases(components: Component[], codebases: Codebase[], declared: Map<string, string>, findings: Finding[]): void {
   const known = new Set(codebases.map((c) => c.id));
-  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const byId = new Map(components.map((b) => [b.id, b]));
   // Parents before children: shorter IDs first.
-  for (const box of [...boxes].sort((a, b) => a.id.split("/").length - b.id.split("/").length)) {
-    const own = declared.get(box.id);
+  for (const component of [...components].sort((a, b) => a.id.split("/").length - b.id.split("/").length)) {
+    const own = declared.get(component.id);
     if (own !== undefined && !known.has(own)) {
-      findings.push({ check: "map", severity: "error", file: box.file, box: box.id, message: `unknown codebase ${own}; declare it under \`codebases\` in system.md` });
+      findings.push({ check: "map", severity: "error", file: component.file, component: component.id, message: `unknown codebase ${own}; declare it under \`codebases\` in system.md` });
     }
-    const parent = box.parent ? byId.get(box.parent) : undefined;
+    const parent = component.parent ? byId.get(component.parent) : undefined;
     if (parent) {
       if (own !== undefined && own !== parent.codebase) {
         findings.push({
           check: "map",
           severity: "error",
-          file: box.file,
-          box: box.id,
-          message: `nested box ${box.id} says codebase ${own}, but it's inside ${parent.id} (${parent.codebase ?? "this repo"}); nested boxes use their parent's codebase`,
+          file: component.file,
+          component: component.id,
+          message: `nested component ${component.id} says codebase ${own}, but it's inside ${parent.id} (${parent.codebase ?? "this repo"}); nested components use their parent's codebase`,
         });
       }
-      if (parent.codebase) box.codebase = parent.codebase;
-    } else if (own !== undefined && known.has(own)) box.codebase = own;
+      if (parent.codebase) component.codebase = parent.codebase;
+    } else if (own !== undefined && known.has(own)) component.codebase = own;
   }
 }
 
-/** True when a box's code lives in another repo: checks here don't look at its covers. */
-export function isExternalBox(map: Pick<CodeMap, "codebases">, box: Pick<Box, "codebase">): boolean {
-  if (!box.codebase) return false;
-  return !map.codebases.find((c) => c.id === box.codebase)?.home;
+/** True when a component's code lives in another repo: checks here don't look at its covers. */
+export function isExternalComponent(map: Pick<CodeMap, "codebases">, component: Pick<Component, "codebase">): boolean {
+  if (!component.codebase) return false;
+  return !map.codebases.find((c) => c.id === component.codebase)?.home;
 }
 
 // ---------------------------------------------------------------- editing
@@ -235,10 +235,10 @@ export function saveCodebase(root: string, spec: CodebaseSpec): string[] {
   return written;
 }
 
-/** Remove a codebase. Refuses while any box still names it. */
-export function removeCodebase(root: string, id: string, boxes: Pick<Box, "id" | "codebase" | "parent">[]): string[] {
-  const users = boxes.filter((b) => b.codebase === id && !b.parent).map((b) => b.id);
-  if (users.length) throw new Error(`boxes still in ${id}: ${users.join(", ")}. Move them to another codebase first.`);
+/** Remove a codebase. Refuses while any component still names it. */
+export function removeCodebase(root: string, id: string, components: Pick<Component, "id" | "codebase" | "parent">[]): string[] {
+  const users = components.filter((b) => b.codebase === id && !b.parent).map((b) => b.id);
+  if (users.length) throw new Error(`components still in ${id}: ${users.join(", ")}. Move them to another codebase first.`);
   editSystem(root, (seq) => {
     seq.items = seq.items.filter((i) => !(isMap(i) && i.get("id") === id));
   });

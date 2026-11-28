@@ -1,5 +1,5 @@
 {
-  "description": "Codemap: put the architecture map in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers; keep a release install up to date in the background.",
+  "description": "Codemap: put the architecture map in each session (and a planned component's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no component covers; keep a release install up to date in the background.",
   "hooks": {
     "SessionStart": [
       {

@@ -1,6 +1,6 @@
 codemap: 1
 name: AdapterContract
-box: contract
+component: contract
 direction: inbound
 version: 1.0.0
 implemented_by:

@@ -12,7 +12,7 @@ bridge intent to implementation; templates can't.
 **Rejected:** Template-based code generation from diagrams.
 
 ### D2. Frontmatter is the source of truth; Mermaid is always generated
-**Decision:** Each map `.md` has YAML frontmatter (boxes, covers, ports, lines) and a generated
+**Decision:** Each map `.md` has YAML frontmatter (components, covers, ports, lines) and a generated
 Mermaid block between `codemap:generated` markers.
 **Why:** Mermaid only models nodes/edges/labels. Embedding globs and port schemas in `%%`
 comments is fragile and unrendered. Generating Mermaid keeps GitHub's visual always accurate.
@@ -24,33 +24,33 @@ committed Mermaid ≠ regenerated.
 **Why:** The GitHub-rendered diagram is how most people will see the architecture.
 
 ### D4. A folder hierarchy of map files, not one file
-**Decision:** `docs/arch/<box>/<box>.md`, nested folders for nested boxes, one port per file.
-Box ID = folder path.
+**Decision:** `docs/arch/<component>/<component>.md`, nested folders for nested components, one port per file.
+Component ID = folder path.
 **Why:** Scales to large repos; small PR diffs; fewer merge conflicts; maps naturally to C4
 drill-down; GitHub browsable at every level.
 **Rejected:** Single `arch.yaml`.
 
 ### D5. Layout positions live outside the map
 **Decision:** `.codemap/layout.json` holds x/y.
-**Why:** Moving a box isn't an architecture change and shouldn't show up as one in review.
+**Why:** Moving a component isn't an architecture change and shouldn't show up as one in review.
 
 ### D6. C4 component view only in v1
 **Decision:** No sequence diagrams in v1.
 **Why:** Boundaries and interfaces are the value; sequences add scope without enforcing anything.
 
-### D7. Boxes own files via globs and single files; one owner per file
+### D7. Components own files via globs and single files; one owner per file
 **Decision:** `covers` accepts globs, negations and explicit files. Overlap is an error;
-uncovered files are "unmapped" warnings. New files inside a box's globs are fine.
+uncovered files are "unmapped" warnings. New files inside a component's globs are fine.
 **Why:** Existing codebases (especially Rails, layered by type) need domains that cut across
 folders. Unmapped files make gaps visible without blocking adoption.
 
-### D8. Ports are first-class, typed, and attached to boxes
-**Decision:** Ports render as handles on box borders (inbound left, outbound right). Lines
+### D8. Ports are first-class, typed, and attached to components
+**Decision:** Ports render as handles on component borders (inbound left, outbound right). Lines
 connect port → port. Ports have language-neutral typed inputs/outputs/errors.
 **Why:** The goal is to design interfaces, not internals; hexagonal architecture becomes concrete.
-**Note:** The current scaffold in `packages/core/src/index.ts` models `Port` as a `Box` kind.
-Per this decision, ports should become a separate entity owned by a box, and `Box.kind` should
-become the box kinds in D10. Update the types when starting M1.
+**Note:** The current scaffold in `packages/core/src/index.ts` models `Port` as a `Component` kind.
+Per this decision, ports should become a separate entity owned by a component, and `Component.kind` should
+become the component kinds in D10. Update the types when starting M1.
 
 ### D9. Port contracts are generated code + locked
 **Decision:** Port interfaces are generated per language (TS interface, Python Protocol, Elixir
@@ -59,7 +59,7 @@ hash; `codemap approve` is the only way to change it.
 **Why:** Fully deterministic: regenerate-and-diff detects tampering in every language. Contract
 changes become explicit in PRs.
 
-### D10. Box kinds decide which check run
+### D10. Component kinds decide which check run
 **Decision:** `module`, `http_api`, `database`, `queue`, `external`, `library`, `job`.
 Kinds are plugins (schema + adapter commands + rules).
 **Why:** "Only Payments touches the `charges` table" and "only the Stripe adapter imports the

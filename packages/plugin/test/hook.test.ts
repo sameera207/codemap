@@ -67,18 +67,18 @@ describe("stop hook: verify where changes landed", () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  it("lets a stop through when changes stay inside their boxes", () => {
+  it("lets a stop through when changes stay inside their components", () => {
     appendFileSync(join(repo, "src/notifications/email.ts"), "\nexport const x = 1;\n");
     expect(stop()).toBeUndefined();
   });
 
-  it("hands back new files no box covers, with where each box's code lives", () => {
+  it("hands back new files no component covers, with where each component's code lives", () => {
     mkdirSync(join(repo, "src/reports"));
     writeFileSync(join(repo, "src/reports/weekly.ts"), "export const weekly = 1;\n");
     const out = stop();
     expect(out.decision).toBe("block");
-    expect(out.reason).toContain("These files aren't in any box of the architecture map:\n- src/reports/weekly.ts");
-    expect(out.reason).toContain("Move each into the box it belongs to");
+    expect(out.reason).toContain("These files aren't in any component of the architecture map:\n- src/reports/weekly.ts");
+    expect(out.reason).toContain("Move each into the component it belongs to");
     expect(out.reason).toContain("- **Orders** `orders`: `src/orders/**`");
     expect(out.reason).not.toContain("checks failed");
   });

@@ -2,7 +2,7 @@
 // Claude Code hook: run Codemap checks.
 //   post  PostToolUse (Edit/Write): `codemap check --files <edited file>`
 //   stop  Stop: `codemap render`, then `codemap check --changed`; hands back errors, and any
-//         changed file no box covers, so Claude moves it into the right box before finishing
+//         changed file no component covers, so Claude moves it into the right component before finishing
 // Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
 // Dependency-free on purpose: it runs from the plugin cache, with no node_modules.
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -54,14 +54,14 @@ function post(input, root, cli) {
 }
 
 const PLACEMENT =
-  "Move each into the box it belongs to (under that box's covers) and fix the imports, or, if it starts a genuinely " +
-  "new area, propose a box or a `covers` change to the user. Don't widen another box's covers just to absorb it.";
+  "Move each into the component it belongs to (under that component's covers) and fix the imports, or, if it starts a genuinely " +
+  "new area, propose a component or a `covers` change to the user. Don't widen another component's covers just to absorb it.";
 
-/** Where each box's code lives, from the card `codemap brief --file` gives for an unmapped path. */
-function boxLocations(cli, root, file) {
+/** Where each component's code lives, from the card `codemap brief --file` gives for an unmapped path. */
+function componentLocations(cli, root, file) {
   const r = codemap(cli, root, ["brief", "--file", join(root, file)]);
   const lines = r.stdout.split("\n").filter((l) => l.startsWith("- "));
-  return lines.length ? `Where each box's code lives:\n${lines.join("\n")}` : "Run `codemap brief` to see where each box's code lives.";
+  return lines.length ? `Where each component's code lives:\n${lines.join("\n")}` : "Run `codemap brief` to see where each component's code lives.";
 }
 
 function stop(input, root, cli) {
@@ -80,7 +80,7 @@ function stop(input, root, cli) {
     const listed = unmapped.slice(0, MAX_LISTED).map((f) => `- ${f}`);
     if (unmapped.length > MAX_LISTED) listed.push(`- … and ${unmapped.length - MAX_LISTED} more`);
     parts.push(
-      `Before finishing, check where your changes landed. These files aren't in any box of the architecture map:\n${listed.join("\n")}\n\n${PLACEMENT}\n\n${boxLocations(cli, root, unmapped[0])}`,
+      `Before finishing, check where your changes landed. These files aren't in any component of the architecture map:\n${listed.join("\n")}\n\n${PLACEMENT}\n\n${componentLocations(cli, root, unmapped[0])}`,
     );
   }
   process.stdout.write(JSON.stringify({ decision: "block", reason: parts.join("\n\n---\n\n") }));

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis, Codebase } from "@codemap/core";
-import { slug } from "./NewBoxDialog";
+import { slug } from "./NewComponentDialog";
 
 interface Props {
   analysis: Analysis;
@@ -13,7 +13,7 @@ const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking 
 
 /**
  * Add or edit a codebase: a name and git URL (shared, in system.md) and where it's checked out on
- * this machine (in .codemap/local.yaml, not committed). The ID is fixed once created, like a box's.
+ * this machine (in .codemap/local.yaml, not committed). The ID is fixed once created, like a component's.
  */
 export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
   const editing = !!codebase;
@@ -40,7 +40,7 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
     };
   }, [id, editing]);
 
-  const users = codebase ? analysis.map.boxes.filter((b) => b.codebase === codebase.id) : [];
+  const users = codebase ? analysis.map.components.filter((b) => b.codebase === codebase.id) : [];
   const canSave = !!name.trim() && !!id && !idProblem && !saving;
 
   const save = async () => {
@@ -100,7 +100,7 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
               disabled={saving || editing}
             />
             <div className={idProblem ? "text-error field-note" : "field-note"}>
-              {idProblem ?? (editing ? "Boxes refer to it by this ID, so it doesn't change." : "Boxes refer to it by this ID (their `codebase:` field).")}
+              {idProblem ?? (editing ? "Components refer to it by this ID, so it doesn't change." : "Components refer to it by this ID (their `codebase:` field).")}
             </div>
             <label htmlFor="cb-repo">Repo</label>
             <input id="cb-repo" value={repo} placeholder="git@github.com:acme/billing.git" onChange={(e) => setRepo(e.target.value)} disabled={saving} />
@@ -118,17 +118,17 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
             </div>
             <div className="field-note">
               Where it is on this machine. Saved in <code>.codemap/local.yaml</code>, which isn't committed, since it differs per machine.
-              {codebase?.home && <> This is the repo the map lives in, so its boxes are checked like any other.</>}
+              {codebase?.home && <> This is the repo the map lives in, so its components are checked like any other.</>}
               {codebase?.localPath && !codebase.found && <span className="text-warning"> {codebase.resolvedPath} doesn't exist on this machine.</span>}
             </div>
             {editing && (
               <div className="field-note">
                 {users.length ? (
                   <>
-                    Used by {users.length} box{users.length === 1 ? "" : "es"}: {users.map((b) => b.label).join(", ")}.
+                    Used by {users.length} component{users.length === 1 ? "" : "es"}: {users.map((b) => b.label).join(", ")}.
                   </>
                 ) : (
-                  "No boxes use it yet."
+                  "No components use it yet."
                 )}
               </div>
             )}
@@ -159,7 +159,7 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
               className="button button-quiet button-danger-quiet"
               onClick={() => void remove()}
               disabled={saving || users.some((b) => !b.parent)}
-              title={users.length ? "Move its boxes to another codebase first" : "Remove this codebase from the map"}
+              title={users.length ? "Move its components to another codebase first" : "Remove this codebase from the map"}
             >
               Remove
             </button>

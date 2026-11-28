@@ -2,19 +2,19 @@
 
 **Map your codebase. Mark where the dragons are.**
 
-Codemap is a visual editor for architecture diagrams that live next to your code and drive it. Draw a box, map it to the files it covers, connect boxes with lines, and mark the interfaces that must not change. Edit the map and Claude Code updates the code to match. Change the code and checks tell you whether you've crossed a boundary.
+Codemap is a visual editor for architecture diagrams that live next to your code and drive it. Draw a component, map it to the files it covers, connect components with lines, and mark the interfaces that must not change. Edit the map and Claude Code updates the code to match. Change the code and checks tell you whether you've crossed a boundary.
 
 ## Vocabulary
 
 | Term | Meaning |
 |---|---|
 | **Map** | A Mermaid diagram (C4 component view) saved as markdown in the repo |
-| **Box** | A region of code mapped to files or globs |
+| **Component** | A region of code mapped to files or globs |
 | **Port** | A defined interface (hexagonal port) with in/out parameters |
-| **Line** | A dependency or call between boxes |
+| **Line** | A dependency or call between components |
 | **Checks** | The deterministic checker for cross-boundary changes |
 | **Breaking change** | An interface change callers must adapt to (a non-breaking one needs only the implementation) |
-| **Unmapped** | Files not covered by any box (terra incognita) |
+| **Unmapped** | Files not covered by any component (terra incognita) |
 | **Here be dragons** | Areas flagged as risky or not yet understood |
 | **Adapter** | A language adapter (Ruby, Elixir, Python, Node) |
 | **Architecture** | The Claude Code skill that keeps map and code in sync |
@@ -152,7 +152,7 @@ codemap check [--changed | --files <f...>] [--strict] [--format json]
 codemap render [--check]
 codemap which <file>
 codemap map              # full analysis as JSON
-codemap brief [box]      # markdown for planners: map of every box, or one box's brief
+codemap brief [component]      # markdown for planners: map of every component, or one component's brief
 codemap adapters         # where each configured adapter resolves
 codemap init             # set up .codemap/ in a new repo
 codemap open             # launch the editor

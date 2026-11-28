@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: Keep code inside the boundaries of a Codemap architecture map. Use in any repo with a `.codemap/` directory, before changing code that crosses modules, when Codemap checks report a violation, and whenever editing `docs/arch/**` (boxes, ports, lines).
+description: Keep code inside the boundaries of a Codemap architecture map. Use in any repo with a `.codemap/` directory, before changing code that crosses modules, when Codemap checks report a violation, and whenever editing `docs/arch/**` (components, ports, lines).
 ---
 
 # Architecture: working inside the Codemap map
@@ -11,25 +11,25 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 
 ## The map in one minute
 
-- **Box**: a region of code. `docs/arch/<id>/<name>.md`; the folder path is the box ID
+- **Component**: a region of code. `docs/arch/<id>/<name>.md`; the folder path is the component ID
   (`orders/fulfilment`). Its YAML frontmatter is the source of truth:
   `kind`, `covers` (globs, single files, `!negations`), `ports`, `lines`, `dragons`.
-- **Port**: a typed interface owned by a box, one YAML file under `<box>/ports/`.
+- **Port**: a typed interface owned by a component, one YAML file under `<component>/ports/`.
 - **Line**: a declared dependency, `lines: [{ to: payments, via: ChargeCustomer }]`.
-  Code in box A may reference code in box B **only** if A declares a line to B.
-  `library` boxes may be used by anyone; `external` boxes may only be imported by their `adapter`.
-- **Unmapped**: a file no box covers. A warning, not an error. Nested boxes own their files
+  Code in component A may reference code in component B **only** if A declares a line to B.
+  `library` components may be used by anyone; `external` components may only be imported by their `adapter`.
+- **Unmapped**: a file no component covers. A warning, not an error. Nested components own their files
   before their parent does.
 - **Here be dragons** (`dragons: true`): risky, not yet understood. Move carefully, and ask
   before restructuring.
-- **Planned box** (`status: planned` + `goal`): agreed in the map but not built yet. The `goal`
+- **Planned component** (`status: planned` + `goal`): agreed in the map but not built yet. The `goal`
   is the brief (what it does, what it offers, what it uses); `covers` says where its code will
   go, and may match nothing yet. `/codemap:build <id>` builds one.
-- **Planned connection**: a line to or from a planned box, drawn while planning, with a
+- **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
-- **Codebase** (`codebase: <id>` on a top-level box; nested boxes inherit it): the repo the box's
-  code lives in, declared in `system.md` with its git URL. A box in another codebase isn't in this
+- **Codebase** (`codebase: <id>` on a top-level component; nested components inherit it): the repo the component's
+  code lives in, declared in `system.md` with its git URL. A component in another codebase isn't in this
   repo: its `covers` are paths in that repo, checks here skip it, and its brief says where it's
   checked out. Don't create its code in this repo. Lines to it ("across codebases") are HTTP calls,
   queues and the like, described by their `note`.
@@ -40,20 +40,20 @@ Use `codemap` if it is on PATH, otherwise `~/.codemap/bin/codemap`.
 
 | Command | Use it to |
 |---|---|
-| `codemap which <file>` | Find which box owns a file before you add a reference to it |
+| `codemap which <file>` | Find which component owns a file before you add a reference to it |
 | `codemap check` | Run checks for the whole repo (exit 1 on errors) |
 | `codemap check --changed` | Run checks for your uncommitted changes |
 | `codemap render` | Regenerate the Mermaid blocks after any edit to `docs/arch/**` |
 | `codemap map` | Dump the full map, ownership and observed references as JSON |
-| `codemap brief [box]` | Markdown for planning: a map of every box, or one box's goal, location, ports, dependencies and rules |
+| `codemap brief [component]` | Markdown for planning: a map of every component, or one component's goal, location, ports, dependencies and rules |
 
 You get the architecture by area, not all at once. A session starts with just an index of the
-boxes. When a prompt names a box or points at a file or folder, that box's brief is added (once
+components. When a prompt names a component or points at a file or folder, that component's brief is added (once
 per session). When you find the work involves another area (from a plan, a ticket or the code
-you're reading), load that area yourself with `codemap brief <box>` before changing it; use
-`codemap brief --file <path>` to find a file's box. Load the whole map (`codemap brief`) only
-when the work spans most of the map. Before you finish, any file you changed that no box covers
-is handed back to you: move it into the box it belongs to, or propose a box or `covers` change. Checks also run automatically: after every Edit/Write on the edited file, and on your
+you're reading), load that area yourself with `codemap brief <component>` before changing it; use
+`codemap brief --file <path>` to find a file's component. Load the whole map (`codemap brief`) only
+when the work spans most of the map. Before you finish, any file you changed that no component covers
+is handed back to you: move it into the component it belongs to, or propose a component or `covers` change. Checks also run automatically: after every Edit/Write on the edited file, and on your
 uncommitted changes before you finish. When they report errors, fix them before moving on.
 
 ## Rules
@@ -67,30 +67,30 @@ uncommitted changes before you finish. When they report errors, fix them before 
      (move the code, inject the dependency, call the port instead of the internals), or
    - **propose** the map change: show the user the exact frontmatter diff and why it's
      needed, and wait for approval before applying it.
-3. **The user can change the map.** When they ask for a new box, line or port, edit the
+3. **The user can change the map.** When they ask for a new component, line or port, edit the
    frontmatter as asked, then run `codemap render` and `codemap check`.
 4. **Check before you cross a boundary.** Before importing from another area of the code,
-   run `codemap which <target file>`. If it's in another box with no line from yours, follow rule 2.
-5. **New files.** Put them inside the box they belong to, so the existing `covers` globs own
-   them. If a new file ends up unmapped, tell the user and suggest which box should cover it.
+   run `codemap which <target file>`. If it's in another component with no line from yours, follow rule 2.
+5. **New files.** Put them inside the component they belong to, so the existing `covers` globs own
+   them. If a new file ends up unmapped, tell the user and suggest which component should cover it.
 6. **Report honestly.** When you finish, say whether checks are clear. If you proposed a
    map change, list it.
-7. **Plan with the brief, whatever skill is planning.** Before planning or building work in a box
+7. **Plan with the brief, whatever skill is planning.** Before planning or building work in a component
    (an epic, a feature, a refactor), whether through `/codemap:build`, an epic planner or any
-   other skill, make sure you have that box's brief (from the prompt or `codemap brief <box>`)
+   other skill, make sure you have that component's brief (from the prompt or `codemap brief <component>`)
    and use it: put the code under its covers, depend only
    on what it lists (or propose new lines and ports), and follow its rules. Plans and tickets you
-   write should name the box, where the code goes and the lines/ports involved.
-8. **Planned boxes are built on request.** Don't put code into a planned box unless the user
+   write should name the component, where the code goes and the lines/ports involved.
+8. **Planned components are built on request.** Don't put code into a planned component unless the user
    asked you to build it (usually via `/codemap:build`). When you build one:
    - write its code only inside its `covers`;
    - build each planned connection to or from it as its `note` says: those lines are already
      approved, so write the code on both sides (adding a port where the note implies one);
-   - propose any other line and port it needs (in it and in the boxes that will use it),
+   - propose any other line and port it needs (in it and in the components that will use it),
      derived from the goal and the code you'll write, and wait for approval;
-   - remove `status: planned` only once your changes add no check errors and the box owns
+   - remove `status: planned` only once your changes add no check errors and the component owns
      files.
-   If other work needs a planned box that isn't built yet (e.g. Orders should call Billing),
+   If other work needs a planned component that isn't built yet (e.g. Orders should call Billing),
    say so and suggest building it, rather than putting that code somewhere else.
 
 ## When checks fail
@@ -98,10 +98,10 @@ uncommitted changes before you finish. When they report errors, fix them before 
 | Check | What it means | What to do |
 |---|---|---|
 | `boundary` | A references B with no A → B line | Refactor through a declared line, or propose the line |
-| `library` | A library box depends on a module | Move the shared code into the library, or invert the dependency |
-| `external` | A provider SDK imported outside its adapter box | Call the adapter box's port instead |
-| `overlap` | Two boxes cover the same file | Propose narrowing one box's `covers` |
+| `library` | A library component depends on a module | Move the shared code into the library, or invert the dependency |
+| `external` | A provider SDK imported outside its adapter component | Call the adapter component's port instead |
+| `overlap` | Two components cover the same file | Propose narrowing one component's `covers` |
 | `mermaid` | Generated Mermaid is out of date | Run `codemap render` |
 | `map` / `parse` | The map itself is invalid | Fix the frontmatter or port file you just edited |
-| `unmapped` | No box covers a file (warning) | Suggest an owning box to the user |
-| `stale-cover` | A `covers` glob matches nothing (warning) | Mention it; the box may need updating |
+| `unmapped` | No component covers a file (warning) | Suggest an owning component to the user |
+| `stale-cover` | A `covers` glob matches nothing (warning) | Mention it; the component may need updating |

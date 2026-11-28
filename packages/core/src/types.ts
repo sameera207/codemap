@@ -1,6 +1,6 @@
-/** Box kinds decide what a port means and which check run (SPEC §3, D10). */
-export const BOX_KINDS = ["module", "http_api", "database", "queue", "external", "library", "job"] as const;
-export type BoxKind = (typeof BOX_KINDS)[number];
+/** Component kinds decide what a port means and which check run (SPEC §3, D10). */
+export const COMPONENT_KINDS = ["module", "http_api", "database", "queue", "external", "library", "job"] as const;
+export type ComponentKind = (typeof COMPONENT_KINDS)[number];
 
 /** A field in a port operation: a language-neutral type (SPEC §5.3). */
 export interface PortField {
@@ -17,11 +17,11 @@ export interface Operation {
   errors: string[];
 }
 
-/** A port: a typed interface owned by a box (D8). */
+/** A port: a typed interface owned by a component (D8). */
 export interface Port {
   name: string;
-  /** ID of the owning box. */
-  box: string;
+  /** ID of the owning component. */
+  component: string;
   direction: "inbound" | "outbound";
   version?: string;
   /** Language → symbol implementing the port, e.g. `{ node: "packages/core/src/index.ts" }`. */
@@ -32,7 +32,7 @@ export interface Port {
   file: string;
 }
 
-/** A line: a declared dependency from one box to another box's port. */
+/** A line: a declared dependency from one component to another component's port. */
 export interface Line {
   from: string;
   to: string;
@@ -42,39 +42,39 @@ export interface Line {
   note?: string;
 }
 
-/** A box on the map: a region of code mapped to files or globs. */
-export interface Box {
+/** A component on the map: a region of code mapped to files or globs. */
+export interface Component {
   /** Folder path under the map root, e.g. `orders/fulfilment`. */
   id: string;
   label: string;
-  /** One-line summary of what the box is for, shown on the canvas. */
+  /** One-line summary of what the component is for, shown on the canvas. */
   description?: string;
   /** `planned`: agreed in the map but not built yet; `goal` says what to build. */
   status?: "planned";
-  /** Free-text brief for building a planned box: what it does, what it offers and uses. */
+  /** Free-text brief for building a planned component: what it does, what it offers and uses. */
   goal?: string;
-  kind: BoxKind;
+  kind: ComponentKind;
   /** Globs, single files and `!negations`, relative to the repo root. */
   covers: string[];
   ports: Port[];
   lines: Line[];
   dragons: boolean;
-  /** ID of the nearest ancestor box, if any. */
+  /** ID of the nearest ancestor component, if any. */
   parent?: string;
-  /** Repo-relative path of the box file. */
+  /** Repo-relative path of the component file. */
   file: string;
   /** Kind-specific fields (SPEC §5.2), e.g. `packages` and `adapter` for `external`. */
   extra: Record<string, unknown>;
   /**
-   * ID of the codebase the box's code lives in (SPEC §5.1.2). Nested boxes inherit their parent's.
+   * ID of the codebase the component's code lives in (SPEC §5.1.2). Nested components inherit their parent's.
    * Undefined means the repo the map lives in.
    */
   codebase?: string;
 }
 
-/** A codebase (repo) that boxes can live in; declared in `system.md` (SPEC §5.1.2). */
+/** A codebase (repo) that components can live in; declared in `system.md` (SPEC §5.1.2). */
 export interface Codebase {
-  /** Short ID that boxes refer to, e.g. `billing`. */
+  /** Short ID that components refer to, e.g. `billing`. */
   id: string;
   /** Display name, e.g. `Billing service`. */
   name: string;
@@ -88,7 +88,7 @@ export interface Codebase {
   found?: boolean;
   /** Whether that checkout has a Codemap map of its own (a `.codemap/` folder). */
   hasMap?: boolean;
-  /** True when this is the repo the map lives in: its boxes are checked like any other. */
+  /** True when this is the repo the map lives in: its components are checked like any other. */
   home: boolean;
 }
 
@@ -98,9 +98,9 @@ export interface CodeMap {
   /** Repo-relative path of `system.md`, if present. */
   systemFile?: string;
   systemLabel: string;
-  /** Codebases declared in `system.md`; boxes without one live in this repo. */
+  /** Codebases declared in `system.md`; components without one live in this repo. */
   codebases: Codebase[];
-  boxes: Box[];
+  components: Component[];
   lines: Line[];
   ports: Port[];
 }
@@ -127,9 +127,9 @@ export interface Finding {
   message: string;
   file?: string;
   line?: number;
-  /** Box the finding is about (the source box for reference checks). */
-  box?: string;
-  /** Target box, for reference checks. */
+  /** Component the finding is about (the source component for reference checks). */
+  component?: string;
+  /** Target component, for reference checks. */
   target?: string;
 }
 

@@ -5,16 +5,16 @@ import type { CoverResult } from "../shared/state";
 interface Props {
   covers: string[];
   onChange(covers: string[]): void;
-  /** The box being edited or created, so files it (or a parent/child) already owns don't count as overlaps. */
-  boxId?: string;
+  /** The component being edited or created, so files it (or a parent/child) already owns don't count as overlaps. */
+  componentId?: string;
   /** Unmapped files, offered as one-click suggestions. */
   unmapped: string[];
   disabled?: boolean;
-  /** Box ID → label, for naming boxes in the preview. */
+  /** Component ID → label, for naming components in the preview. */
   labels?: Record<string, string>;
-  /** Offered when every overlap is with one box: nest the box being created inside it instead. */
+  /** Offered when every overlap is with one component: nest the component being created inside it instead. */
   onNestInside?(id: string): void;
-  /** Name of the other codebase the box lives in: covers are paths there, so there's no preview or picker. */
+  /** Name of the other codebase the component lives in: covers are paths there, so there's no preview or picker. */
   external?: string;
 }
 
@@ -35,10 +35,10 @@ function groupByFolder(files: string[]): { folder: string; files: string[] }[] {
 }
 
 /**
- * Edit a box's `covers`: type a glob or path, pick files and folders, drop them from Finder, or
- * take unmapped files. Shows a live preview of what the box would own and any overlaps.
+ * Edit a component's `covers`: type a glob or path, pick files and folders, drop them from Finder, or
+ * take unmapped files. Shows a live preview of what the component would own and any overlaps.
  */
-export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labels = {}, onNestInside, external }: Props) {
+export function CoversEditor({ covers, onChange, componentId, unmapped, disabled, labels = {}, onNestInside, external }: Props) {
   const [draft, setDraft] = useState("");
   const [preview, setPreview] = useState<CoverPreview>();
   const [errors, setErrors] = useState<string[]>([]);
@@ -50,7 +50,7 @@ export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labe
     let live = true;
     const t = setTimeout(() => {
       window.codemap
-        .previewCovers(covers, boxId)
+        .previewCovers(covers, componentId)
         .then((p) => live && setPreview(p))
         .catch((e) => live && setErrors([errorText(e)]));
     }, PREVIEW_DEBOUNCE_MS);
@@ -58,7 +58,7 @@ export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labe
       live = false;
       clearTimeout(t);
     };
-  }, [covers.join("\n"), boxId, external]);
+  }, [covers.join("\n"), componentId, external]);
 
   const add = (more: string[]) => {
     const next = [...covers];
@@ -114,7 +114,7 @@ export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labe
       onDrop={onDrop}
     >
       <ul className="covers covers-edit">
-        {covers.length === 0 && <li className="empty">No covers yet. A box without covers only groups nested boxes.</li>}
+        {covers.length === 0 && <li className="empty">No covers yet. A component without covers only groups nested components.</li>}
         {covers.map((c) => (
           <li key={c} className={count(c) === 0 ? "stale" : ""}>
             <code>{c}</code>
@@ -167,7 +167,7 @@ export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labe
           {preview.moved.length > 0 && (
             <div className="text-move">
               ↳ {preview.moved.length} file{preview.moved.length === 1 ? "" : "s"} move{preview.moved.length === 1 ? "s" : ""} here from{" "}
-              {movedFrom.map(name).join(", ")}: a nested box takes its files from the box around it.
+              {movedFrom.map(name).join(", ")}: a nested component takes its files from the component around it.
             </div>
           )}
           {preview.conflicts.length > 0 && (
@@ -176,16 +176,16 @@ export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labe
               {conflictOwners.map(name).join(", ")} and would overlap.{" "}
               {onNestInside && conflictOwners.length === 1 ? (
                 <>
-                  To move {preview.conflicts.length === 1 ? "it" : "them"} into this box instead,{" "}
+                  To move {preview.conflicts.length === 1 ? "it" : "them"} into this component instead,{" "}
                   <button className="link" onClick={() => onNestInside(conflictOwners[0])} disabled={disabled}>
-                    nest this box inside {name(conflictOwners[0])}
+                    nest this component inside {name(conflictOwners[0])}
                   </button>
                   .
                 </>
               ) : (
                 <>
                   Narrow the covers, or add a <code>!negation</code>
-                  {conflictOwners.length === 1 ? <> or nest this box inside {name(conflictOwners[0])}</> : null}.
+                  {conflictOwners.length === 1 ? <> or nest this component inside {name(conflictOwners[0])}</> : null}.
                 </>
               )}
             </div>

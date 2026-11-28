@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Box, Codebase, ObservedLine, Line } from "@codemap/core";
+import type { Analysis, Component, Codebase, ObservedLine, Line } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
 export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
@@ -13,23 +13,23 @@ export function codebaseColor(codebases: Codebase[], id: string | undefined): st
   return i < 0 ? undefined : CODEBASE_COLORS[i % CODEBASE_COLORS.length];
 }
 
-/** True when the box's code lives in another repo (same rule as core's `isExternalBox`). */
-export const isExternal = (codebases: Codebase[], box: Pick<Box, "codebase">) =>
-  !!box.codebase && !codebases.find((c) => c.id === box.codebase)?.home;
+/** True when the component's code lives in another repo (same rule as core's `isExternalComponent`). */
+export const isExternal = (codebases: Codebase[], component: Pick<Component, "codebase">) =>
+  !!component.codebase && !codebases.find((c) => c.id === component.codebase)?.home;
 
 /** Same rule as core's `isCrossCodebaseLine`: different codebases, at least one in another repo. */
-export function isCross(boxes: Box[], codebases: Codebase[], l: { from: string; to: string }): boolean {
-  const a = boxes.find((b) => b.id === l.from);
-  const b = boxes.find((x) => x.id === l.to);
+export function isCross(components: Component[], codebases: Codebase[], l: { from: string; to: string }): boolean {
+  const a = components.find((b) => b.id === l.from);
+  const b = components.find((x) => x.id === l.to);
   if (!a || !b || (a.codebase ?? "") === (b.codebase ?? "")) return false;
   return isExternal(codebases, a) || isExternal(codebases, b);
 }
 
-export interface BoxNodeData extends Record<string, unknown> {
-  box: Box;
-  /** Set for a top-level box in another codebase: its name and colour, for the badge. */
+export interface ComponentNodeData extends Record<string, unknown> {
+  component: Component;
+  /** Set for a top-level component in another codebase: its name and colour, for the badge. */
   codebase?: { name: string; color: string };
-  /** The box's code is in another repo (top-level or nested), so it has no file count here. */
+  /** The component's code is in another repo (top-level or nested), so it has no file count here. */
   external: boolean;
   files: number;
   errors: number;
@@ -54,9 +54,9 @@ const GROUP_HEADER = 36;
 
 export const isWithin = (ancestor: string, id: string) => id === ancestor || id.startsWith(ancestor + "/");
 
-/** A line is planned while either end is a planned box (same rule as core's `isPlannedLine`). */
-export const isPlanned = (boxes: Box[], l: { from: string; to: string }) =>
-  boxes.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned");
+/** A line is planned while either end is a planned component (same rule as core's `isPlannedLine`). */
+export const isPlanned = (components: Component[], l: { from: string; to: string }) =>
+  components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned");
 
 const NOTE_LABEL = 36;
 const short = (t: string) => (t.length > NOTE_LABEL ? `${t.slice(0, NOTE_LABEL - 1)}…` : t);
@@ -68,27 +68,27 @@ const PORT_TOP = 52;
 /** Room for a two-line description under the ports. */
 const DESC_H = 40;
 
-/** Where a leaf box's description starts: below the kind row and any port rows. */
-export function descriptionTop(box: Box): number {
-  const inbound = box.ports.filter((p) => p.direction === "inbound").length;
-  const outbound = box.ports.length - inbound;
+/** Where a leaf component's description starts: below the kind row and any port rows. */
+export function descriptionTop(component: Component): number {
+  const inbound = component.ports.filter((p) => p.direction === "inbound").length;
+  const outbound = component.ports.length - inbound;
   return PORT_TOP + PORT_ROW * Math.max(inbound, outbound);
 }
 
-export function leafHeight(box: Box): number {
-  return Math.max(76, descriptionTop(box) + (box.description ? DESC_H : 0));
+export function leafHeight(component: Component): number {
+  return Math.max(76, descriptionTop(component) + (component.description ? DESC_H : 0));
 }
 
-function handles(box: Box, via: string | undefined, side: "source" | "target"): string {
+function handles(component: Component, via: string | undefined, side: "source" | "target"): string {
   if (!via) return side === "source" ? "out" : "in";
   const dir = side === "source" ? "outbound" : "inbound";
-  return box.ports.some((p) => p.name === via && p.direction === dir) ? `port:${via}` : side === "source" ? "out" : "in";
+  return component.ports.some((p) => p.name === via && p.direction === dir) ? `port:${via}` : side === "source" ? "out" : "in";
 }
 
-/** Compound auto-layout: lay out each box's children, then the level above, using the children's sizes. */
-function autoLayout(boxes: Box[], links: { from: string; to: string }[]) {
-  const children = new Map<string | undefined, Box[]>();
-  for (const b of boxes) children.set(b.parent, [...(children.get(b.parent) ?? []), b]);
+/** Compound auto-layout: lay out each component's children, then the level above, using the children's sizes. */
+function autoLayout(components: Component[], links: { from: string; to: string }[]) {
+  const children = new Map<string | undefined, Component[]>();
+  for (const b of components) children.set(b.parent, [...(children.get(b.parent) ?? []), b]);
   const pos = new Map<string, { x: number; y: number; w: number; h: number }>();
 
   const level = (parent: string | undefined): { w: number; h: number } => {
@@ -124,45 +124,45 @@ function autoLayout(boxes: Box[], links: { from: string; to: string }[]) {
   return pos;
 }
 
-export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; edges: Edge<LineEdgeData>[] } {
+export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
   const a = state.analysis as Analysis;
-  const { boxes, lines } = a.map;
-  const byId = new Map(boxes.map((b) => [b.id, b]));
-  const parents = new Set(boxes.map((b) => b.parent).filter(Boolean));
+  const { components, lines } = a.map;
+  const byId = new Map(components.map((b) => [b.id, b]));
+  const parents = new Set(components.map((b) => b.parent).filter(Boolean));
 
-  const pos = autoLayout(boxes, [...lines, ...a.observed]);
-  // Saved positions (top-level boxes) win over auto-layout.
+  const pos = autoLayout(components, [...lines, ...a.observed]);
+  // Saved positions (top-level components) win over auto-layout.
   for (const [id, p] of Object.entries(state.layout)) {
     const cur = pos.get(id);
     if (cur && !byId.get(id)?.parent) pos.set(id, { ...cur, ...p });
   }
 
-  const count = (id: string, severity: string) => a.findings.filter((f) => f.box === id && f.severity === severity).length;
+  const count = (id: string, severity: string) => a.findings.filter((f) => f.component === id && f.severity === severity).length;
   // Parents must come before their children for React Flow sub-flows.
-  const depth = (b: Box) => b.id.split("/").length;
-  const nodes: Node<BoxNodeData>[] = [...boxes]
+  const depth = (b: Component) => b.id.split("/").length;
+  const nodes: Node<ComponentNodeData>[] = [...components]
     .sort((x, y) => depth(x) - depth(y))
-    .map((box) => {
-      const p = pos.get(box.id)!;
-      const group = parents.has(box.id);
-      const offset = box.parent ? { x: PAD, y: GROUP_HEADER } : { x: 0, y: 0 };
+    .map((component) => {
+      const p = pos.get(component.id)!;
+      const group = parents.has(component.id);
+      const offset = component.parent ? { x: PAD, y: GROUP_HEADER } : { x: 0, y: 0 };
       return {
-        id: box.id,
-        type: "box",
+        id: component.id,
+        type: "component",
         position: { x: p.x + offset.x, y: p.y + offset.y },
-        parentId: box.parent,
-        extent: box.parent ? "parent" : undefined,
-        style: group ? { width: p.w, height: p.h } : { width: LEAF_W, height: leafHeight(box) },
+        parentId: component.parent,
+        extent: component.parent ? "parent" : undefined,
+        style: group ? { width: p.w, height: p.h } : { width: LEAF_W, height: leafHeight(component) },
         data: {
-          box,
-          files: a.filesByBox[box.id]?.length ?? 0,
-          errors: count(box.id, "error"),
-          warnings: count(box.id, "warning"),
+          component,
+          files: a.filesByComponent[component.id]?.length ?? 0,
+          errors: count(component.id, "error"),
+          warnings: count(component.id, "warning"),
           group,
-          external: isExternal(a.map.codebases, box),
-          // Badge top-level boxes only; nested ones sit inside the badged box.
-          ...(box.codebase && !box.parent && isExternal(a.map.codebases, box)
-            ? { codebase: { name: a.map.codebases.find((c) => c.id === box.codebase)?.name ?? box.codebase, color: codebaseColor(a.map.codebases, box.codebase)! } }
+          external: isExternal(a.map.codebases, component),
+          // Badge top-level components only; nested ones sit inside the badged component.
+          ...(component.codebase && !component.parent && isExternal(a.map.codebases, component)
+            ? { codebase: { name: a.map.codebases.find((c) => c.id === component.codebase)?.name ?? component.codebase, color: codebaseColor(a.map.codebases, component.codebase)! } }
             : {}),
         },
       };
@@ -175,7 +175,7 @@ export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; ed
     if (!byId.has(l.to)) continue;
     const observed = a.observed.filter((o) => covers(l, o));
     const n = observed.reduce((s, o) => s + o.count, 0);
-    const status: LineStatus = n ? "present" : isPlanned(boxes, l) ? "planned" : isCross(boxes, a.map.codebases, l) ? "cross" : "declared";
+    const status: LineStatus = n ? "present" : isPlanned(components, l) ? "planned" : isCross(components, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
     edges.push({
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,

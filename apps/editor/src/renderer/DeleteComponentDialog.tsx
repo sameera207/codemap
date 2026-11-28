@@ -5,14 +5,14 @@ interface Props {
   id: string;
   onClose(): void;
   onDeleted(): void;
-  /** Select a nested box, so the user can delete it first. */
-  onSelectBox(id: string): void;
+  /** Select a nested component, so the user can delete it first. */
+  onSelectComponent(id: string): void;
 }
 
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-/** Confirm deleting a box, showing exactly which map files and lines go and that source files stay. */
-export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) {
+/** Confirm deleting a component, showing exactly which map files and lines go and that source files stay. */
+export function DeleteComponentDialog({ id, onClose, onDeleted, onSelectComponent }: Props) {
   const [plan, setPlan] = useState<DeletePlan>();
   const [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState(false);
@@ -20,7 +20,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    window.codemap.planDeleteBox(id).then(setPlan, (e) => setError(errorText(e)));
+    window.codemap.planDeleteComponent(id).then(setPlan, (e) => setError(errorText(e)));
   }, [id]);
   useEffect(() => confirmRef.current?.focus(), [plan]);
 
@@ -29,7 +29,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
     if (!plan || blocked || deleting) return;
     setDeleting(true);
     try {
-      await window.codemap.deleteBox(id);
+      await window.codemap.deleteComponent(id);
       onDeleted();
     } catch (e) {
       setError(errorText(e));
@@ -39,7 +39,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !deleting && onClose()}>
-      <div className="modal modal-narrow" role="alertdialog" aria-label="Delete box" onKeyDown={(e) => e.key === "Escape" && !deleting && onClose()}>
+      <div className="modal modal-narrow" role="alertdialog" aria-label="Delete component" onKeyDown={(e) => e.key === "Escape" && !deleting && onClose()}>
         <header className="modal-head">
           <div className="inspector-title">Delete {plan?.label ?? id}?</div>
           <button className="icon-button" onClick={onClose} disabled={deleting} title="Close">
@@ -51,12 +51,12 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
           {plan && blocked && (
             <>
               <p>
-                <b>{plan.label}</b> has nested boxes. Delete or move them first:
+                <b>{plan.label}</b> has nested components. Delete or move them first:
               </p>
               <ul className="delete-list">
                 {plan.nested.map((n) => (
                   <li key={n}>
-                    <button className="link" onClick={() => onSelectBox(n)}>
+                    <button className="link" onClick={() => onSelectComponent(n)}>
                       {n}
                     </button>
                   </li>
@@ -67,7 +67,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
           {plan && !blocked && (
             <>
               <p>
-                Removes the box from the map. <b>Source files are not touched</b>
+                Removes the component from the map. <b>Source files are not touched</b>
                 {plan.ownedFiles > 0 ? (
                   <>
                     : its {plan.ownedFiles} file{plan.ownedFiles === 1 ? "" : "s"} will become unmapped.
@@ -86,7 +86,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
               </ul>
               {plan.linesRemoved.length > 0 && (
                 <>
-                  <div className="label">Lines removed from other boxes</div>
+                  <div className="label">Lines removed from other components</div>
                   <ul className="delete-list">
                     {plan.linesRemoved.map((l) => (
                       <li key={`${l.from}${l.via}`}>
@@ -113,7 +113,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
           </button>
           {!blocked && (
             <button className="button button-danger" onClick={() => void confirm()} disabled={!plan || deleting}>
-              {deleting ? "Deleting…" : "Delete box"}
+              {deleting ? "Deleting…" : "Delete component"}
             </button>
           )}
         </footer>
