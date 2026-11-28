@@ -1,4 +1,4 @@
-portolan: 1
+codemap: 1
 name: CoreApi
 box: core
 direction: inbound
@@ -13,7 +13,7 @@ operations:
       strict: { type: bool, optional: true }
     output:
       analysis: Analysis
-  - name: renderChart
+  - name: renderMap
     input:
       root: string
     output:

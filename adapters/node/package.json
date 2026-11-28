@@ -1,20 +1,20 @@
 {
-  "name": "@portolan/pilot-node",
+  "name": "@codemap/adapter-node",
   "version": "0.1.0",
-  "description": "Reference Node/TypeScript pilot. Lives here until the contract is proven, then moves out.",
+  "description": "Reference Node/TypeScript adapter. Lives here until the contract is proven, then moves out.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p .",
     "test": "vitest run",
-    "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/pilot.mjs"
+    "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/adapter.mjs"
   },
   "dependencies": {
-    "@portolan/contract": "workspace:^",
+    "@codemap/contract": "workspace:^",
     "typescript": "^5.6"
   },
   "bin": {
-    "portolan-pilot-node": "./dist/cli.js"
+    "codemap-adapter-node": "./dist/cli.js"
   }
 }

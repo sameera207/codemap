@@ -1,5 +1,5 @@
-portolan: 1
-name: PilotContract
+codemap: 1
+name: AdapterContract
 box: contract
 direction: inbound
 version: 1.0.0

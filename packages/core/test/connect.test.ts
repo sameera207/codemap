@@ -4,19 +4,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boxBrief, fileBrief, loadBriefInput } from "../src/brief.js";
-import { loadChart } from "../src/chart.js";
+import { loadMap } from "../src/map.js";
 import { checkConnect, connectBoxes, disconnectBoxes, isPlannedLine, setLineNote } from "../src/connect.js";
 import { createBox } from "../src/edit.js";
 import { loadConfig } from "../src/config.js";
-import { analyze } from "../src/soundings.js";
+import { analyze } from "../src/analyze.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 let root: string;
-const chart = () => loadChart(root, "docs/arch").chart;
+const map = () => loadMap(root, "docs/arch").map;
 const read = (f: string) => readFileSync(join(root, f), "utf8");
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "portolan-connect-"));
+  root = mkdtempSync(join(tmpdir(), "codemap-connect-"));
   cpSync(fixture, root, { recursive: true });
   createBox(root, { id: "billing", label: "Billing", status: "planned", goal: "Invoice paid orders", covers: ["src/billing/**"] });
 });
@@ -29,15 +29,15 @@ describe("planned connections", () => {
     const text = read("docs/arch/orders/orders.md");
     expect(text).toContain("  - { to: payments, via: ChargeCustomer }\n  - to: billing\n    note: Orders asks Billing to invoice a paid order\n");
     expect(text).toContain("orders -.->|Orders asks Billing to invoice a paid order| billing");
-    const line = chart().lines.find((l) => l.to === "billing")!;
+    const line = map().lines.find((l) => l.to === "billing")!;
     expect(line).toEqual({ from: "orders", to: "billing", note: "Orders asks Billing to invoice a paid order" });
-    expect(isPlannedLine(chart(), line)).toBe(true);
+    expect(isPlannedLine(map(), line)).toBe(true);
   });
 
   it("connects a planned box onward, through a port", () => {
     connectBoxes(root, { from: "billing", to: "payments", via: "ChargeCustomer", note: "Refunds an invoice" });
     expect(read("docs/arch/billing/billing.md")).toMatch(/lines:\n {2}- to: payments\n {4}via: ChargeCustomer\n {4}note: Refunds an invoice\n/);
-    expect(chart().lines.find((l) => l.from === "billing")).toMatchObject({ via: "ChargeCustomer", note: "Refunds an invoice" });
+    expect(map().lines.find((l) => l.from === "billing")).toMatchObject({ via: "ChargeCustomer", note: "Refunds an invoice" });
   });
 
   it("refuses lines that the code should decide, or that make no sense", () => {
@@ -66,7 +66,7 @@ describe("planned connections", () => {
     expect(() => disconnectBoxes(root, { from: "orders", to: "payments", via: "ChargeCustomer" })).toThrow(/built boxes/);
   });
 
-  it("passes the note on in briefs, and soundings stay clean", async () => {
+  it("passes the note on in briefs, and checks stay clean", async () => {
     connectBoxes(root, { from: "orders", to: "billing", note: "Orders asks Billing to invoice a paid order" });
     const input = loadBriefInput(root);
     const billing = boxBrief(input, "billing");

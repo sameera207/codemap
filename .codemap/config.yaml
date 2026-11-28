@@ -1,0 +1,12 @@
+codemap: 1
+map_root: docs/arch
+adapters:
+  - node@^0.1
+strict: false
+# Only these files need a box; everything else (root config, docs, lockfiles) is never unmapped.
+include:
+  - "packages/**"
+  - "apps/**"
+  - "adapters/**"
+exclude:
+  - "fixtures/**"

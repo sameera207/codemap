@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Analysis, Box, Finding, PortField } from "@portolan/core";
+import type { Analysis, Box, Finding, PortField } from "@codemap/core";
 import type { BoxEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
@@ -58,7 +58,7 @@ function BoxHeader({
   setEditing,
   onDelete,
   boxes,
-  chartRoot,
+  mapRoot,
   onMoved,
 }: {
   box: Box;
@@ -67,7 +67,7 @@ function BoxHeader({
   setEditing(v: boolean): void;
   onDelete(id: string): void;
   boxes: Box[];
-  chartRoot: string;
+  mapRoot: string;
   onMoved(id: string): void;
 }) {
   const [label, setLabel] = useState(box.label);
@@ -97,7 +97,7 @@ function BoxHeader({
   useEffect(() => {
     if (!moving) return setMoveProblem(undefined);
     let live = true;
-    void window.portolan.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
+    void window.codemap.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
     return () => {
       live = false;
     };
@@ -114,8 +114,8 @@ function BoxHeader({
     setSaving(true);
     try {
       // Move first, so the label/description edit lands on the box's new file.
-      const id = moving ? await window.portolan.moveBox(box.id, parent || undefined) : box.id;
-      if (Object.keys(update).length) await window.portolan.updateBox(id, update);
+      const id = moving ? await window.codemap.moveBox(box.id, parent || undefined) : box.id;
+      if (Object.keys(update).length) await window.codemap.updateBox(id, update);
       setEditing(false);
       if (id !== box.id) onMoved(id);
     } catch (e) {
@@ -185,7 +185,7 @@ function BoxHeader({
             <div className={moveProblem ? "text-error field-note" : "field-note"}>
               {moveProblem ?? (
                 <>
-                  Moves to <code>{chartRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested boxes, ports and other boxes' lines
+                  Moves to <code>{mapRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested boxes, ports and other boxes' lines
                   follow.
                 </>
               )}
@@ -239,18 +239,18 @@ function BoxHeader({
               className="button"
               disabled={!box.goal}
               onClick={async () => {
-                await window.portolan.copyText(`/portolan:build ${box.id}`);
+                await window.codemap.copyText(`/codemap:build ${box.id}`);
                 setCopied("build");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
-              title="Copies /portolan:build: Claude proposes a plan from the goal, then builds it after you approve"
+              title="Copies /codemap:build: Claude proposes a plan from the goal, then builds it after you approve"
             >
-              Build with Portolan
+              Build with Codemap
             </button>
             <button
               className="button button-quiet"
               onClick={async () => {
-                await window.portolan.copyBrief(box.id);
+                await window.codemap.copyBrief(box.id);
                 setCopied("brief");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
@@ -262,13 +262,13 @@ function BoxHeader({
           <div className="field-note planned-note">
             {copied === "build" ? (
               <>
-                Copied <code>/portolan:build {box.id}</code>: paste it into Claude Code.
+                Copied <code>/codemap:build {box.id}</code>: paste it into Claude Code.
               </>
             ) : copied === "brief" ? (
-              <>Copied the brief: paste it into your planner, or run <code>portolan brief {box.id}</code>.</>
+              <>Copied the brief: paste it into your planner, or run <code>codemap brief {box.id}</code>.</>
             ) : (
               <>
-                Build it with Portolan, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
+                Build it with Codemap, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
                 works with other boxes, drag from its right edge to another box (or from another box to it) and describe the connection.
               </>
             )}
@@ -308,16 +308,16 @@ function BoxInspector({
   const [draftCovers, setDraftCovers] = useState<string[]>();
   const [savingCovers, setSavingCovers] = useState(false);
   const [coversError, setCoversError] = useState<string>();
-  const box = analysis.chart.boxes.find((b) => b.id === id);
+  const box = analysis.map.boxes.find((b) => b.id === id);
   if (!box) return <div className="empty">Box {id} no longer exists.</div>;
   const files = analysis.filesByBox[id] ?? [];
   const own = analysis.findings.filter((f) => f.box === id);
   const incoming = analysis.findings.filter((f) => f.target === id && f.box !== id);
-  const outLines = analysis.chart.lines.filter((l) => l.from === id);
-  const inLines = analysis.chart.lines.filter((l) => l.to === id);
+  const outLines = analysis.map.lines.filter((l) => l.from === id);
+  const inLines = analysis.map.lines.filter((l) => l.to === id);
   const lineStatus = (from: string, to: string) => {
-    const l = analysis.chart.lines.find((x) => x.from === from && x.to === to)!;
-    return analysis.observed.some((o) => covers(l, o)) ? "present" : isPlanned(analysis.chart.boxes, l) ? "planned" : "declared";
+    const l = analysis.map.lines.find((x) => x.from === from && x.to === to)!;
+    return analysis.observed.some((o) => covers(l, o)) ? "present" : isPlanned(analysis.map.boxes, l) ? "planned" : "declared";
   };
 
   return (
@@ -328,8 +328,8 @@ function BoxInspector({
         editing={editing}
         setEditing={setEditing}
         onDelete={onDelete}
-        boxes={analysis.chart.boxes}
-        chartRoot={analysis.config.chartRoot}
+        boxes={analysis.map.boxes}
+        mapRoot={analysis.config.mapRoot}
         onMoved={(newId) => onSelect({ kind: "box", id: newId })}
       />
       <div className="tabs">
@@ -356,9 +356,9 @@ function BoxInspector({
                   covers={draftCovers}
                   onChange={setDraftCovers}
                   boxId={id}
-                  uncharted={analysis.uncharted}
+                  unmapped={analysis.unmapped}
                   disabled={savingCovers}
-                  labels={Object.fromEntries(analysis.chart.boxes.map((b) => [b.id, b.label]))}
+                  labels={Object.fromEntries(analysis.map.boxes.map((b) => [b.id, b.label]))}
                 />
                 <div className="edit-actions">
                   <button
@@ -368,7 +368,7 @@ function BoxInspector({
                       setSavingCovers(true);
                       setCoversError(undefined);
                       try {
-                        await window.portolan.updateBox(id, { covers: draftCovers });
+                        await window.codemap.updateBox(id, { covers: draftCovers });
                         setDraftCovers(undefined);
                       } catch (e) {
                         setCoversError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -401,7 +401,7 @@ function BoxInspector({
             <button className="button button-quiet nested-button" onClick={() => onNewBox({ parent: id })}>
               + Nested box inside {box.label}
             </button>
-            <div className="label">Rhumb lines</div>
+            <div className="label">Lines</div>
             {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
             <ul className="lines">
               {outLines.map((l) => (
@@ -429,7 +429,7 @@ function BoxInspector({
             <ul className="file-list">
               {files.map((f) => (
                 <li key={f}>
-                  <button className="file" onClick={() => window.portolan.revealFile(f)} title="Reveal in Finder">
+                  <button className="file" onClick={() => window.codemap.revealFile(f)} title="Reveal in Finder">
                     {f}
                   </button>
                 </li>
@@ -439,7 +439,7 @@ function BoxInspector({
         )}
         {tab === "ports" && (
           <>
-            {box.ports.length === 0 && <div className="empty">No ports. Other boxes reach this one only through rhumb lines.</div>}
+            {box.ports.length === 0 && <div className="empty">No ports. Other boxes reach this one only through lines.</div>}
             {box.ports.map((p) => (
               <section key={p.name} className="port-card">
                 <div className="port-title">
@@ -482,20 +482,20 @@ function BoxInspector({
 }
 
 function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
-  const line = analysis.chart.lines.find((l) => l.from === from && l.to === to);
+  const line = analysis.map.lines.find((l) => l.from === from && l.to === to);
   const observed = line ? analysis.observed.filter((o) => covers(line, o)) : analysis.observed.filter((o) => o.from === from && o.to === to);
-  const target = analysis.chart.boxes.find((b) => b.id === to);
+  const target = analysis.map.boxes.find((b) => b.id === to);
   const status: LineStatus = line
     ? observed.length
       ? "present"
-      : isPlanned(analysis.chart.boxes, line)
+      : isPlanned(analysis.map.boxes, line)
         ? "planned"
         : "declared"
     : observed.some((o) => !o.declared)
       ? "violation"
       : "uses";
   const refs = observed.flatMap((o) => o.refs);
-  const planned = !!line && isPlanned(analysis.chart.boxes, line);
+  const planned = !!line && isPlanned(analysis.map.boxes, line);
 
   return (
     <>
@@ -526,13 +526,13 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
             propose adding <code>{`{ to: ${to} }`}</code> to {from}'s lines.
           </p>
         )}
-        {status === "declared" && <p className="hint">Declared in the chart; no code references it yet.</p>}
+        {status === "declared" && <p className="hint">Declared in the map; no code references it yet.</p>}
         {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} onRemoved={() => onSelect({ kind: "box", id: from })} />}
         <div className="label">References ({refs.length})</div>
         <ul className="refs">
           {refs.map((r, i) => (
             <li key={i}>
-              <button className="file" onClick={() => window.portolan.revealFile(r.from)}>
+              <button className="file" onClick={() => window.codemap.revealFile(r.from)}>
                 {r.from}:{r.line}
               </button>
               <span className="ref-kind">{r.kind}</span>
@@ -564,7 +564,7 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
       setBusy(false);
     }
   };
-  const save = () => run(() => window.portolan.setLineNote(line, draft), () => setEditing(false));
+  const save = () => run(() => window.codemap.setLineNote(line, draft), () => setEditing(false));
 
   return (
     <>
@@ -606,7 +606,7 @@ function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; t
               {note ? "Edit note" : "Add note"}
             </button>
             {planned && (
-              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.portolan.disconnectBoxes(line), onRemoved)}>
+              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.codemap.disconnectBoxes(line), onRemoved)}>
                 Remove connection
               </button>
             )}
@@ -625,16 +625,16 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
   return (
     <>
       <header className="inspector-head">
-        <div className="inspector-title">{analysis.chart.systemLabel}</div>
+        <div className="inspector-title">{analysis.map.systemLabel}</div>
         <div className="inspector-sub">
-          {analysis.chart.boxes.length} boxes · {analysis.chart.lines.length} rhumb lines · {analysis.chart.ports.length} ports
+          {analysis.map.boxes.length} boxes · {analysis.map.lines.length} lines · {analysis.map.ports.length} ports
         </div>
       </header>
       <div className="tab-body">
-        <div className="label">Pilots</div>
-        <ul className="pilots">
-          {analysis.pilots.length === 0 && <li className="empty">None configured.</li>}
-          {analysis.pilots.map((p) => (
+        <div className="label">Adapters</div>
+        <ul className="adapters">
+          {analysis.adapters.length === 0 && <li className="empty">None configured.</li>}
+          {analysis.adapters.map((p) => (
             <li key={p.name}>
               <code>{p.name}</code> {p.error ? <span className="status status-violation">{p.error}</span> : <span>{p.describe?.commands.join(", ")} · {p.source}</span>}
             </li>
@@ -658,14 +658,14 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
       {selection?.kind === "file" && (
         <>
           <header className="inspector-head">
-            <div className="inspector-title">Uncharted file</div>
+            <div className="inspector-title">Unmapped file</div>
             <div className="inspector-sub">
               <code>{selection.file}</code>
             </div>
           </header>
           <div className="tab-body">
             <p className="hint">No box covers this file. Start a new box with it, or open a box and edit its covers.</p>
-            <div className="uncharted-actions">
+            <div className="unmapped-actions">
               <button className="button" onClick={() => onNewBox({ covers: [selection.file] })}>
                 New box with this file
               </button>
@@ -674,7 +674,7 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
                   New box with its folder
                 </button>
               )}
-              <button className="button button-quiet" onClick={() => window.portolan.revealFile(selection.file)}>
+              <button className="button button-quiet" onClick={() => window.codemap.revealFile(selection.file)}>
                 Reveal in Finder
               </button>
             </div>

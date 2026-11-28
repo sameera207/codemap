@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Analysis } from "@portolan/core";
+import type { Analysis } from "@codemap/core";
 
 export interface ConnectSeed {
   from: string;
@@ -26,7 +26,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const noteRef = useRef<HTMLInputElement>(null);
-  const box = (id: string) => analysis.chart.boxes.find((b) => b.id === id);
+  const box = (id: string) => analysis.map.boxes.find((b) => b.id === id);
   const source = box(from);
   const target = box(to);
   // A line goes via the target's inbound port, or the source's outbound one.
@@ -41,7 +41,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
   }, [from, to]);
   useEffect(() => {
     let live = true;
-    void window.portolan.checkConnect({ from, to, via: via || undefined }).then((p) => live && setProblem(p));
+    void window.codemap.checkConnect({ from, to, via: via || undefined }).then((p) => live && setProblem(p));
     return () => {
       live = false;
     };
@@ -53,7 +53,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.portolan.connectBoxes({ from, to, via: via || undefined, note });
+      await window.codemap.connectBoxes({ from, to, via: via || undefined, note });
       onConnected({ from, to, via: via || undefined });
     } catch (e) {
       setError(errorText(e));

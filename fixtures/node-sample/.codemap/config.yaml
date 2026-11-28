@@ -1,0 +1,8 @@
+codemap: 1
+map_root: docs/arch
+adapters:
+  # The workspace build, so tests exercise the current adapter.
+  - name: node
+    command: node ../../adapters/node/dist/cli.js
+include:
+  - "src/**"

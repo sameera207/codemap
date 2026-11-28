@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Box, ObservedLine, RhumbLine } from "@portolan/core";
+import type { Analysis, Box, ObservedLine, Line } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
 export type LineStatus = "present" | "declared" | "planned" | "violation" | "uses";
@@ -38,7 +38,7 @@ const NOTE_LABEL = 36;
 const short = (t: string) => (t.length > NOTE_LABEL ? `${t.slice(0, NOTE_LABEL - 1)}…` : t);
 
 /** A declared line covers an observed dependency when it starts at/above `from` and ends at/above `to`. */
-export const covers = (l: RhumbLine, o: ObservedLine) => isWithin(l.from, o.from) && isWithin(l.to, o.to);
+export const covers = (l: Line, o: ObservedLine) => isWithin(l.from, o.from) && isWithin(l.to, o.to);
 
 const PORT_TOP = 52;
 /** Room for a two-line description under the ports. */
@@ -102,7 +102,7 @@ function autoLayout(boxes: Box[], links: { from: string; to: string }[]) {
 
 export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; edges: Edge<LineEdgeData>[] } {
   const a = state.analysis as Analysis;
-  const { boxes, lines } = a.chart;
+  const { boxes, lines } = a.map;
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const parents = new Set(boxes.map((b) => b.parent).filter(Boolean));
 

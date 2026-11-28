@@ -12,7 +12,7 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import type { EditorState, PortolanBridge } from "../shared/state";
+import type { EditorState, CodemapBridge } from "../shared/state";
 import { BoxNode } from "./BoxNode";
 import { buildGraph, isPlanned, isWithin, type BoxNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
@@ -23,7 +23,7 @@ import { Sidebar } from "./Sidebar";
 
 declare global {
   interface Window {
-    portolan: PortolanBridge;
+    codemap: CodemapBridge;
   }
 }
 
@@ -64,7 +64,7 @@ function Legend() {
 
 function Editor({ state }: { state: EditorState }) {
   const analysis = state.analysis!;
-  // Rebuild only when soundings produce a new result, not when `running` toggles.
+  // Rebuild only when checks produce a new result, not when `running` toggles.
   const graph = useMemo(() => buildGraph(state), [state.analysis, state.layout]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<BoxNodeData>>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
@@ -128,29 +128,29 @@ function Editor({ state }: { state: EditorState }) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">Portolan</div>
+        <div className="brand">Codemap</div>
         <div className="repo" title={state.root}>
-          {state.root}/<b>{analysis.config.chartRoot}</b>
+          {state.root}/<b>{analysis.config.mapRoot}</b>
         </div>
         <div className="chips">
           <button className={`chip ${errors ? "chip-error" : "chip-ok"}`} onClick={() => setSelection(undefined)}>
-            {errors ? `${errors} error${errors === 1 ? "" : "s"}` : "soundings clear"}
+            {errors ? `${errors} error${errors === 1 ? "" : "s"}` : "checks clear"}
           </button>
           {warnings > 0 && (
             <button className="chip chip-warning" onClick={() => setSelection(undefined)}>
               {warnings} warning{warnings === 1 ? "" : "s"}
             </button>
           )}
-          <span className="chip">{analysis.uncharted.length} uncharted</span>
+          <span className="chip">{analysis.unmapped.length} unmapped</span>
         </div>
         <div className="actions">
           <button className="button" onClick={() => setCreating({})}>
             + New box
           </button>
-          <button className="button button-quiet" onClick={() => window.portolan.refresh()} disabled={state.running}>
-            {state.running ? "Sounding…" : "Run soundings"}
+          <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
+            {state.running ? "Check…" : "Run checks"}
           </button>
-          <button className="button button-quiet" onClick={() => window.portolan.openRepo()}>
+          <button className="button button-quiet" onClick={() => window.codemap.openRepo()}>
             Open repo…
           </button>
         </div>
@@ -184,7 +184,7 @@ function Editor({ state }: { state: EditorState }) {
             !!c.target &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source) &&
-            isPlanned(analysis.chart.boxes, { from: c.source, to: c.target })
+            isPlanned(analysis.map.boxes, { from: c.source, to: c.target })
           }
           onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}
@@ -241,13 +241,13 @@ function Editor({ state }: { state: EditorState }) {
         />
       )}
       <footer className="bottombar">
-        <span className={errors ? "text-error" : "text-ok"}>{errors ? "✖ soundings failed" : "✔ soundings clear"}</span>
+        <span className={errors ? "text-error" : "text-ok"}>{errors ? "✖ checks failed" : "✔ checks clear"}</span>
         <span>
           {analysis.edges.length} references · {analysis.durationMs}ms
         </span>
         <span>last run {new Date(state.ranAt).toLocaleTimeString()}</span>
         <span className="spacer" />
-        <span>{state.running ? "sounding…" : "watching for changes"}</span>
+        <span>{state.running ? "check…" : "watching for changes"}</span>
       </footer>
     </div>
   );
@@ -255,23 +255,23 @@ function Editor({ state }: { state: EditorState }) {
 
 export function App() {
   const [state, setState] = useState<EditorState>();
-  useEffect(() => window.portolan.onState(setState), []);
+  useEffect(() => window.codemap.onState(setState), []);
 
-  if (!state) return <div className="splash">Opening chart…</div>;
+  if (!state) return <div className="splash">Opening map…</div>;
   if (state.error && !state.analysis) {
     return (
       <div className="splash">
         <div>
-          <p className="text-error">Couldn't read the chart in {state.root}:</p>
+          <p className="text-error">Couldn't read the map in {state.root}:</p>
           <pre>{state.error}</pre>
-          <button className="button" onClick={() => window.portolan.refresh()}>
+          <button className="button" onClick={() => window.codemap.refresh()}>
             Retry
           </button>
         </div>
       </div>
     );
   }
-  if (!state.analysis) return <div className="splash">Taking soundings…</div>;
+  if (!state.analysis) return <div className="splash">Taking checks…</div>;
   return (
     <ReactFlowProvider>
       <Editor state={state} />

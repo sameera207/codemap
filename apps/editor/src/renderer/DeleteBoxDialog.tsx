@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { DeletePlan } from "@portolan/core";
+import type { DeletePlan } from "@codemap/core";
 
 interface Props {
   id: string;
@@ -11,7 +11,7 @@ interface Props {
 
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-/** Confirm deleting a box, showing exactly which chart files and lines go and that source files stay. */
+/** Confirm deleting a box, showing exactly which map files and lines go and that source files stay. */
 export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) {
   const [plan, setPlan] = useState<DeletePlan>();
   const [error, setError] = useState<string>();
@@ -20,7 +20,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    window.portolan.planDeleteBox(id).then(setPlan, (e) => setError(errorText(e)));
+    window.codemap.planDeleteBox(id).then(setPlan, (e) => setError(errorText(e)));
   }, [id]);
   useEffect(() => confirmRef.current?.focus(), [plan]);
 
@@ -29,7 +29,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
     if (!plan || blocked || deleting) return;
     setDeleting(true);
     try {
-      await window.portolan.deleteBox(id);
+      await window.codemap.deleteBox(id);
       onDeleted();
     } catch (e) {
       setError(errorText(e));
@@ -67,18 +67,18 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
           {plan && !blocked && (
             <>
               <p>
-                Removes the box from the chart. <b>Source files are not touched</b>
+                Removes the box from the map. <b>Source files are not touched</b>
                 {plan.ownedFiles > 0 ? (
                   <>
-                    : its {plan.ownedFiles} file{plan.ownedFiles === 1 ? "" : "s"} will become uncharted.
+                    : its {plan.ownedFiles} file{plan.ownedFiles === 1 ? "" : "s"} will become unmapped.
                   </>
                 ) : (
                   "."
                 )}
               </p>
-              <div className="label">Chart files deleted</div>
+              <div className="label">Map files deleted</div>
               <ul className="delete-list">
-                {plan.chartFiles.map((f) => (
+                {plan.mapFiles.map((f) => (
                   <li key={f}>
                     <code>{f}</code>
                   </li>
@@ -86,7 +86,7 @@ export function DeleteBoxDialog({ id, onClose, onDeleted, onSelectBox }: Props) 
               </ul>
               {plan.linesRemoved.length > 0 && (
                 <>
-                  <div className="label">Rhumb lines removed from other boxes</div>
+                  <div className="label">Lines removed from other boxes</div>
                   <ul className="delete-list">
                     {plan.linesRemoved.map((l) => (
                       <li key={`${l.from}${l.via}`}>

@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from "react";
-import type { Analysis, Box } from "@portolan/core";
+import type { Analysis, Box } from "@codemap/core";
 import type { Selection } from "./App";
 
 interface Props {
@@ -11,13 +11,13 @@ interface Props {
   onMoved(id: string): void;
 }
 
-const DRAG_TYPE = "application/x-portolan-box";
+const DRAG_TYPE = "application/x-codemap-box";
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-const MAX_UNCHARTED = 300;
+const MAX_UNMAPPED = 300;
 
 export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Props) {
-  const [showUncharted, setShowUncharted] = useState(true);
+  const [showUnmapped, setShowUnmapped] = useState(true);
   const [dragging, setDragging] = useState<string>();
   // Drop target: a box ID, "" for the top level, or undefined for none.
   const [over, setOver] = useState<string>();
@@ -49,10 +49,10 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
       e.preventDefault();
       e.stopPropagation();
       setMoveError(undefined);
-      window.portolan.moveBox(id, target || undefined).then(onMoved, (err) => setMoveError(errorText(err)));
+      window.codemap.moveBox(id, target || undefined).then(onMoved, (err) => setMoveError(errorText(err)));
     },
   });
-  const { boxes } = analysis.chart;
+  const { boxes } = analysis.map;
   const errors = (id: string) => analysis.findings.some((f) => f.box === id && f.severity === "error");
 
   const tree = (parent: string | undefined, depth: number): JSX.Element[] =>
@@ -102,14 +102,14 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
       <nav className="tree">{tree(undefined, 0)}</nav>
       {dragging && <div className="drop-hint tree-hint">Drop on a box to nest it there, or on “Boxes” for the top level.</div>}
       {moveError && <div className="text-error tree-hint">{moveError}</div>}
-      <button className="section-title section-toggle" onClick={() => setShowUncharted(!showUncharted)}>
-        <span>{showUncharted ? "▾" : "▸"} Uncharted</span>
-        <span className="count">{analysis.uncharted.length}</span>
+      <button className="section-title section-toggle" onClick={() => setShowUnmapped(!showUnmapped)}>
+        <span>{showUnmapped ? "▾" : "▸"} Unmapped</span>
+        <span className="count">{analysis.unmapped.length}</span>
       </button>
-      {showUncharted && (
-        <div className="uncharted">
-          {analysis.uncharted.length === 0 && <div className="empty">Every file is charted.</div>}
-          {analysis.uncharted.slice(0, MAX_UNCHARTED).map((f) => (
+      {showUnmapped && (
+        <div className="unmapped">
+          {analysis.unmapped.length === 0 && <div className="empty">Every file is mapped.</div>}
+          {analysis.unmapped.slice(0, MAX_UNMAPPED).map((f) => (
             <button
               key={f}
               className={`file ${selection?.kind === "file" && selection.file === f ? "active" : ""}`}
@@ -119,7 +119,7 @@ export function Sidebar({ analysis, selection, onSelect, onNewBox, onMoved }: Pr
               {f}
             </button>
           ))}
-          {analysis.uncharted.length > MAX_UNCHARTED && <div className="empty">… {analysis.uncharted.length - MAX_UNCHARTED} more</div>}
+          {analysis.unmapped.length > MAX_UNMAPPED && <div className="empty">… {analysis.unmapped.length - MAX_UNMAPPED} more</div>}
         </div>
       )}
     </aside>

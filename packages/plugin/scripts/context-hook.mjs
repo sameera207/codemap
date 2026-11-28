@@ -2,13 +2,13 @@
 // Claude Code hook: give Claude the part of the architecture it's about to work on, not all of it.
 //   session  SessionStart: a one-line index of the boxes, and how to load an area
 //   prompt   UserPromptSubmit: work out the area from the prompt (box names or IDs, file or folder
-//            paths) and add those boxes' briefs (`portolan brief <box>`), each once per session
-// Does nothing outside a Portolan repo (no `.portolan/`) or when the CLI isn't installed.
+//            paths) and add those boxes' briefs (`codemap brief <box>`), each once per session
+// Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { findCli, findRoot, portolan, readInput } from "./portolan-cli.mjs";
+import { findCli, findRoot, codemap, readInput } from "./codemap-cli.mjs";
 
 const MAX_PROMPT_CHARS = 16_000;
 const MAX_BRIEFS = 3;
@@ -26,7 +26,7 @@ function clip(text, max, more) {
 
 function listBoxes(cli, root) {
   try {
-    return JSON.parse(portolan(cli, root, ["brief", "--list", "--format", "json"]).stdout);
+    return JSON.parse(codemap(cli, root, ["brief", "--list", "--format", "json"]).stdout);
   } catch {
     return undefined;
   }
@@ -34,7 +34,7 @@ function listBoxes(cli, root) {
 
 /** Boxes whose brief this session already has, so each area loads once. */
 function seenPath(sessionId) {
-  return sessionId ? join(tmpdir(), `portolan-context-${String(sessionId).replace(/[^\w-]/g, "_")}.json`) : undefined;
+  return sessionId ? join(tmpdir(), `codemap-context-${String(sessionId).replace(/[^\w-]/g, "_")}.json`) : undefined;
 }
 
 function readSeen(path) {
@@ -61,10 +61,10 @@ export function sessionIndex(boxes) {
   const name = (b) => (norm(b.label) === norm(b.id.split("/").pop()) ? `\`${b.id}\`` : `\`${b.id}\` (${b.label})`);
   const planned = boxes.filter((b) => b.status === "planned");
   return [
-    `Portolan architecture chart: this repo's code is divided into boxes: ${boxes.map(name).join(", ")}.`,
+    `Codemap architecture map: this repo's code is divided into boxes: ${boxes.map(name).join(", ")}.`,
     planned.length ? `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}.` : "",
-    "Before working in an area, load just that area: `portolan brief <box>` gives where its code goes, what it may depend on, " +
-      "who uses it and the rules (`portolan brief --file <path>` finds the box for a file). Don't load the whole chart unless the work spans it.",
+    "Before working in an area, load just that area: `codemap brief <box>` gives where its code goes, what it may depend on, " +
+      "who uses it and the rules (`codemap brief --file <path>` finds the box for a file). Don't load the whole map unless the work spans it.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -120,10 +120,10 @@ function ownerOf(cli, root, path) {
   const abs = isAbsolute(path) ? path : join(root, path);
   if (relative(root, abs).startsWith("..")) return undefined;
   const isDir = path.endsWith("/") || (existsSync(abs) ? statSync(abs).isDirectory() : !extname(abs));
-  const probe = isDir ? join(abs, "__portolan_probe__.ts") : abs;
+  const probe = isDir ? join(abs, "__codemap_probe__.ts") : abs;
   try {
-    const card = JSON.parse(portolan(cli, root, ["brief", "--file", probe, "--format", "json"]).stdout);
-    return card && !card.key.startsWith("overlap:") && card.key !== "uncharted" ? card.key : undefined;
+    const card = JSON.parse(codemap(cli, root, ["brief", "--file", probe, "--format", "json"]).stdout);
+    return card && !card.key.startsWith("overlap:") && card.key !== "unmapped" ? card.key : undefined;
   } catch {
     return undefined;
   }
@@ -150,16 +150,16 @@ function prompt(input, root, cli) {
   const fresh = area.filter((id) => !seen.has(id)).slice(0, MAX_BRIEFS);
   if (!fresh.length) return 0;
 
-  const briefs = fresh.map((id) => ({ id, r: portolan(cli, root, ["brief", id]) })).filter(({ r }) => r.code === 0 && r.stdout.trim());
+  const briefs = fresh.map((id) => ({ id, r: codemap(cli, root, ["brief", id]) })).filter(({ r }) => r.code === 0 && r.stdout.trim());
   if (!briefs.length) return 0;
   for (const { id } of briefs) seen.add(id);
   writeSeen(statePath, seen);
 
   const ids = briefs.map(({ id }) => `\`${id}\``).join(", ");
   const intro =
-    `Portolan: this work touches ${ids}. Here ${briefs.length === 1 ? "is its brief" : "are their briefs"}: where the code goes, ` +
-    "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `portolan brief <box>` if the work spreads.";
-  emit("UserPromptSubmit", clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `portolan brief <box>`"));
+    `Codemap: this work touches ${ids}. Here ${briefs.length === 1 ? "is its brief" : "are their briefs"}: where the code goes, ` +
+    "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `codemap brief <box>` if the work spreads.";
+  emit("UserPromptSubmit", clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `codemap brief <box>`"));
   return 0;
 }
 
