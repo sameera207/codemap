@@ -125,6 +125,7 @@ ports:
 lines:
   - { to: stripe, via: PaymentGateway }
   - { to: payments_db, via: Ledger }
+  - { to: billing, note: "Asks Billing to invoice each paid charge" }   # `note`: what the line means
 dragons: false
 ---
 
@@ -148,9 +149,18 @@ flowchart LR
 A box with `status: planned` is agreed in the chart but not built yet. Its `goal` (free text,
 multi-line) is the brief: what the box does, what it should offer other boxes and what it should
 use. `covers` says where its code will go and may match no files yet, so planned boxes get no
-stale-cover warnings. Lines aren't drawn by hand for a planned box: `/portolan:build <id>` has
-Claude read the goal and the chart, propose files, ports and rhumb lines for approval, build
-them, and remove `status: planned` once soundings are clear. The `goal` stays as a record.
+stale-cover warnings. `/portolan:build <id>` has Claude read the goal and the chart, propose
+files, ports and rhumb lines for approval, build them, and remove `status: planned` once
+soundings are clear. The `goal` stays as a record.
+
+**Planned connections.** While planning, a rhumb line may be drawn by hand when at least one end
+is a planned box, with a `note` saying what the connection means (`{ to: billing, note: "Orders
+asks Billing to invoice a paid order" }`). It lives in the `lines` of the box that uses the other,
+like any line. Briefs show the note, mark the line "(planned)" while either end is planned, and
+tell whoever builds the box to build each connection as its note says. Once both ends are built
+it is an ordinary line, checked against the code. Lines between two built boxes are never drawn
+by hand: they come from the code, and soundings show what it actually references. `note` is
+allowed on any line.
 
 ### 5.2 Kind-specific fields
 
@@ -443,9 +453,13 @@ Mockups: three directions on the design canvas
 - **Reuse box:** drag an existing box from the sidebar (from another chart level).
 - **Map files:** glob input, file picker, or drag from Uncharted. Live preview of matched files.
 - **Ports render as handles on box borders:** inbound on the left, outbound on the right.
-- **Rhumb lines connect port to port, never box to box.** Dragging A → B prompts
-  "which port on B?" or "create new port".
-- **Visual states:** solid = declared & present; dashed = declared, not yet in code;
+- **Planned connections:** dragging from one box's handle to another's opens "Connect boxes" when
+  at least one end is planned: direction (with Reverse), the port (preset when dropped on a port
+  handle) and a required "what does this connection mean?" note. Lines between built boxes can't be
+  drawn; they come from the code. A line's note can be edited from its inspector; planned
+  connections can be removed there.
+- **Visual states:** solid = declared & present; dashed = declared, not yet in code; purple dotted =
+  planned connection (labelled with its port, else its note);
   red dashed = violation (undeclared dependency, with ref count); orange = shoal pending;
   blue = drift pending; line thickness = number of references.
 - **Drill down:** double-click a box with nested boxes to open its chart level.
