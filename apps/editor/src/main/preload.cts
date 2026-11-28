@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { EditorState, PortolanBridge } from "../shared/state.js";
 
 const bridge: PortolanBridge = {
@@ -12,6 +12,16 @@ const bridge: PortolanBridge = {
   openRepo: () => ipcRenderer.invoke("portolan:open-repo"),
   revealFile: (file) => ipcRenderer.invoke("portolan:reveal-file", file),
   updateBox: (id, update) => ipcRenderer.invoke("portolan:update-box", id, update),
+  createBox: (spec) => ipcRenderer.invoke("portolan:create-box", spec),
+  planDeleteBox: (id) => ipcRenderer.invoke("portolan:plan-delete-box", id),
+  deleteBox: (id) => ipcRenderer.invoke("portolan:delete-box", id),
+  moveBox: (id, parent) => ipcRenderer.invoke("portolan:move-box", id, parent),
+  checkMoveBox: (id, parent) => ipcRenderer.invoke("portolan:check-move-box", id, parent),
+  checkNewBoxId: (id) => ipcRenderer.invoke("portolan:check-new-box-id", id),
+  previewCovers: (covers, boxId) => ipcRenderer.invoke("portolan:preview-covers", covers, boxId),
+  pickCovers: () => ipcRenderer.invoke("portolan:pick-covers"),
+  // Dropped File objects only carry their path on this side of the bridge.
+  dropCovers: (files) => ipcRenderer.invoke("portolan:paths-to-covers", files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
 };
 
 contextBridge.exposeInMainWorld("portolan", bridge);

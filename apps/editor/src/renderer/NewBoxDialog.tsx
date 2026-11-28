@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from "react";
+import type { Analysis, BoxKind } from "@portolan/core";
+import { KIND_LABEL } from "./BoxNode";
+import { CoversEditor } from "./CoversEditor";
+
+export interface NewBoxSeed {
+  /** Nest the new box inside this box. */
+  parent?: string;
+  covers?: string[];
+}
+
+interface Props {
+  analysis: Analysis;
+  seed: NewBoxSeed;
+  onClose(): void;
+  onCreated(id: string): void;
+}
+
+const ID_DEBOUNCE_MS = 150;
+
+/** `"Billing & Invoices"` → `billing-invoices`. */
+export function slug(label: string): string {
+  return label
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
+  const [label, setLabel] = useState("");
+  const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [parent, setParent] = useState(seed.parent ?? "");
+  const [kind, setKind] = useState<BoxKind>("component");
+  const [description, setDescription] = useState("");
+  const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
+  const [idProblem, setIdProblem] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const labelRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => labelRef.current?.focus(), []);
+  useEffect(() => {
+    if (!nameEdited) setName(slug(label));
+  }, [label, nameEdited]);
+
+  const id = parent ? `${parent}/${name}` : name;
+  useEffect(() => {
+    if (!name) return setIdProblem(undefined);
+    let live = true;
+    const t = setTimeout(() => {
+      void window.portolan.checkNewBoxId(id).then((p) => live && setIdProblem(p));
+    }, ID_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [id]);
+
+  const canCreate = !!label.trim() && !!name && !idProblem && !saving;
+  const create = async () => {
+    if (!canCreate) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await window.portolan.createBox({ id, label, kind, description, covers });
+      onCreated(id);
+    } catch (e) {
+      setError(errorText(e));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !saving && onClose()}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-label="New box"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !saving) onClose();
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create();
+        }}
+      >
+        <header className="modal-head">
+          <div className="inspector-title">New box</div>
+          <button className="icon-button" onClick={onClose} disabled={saving} title="Close">
+            ✕
+          </button>
+        </header>
+        <div className="modal-body">
+          <div className="edit-form">
+            <label htmlFor="nb-label">Name</label>
+            <input
+              id="nb-label"
+              ref={labelRef}
+              value={label}
+              placeholder="e.g. Billing"
+              onChange={(e) => setLabel(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void create()}
+              disabled={saving}
+            />
+            <div className="form-row">
+              <div className="form-col">
+                <label htmlFor="nb-parent">Inside</label>
+                <select id="nb-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
+                  <option value="">Top level</option>
+                  {analysis.chart.boxes.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {"  ".repeat(b.id.split("/").length - 1)}
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-col">
+                <label htmlFor="nb-kind">Kind</label>
+                <select id="nb-kind" value={kind} onChange={(e) => setKind(e.target.value as BoxKind)} disabled={saving}>
+                  {Object.entries(KIND_LABEL).map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <label htmlFor="nb-id">ID</label>
+            <div className="id-input">
+              <span className="id-prefix">
+                {analysis.config.chartRoot}/{parent ? `${parent}/` : ""}
+              </span>
+              <input
+                id="nb-id"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameEdited(true);
+                }}
+                disabled={saving}
+              />
+            </div>
+            <div className={idProblem ? "text-error field-note" : "field-note"}>
+              {idProblem ?? "The folder name for the box. Rhumb lines refer to it, so it doesn't change when you rename the box."}
+            </div>
+            <label htmlFor="nb-desc">Description</label>
+            <input id="nb-desc" value={description} placeholder="One line: what this box is for" onChange={(e) => setDescription(e.target.value)} disabled={saving} />
+            <label>Files</label>
+          </div>
+          <CoversEditor
+            covers={covers}
+            onChange={setCovers}
+            boxId={id || undefined}
+            uncharted={analysis.uncharted}
+            disabled={saving}
+            labels={Object.fromEntries(analysis.chart.boxes.map((b) => [b.id, b.label]))}
+            onNestInside={setParent}
+          />
+        </div>
+        <footer className="modal-foot">
+          {error && <span className="text-error">{error}</span>}
+          <span className="spacer" />
+          <button className="button button-quiet" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button className="button" onClick={() => void create()} disabled={!canCreate}>
+            {saving ? "Creating…" : "Create box"}
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

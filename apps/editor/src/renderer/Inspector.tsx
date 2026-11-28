@@ -3,9 +3,13 @@ import type { Analysis, Box, Finding, PortField } from "@portolan/core";
 import type { EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
+import { CoversEditor } from "./CoversEditor";
+import type { NewBoxSeed } from "./NewBoxDialog";
 import { covers, type LineStatus } from "./graph";
 
 interface Props {
+  onNewBox(seed: NewBoxSeed): void;
+  onDelete(id: string): void;
   editing: boolean;
   setEditing(v: boolean): void;
   state: EditorState;
@@ -46,8 +50,30 @@ function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel
 }
 
 /** Box title + description, with an inline form that writes `label` / `description` to the frontmatter. */
-function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: number; editing: boolean; setEditing(v: boolean): void }) {
+function BoxHeader({
+  box,
+  files,
+  editing,
+  setEditing,
+  onDelete,
+  boxes,
+  chartRoot,
+  onMoved,
+}: {
+  box: Box;
+  files: number;
+  editing: boolean;
+  setEditing(v: boolean): void;
+  onDelete(id: string): void;
+  boxes: Box[];
+  chartRoot: string;
+  onMoved(id: string): void;
+}) {
   const [label, setLabel] = useState(box.label);
+  const [parent, setParent] = useState(box.parent ?? "");
+  const [moveProblem, setMoveProblem] = useState<string>();
+  const moving = parent !== (box.parent ?? "");
+  const newId = parent ? `${parent}/${box.id.split("/").pop()}` : box.id.split("/").pop()!;
   const [description, setDescription] = useState(box.description ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -57,19 +83,33 @@ function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: numbe
     if (!editing) return;
     setLabel(box.label);
     setDescription(box.description ?? "");
+    setParent(box.parent ?? "");
     setError(undefined);
     labelRef.current?.select();
   }, [editing]);
+
+  useEffect(() => {
+    if (!moving) return setMoveProblem(undefined);
+    let live = true;
+    void window.portolan.checkMoveBox(box.id, parent || undefined).then((p) => live && setMoveProblem(p));
+    return () => {
+      live = false;
+    };
+  }, [parent, moving, box.id]);
 
   const save = async () => {
     const update: { label?: string; description?: string } = {};
     if (label.trim() !== box.label) update.label = label;
     if (description.trim() !== (box.description ?? "")) update.description = description;
-    if (!Object.keys(update).length) return setEditing(false);
+    if (!Object.keys(update).length && !moving) return setEditing(false);
+    if (moving && moveProblem) return;
     setSaving(true);
     try {
-      await window.portolan.updateBox(box.id, update);
+      // Move first, so the label/description edit lands on the box's new file.
+      const id = moving ? await window.portolan.moveBox(box.id, parent || undefined) : box.id;
+      if (Object.keys(update).length) await window.portolan.updateBox(id, update);
       setEditing(false);
+      if (id !== box.id) onMoved(id);
     } catch (e) {
       // Electron prefixes IPC errors with the channel; keep just the message.
       setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
@@ -99,8 +139,30 @@ function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: numbe
             onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, " "))}
             disabled={saving}
           />
+          <label htmlFor="box-parent">Inside</label>
+          <select id="box-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
+            <option value="">Top level</option>
+            {boxes
+              .filter((b) => b.id !== box.id && !b.id.startsWith(box.id + "/"))
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  {"  ".repeat(b.id.split("/").length - 1)}
+                  {b.label}
+                </option>
+              ))}
+          </select>
+          {moving && (
+            <div className={moveProblem ? "text-error field-note" : "field-note"}>
+              {moveProblem ?? (
+                <>
+                  Moves to <code>{chartRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested boxes, ports and other boxes' lines
+                  follow.
+                </>
+              )}
+            </div>
+          )}
           <div className="edit-actions">
-            <button className="button" onClick={() => void save()} disabled={saving || !label.trim()}>
+            <button className="button" onClick={() => void save()} disabled={saving || !label.trim() || (moving && !!moveProblem)}>
               {saving ? "Saving…" : "Save"}
             </button>
             <button className="button button-quiet" onClick={() => setEditing(false)} disabled={saving}>
@@ -108,9 +170,11 @@ function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: numbe
             </button>
             {error && <span className="text-error">{error}</span>}
           </div>
-          <div className="inspector-sub">
-            ID <code>{box.id}</code> stays the same; saved to <code>{box.file}</code>.
-          </div>
+          {!moving && (
+            <div className="inspector-sub">
+              ID <code>{box.id}</code> stays the same; saved to <code>{box.file}</code>.
+            </div>
+          )}
         </div>
       </header>
     );
@@ -125,9 +189,12 @@ function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: numbe
         <button className="button button-quiet" onClick={() => setEditing(true)} title="Rename or describe this box">
           Edit
         </button>
+        <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(box.id)} title="Delete this box (source files stay)">
+          Delete
+        </button>
       </div>
       <div className="inspector-sub">
-        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} files
+        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} file{files === 1 ? "" : "s"}
       </div>
       <div className={`inspector-desc ${box.description ? "" : "empty-desc"}`}>{box.description ?? "No description."}</div>
     </header>
@@ -141,7 +208,11 @@ function BoxInspector({
   onSelect,
   editing,
   setEditing,
+  onNewBox,
+  onDelete,
 }: {
+  onNewBox(seed: NewBoxSeed): void;
+  onDelete(id: string): void;
   state: EditorState;
   analysis: Analysis;
   id: string;
@@ -150,6 +221,9 @@ function BoxInspector({
   setEditing(v: boolean): void;
 }) {
   const [tab, setTab] = useState<"files" | "ports" | "health">("files");
+  const [draftCovers, setDraftCovers] = useState<string[]>();
+  const [savingCovers, setSavingCovers] = useState(false);
+  const [coversError, setCoversError] = useState<string>();
   const box = analysis.chart.boxes.find((b) => b.id === id);
   if (!box) return <div className="empty">Box {id} no longer exists.</div>;
   const files = analysis.filesByBox[id] ?? [];
@@ -164,7 +238,16 @@ function BoxInspector({
 
   return (
     <>
-      <BoxHeader box={box} files={files.length} editing={editing} setEditing={setEditing} />
+      <BoxHeader
+        box={box}
+        files={files.length}
+        editing={editing}
+        setEditing={setEditing}
+        onDelete={onDelete}
+        boxes={analysis.chart.boxes}
+        chartRoot={analysis.config.chartRoot}
+        onMoved={(newId) => onSelect({ kind: "box", id: newId })}
+      />
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -175,16 +258,65 @@ function BoxInspector({
       <div className="tab-body">
         {tab === "files" && (
           <>
-            <div className="label">Covers</div>
-            {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
-            <ul className="covers">
-              {(state.coverStats[id] ?? []).map((c) => (
-                <li key={c.glob} className={c.count === 0 ? "stale" : ""}>
-                  <code>{c.glob}</code>
-                  <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="label label-row">
+              <span>Covers</span>
+              {!draftCovers && (
+                <button className="link" onClick={() => setDraftCovers(box.covers)}>
+                  Edit
+                </button>
+              )}
+            </div>
+            {draftCovers ? (
+              <>
+                <CoversEditor
+                  covers={draftCovers}
+                  onChange={setDraftCovers}
+                  boxId={id}
+                  uncharted={analysis.uncharted}
+                  disabled={savingCovers}
+                  labels={Object.fromEntries(analysis.chart.boxes.map((b) => [b.id, b.label]))}
+                />
+                <div className="edit-actions">
+                  <button
+                    className="button"
+                    disabled={savingCovers}
+                    onClick={async () => {
+                      setSavingCovers(true);
+                      setCoversError(undefined);
+                      try {
+                        await window.portolan.updateBox(id, { covers: draftCovers });
+                        setDraftCovers(undefined);
+                      } catch (e) {
+                        setCoversError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+                      } finally {
+                        setSavingCovers(false);
+                      }
+                    }}
+                  >
+                    {savingCovers ? "Saving…" : "Save covers"}
+                  </button>
+                  <button className="button button-quiet" onClick={() => setDraftCovers(undefined)} disabled={savingCovers}>
+                    Cancel
+                  </button>
+                  {coversError && <span className="text-error">{coversError}</span>}
+                </div>
+              </>
+            ) : (
+              <>
+                {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
+                <ul className="covers">
+                  {(state.coverStats[id] ?? []).map((c) => (
+                    <li key={c.glob} className={c.count === 0 ? "stale" : ""}>
+                      <code>{c.glob}</code>
+                      <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <button className="button button-quiet nested-button" onClick={() => onNewBox({ parent: id })}>
+              + Nested box inside {box.label}
+            </button>
             <div className="label">Rhumb lines</div>
             {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
             <ul className="lines">
@@ -353,11 +485,11 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, editing, setEditing }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewBox, onDelete }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
-      {selection?.kind === "box" && <BoxInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} />}
+      {selection?.kind === "box" && <BoxInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewBox={onNewBox} onDelete={onDelete} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "file" && (
         <>
@@ -368,10 +500,20 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
             </div>
           </header>
           <div className="tab-body">
-            <p className="hint">No box covers this file. Add it to a box's <code>covers</code> in the chart frontmatter to chart it.</p>
-            <button className="button" onClick={() => window.portolan.revealFile(selection.file)}>
-              Reveal in Finder
-            </button>
+            <p className="hint">No box covers this file. Start a new box with it, or open a box and edit its covers.</p>
+            <div className="uncharted-actions">
+              <button className="button" onClick={() => onNewBox({ covers: [selection.file] })}>
+                New box with this file
+              </button>
+              {selection.file.includes("/") && (
+                <button className="button button-quiet" onClick={() => onNewBox({ covers: [`${selection.file.slice(0, selection.file.lastIndexOf("/"))}/**`] })}>
+                  New box with its folder
+                </button>
+              )}
+              <button className="button button-quiet" onClick={() => window.portolan.revealFile(selection.file)}>
+                Reveal in Finder
+              </button>
+            </div>
           </div>
         </>
       )}

@@ -1,7 +1,8 @@
 # @portolan/editor
 
-Electron editor, read-only for v1. It shows a repo's chart, file ownership, ports and soundings,
-and updates live as files change.
+Electron editor. It shows a repo's chart, file ownership, ports and soundings, and updates live
+as files change. It can create, move and delete boxes and edit their label, description and covers; everything
+else (lines, ports, kinds) is still edited in the chart files.
 
 - Canvas (React Flow, dagre auto-layout): nested boxes as groups, ports as handles (inbound on
   the left, outbound on the right). Rhumb lines are solid when present in code, dashed when
@@ -10,6 +11,22 @@ and updates live as files change.
 - Sidebar: box tree with file counts, and the Uncharted bucket.
 - Inspector: Files (covers with live match counts, rhumb lines, owned files), Ports
   (operations and types), Health (findings), plus each line's references (file:line).
+- New box (top bar, sidebar `+`, double-click the canvas, or from an uncharted file): name, ID
+  (folder path, derived from the name), parent, kind, description and covers. Covers come from a
+  typed glob or path, a file/folder picker, a drop from Finder, or uncharted suggestions; a live
+  preview shows what the box would own, which files move in from the box it's nested in (the
+  deepest box wins, so that's not an overlap), and which would overlap a sibling box. When all the
+  overlaps are with one box, one click nests the new box inside it instead.
+- Delete a box (Delete in the inspector, or Delete/Backspace on a selected box): removes its
+  chart folder and other boxes' lines to it after a confirmation that lists both. Source files
+  are never touched; they become uncharted. A box with nested boxes must be emptied first.
+- Move a box inside another (the Edit form's "Inside" picker, or drag it onto a box in the sidebar;
+  drop on "Boxes" for the top level). Its folder moves to match the hierarchy, and every use of
+  its ID follows: its and its nested boxes' `id`, other boxes' lines, `adapter`/`owner`/queue
+  fields, its ports' `box`, and saved layout positions.
+- Edit a box's label and description (Edit, or double-click it) and its covers (Files tab).
+  Writes go through `@portolan/core` (`createBox`, `updateBox`, `deleteBox`, `moveBox`), which keep the frontmatter's
+  formatting and re-render the Mermaid.
 
 ```sh
 pnpm build
