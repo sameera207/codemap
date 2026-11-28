@@ -1,28 +1,28 @@
 #!/usr/bin/env node
-// Claude Code hook: run Portolan soundings.
-//   post  PostToolUse (Edit/Write): `portolan check --files <edited file>`
-//   stop  Stop: `portolan render`, then `portolan check --changed`; hands back errors, and any
+// Claude Code hook: run Codemap checks.
+//   post  PostToolUse (Edit/Write): `codemap check --files <edited file>`
+//   stop  Stop: `codemap render`, then `codemap check --changed`; hands back errors, and any
 //         changed file no box covers, so Claude moves it into the right box before finishing
-// Does nothing outside a Portolan repo (no `.portolan/`) or when the CLI isn't installed.
+// Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
 // Dependency-free on purpose: it runs from the plugin cache, with no node_modules.
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { findCli, findRoot, portolan, readInput } from "./portolan-cli.mjs";
+import { findCli, findRoot, codemap, readInput } from "./codemap-cli.mjs";
 
 const MAX_LISTED = 10;
 
 function report(findings) {
   const errors = findings.filter((f) => f.severity === "error");
   const lines = errors.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`);
-  if (errors.length > MAX_LISTED) lines.push(`- … and ${errors.length - MAX_LISTED} more (run \`portolan check\`)`);
+  if (errors.length > MAX_LISTED) lines.push(`- … and ${errors.length - MAX_LISTED} more (run \`codemap check\`)`);
   return lines.join("\n");
 }
 
 const GUIDANCE =
-  "Follow the rutter skill: refactor so the code stays inside the chart's boundaries, or propose the chart change " +
-  "(rhumb line, port, covers) to the user. Never add a rhumb line or edit a port just to make soundings pass.";
+  "Follow the architecture skill: refactor so the code stays inside the map's boundaries, or propose the map change " +
+  "(line, port, covers) to the user. Never add a line or edit a port just to make checks pass.";
 
 function checkJson(cli, root, args) {
-  const r = portolan(cli, root, ["check", "--format", "json", ...args]);
+  const r = codemap(cli, root, ["check", "--format", "json", ...args]);
   try {
     return JSON.parse(r.stdout);
   } catch {
@@ -38,16 +38,16 @@ function post(input, root, cli) {
 
   const result = checkJson(cli, root, ["--files", abs]);
   if (result.crashed) {
-    process.stderr.write(`Portolan soundings could not run:\n${result.crashed}\n`);
+    process.stderr.write(`Codemap checks could not run:\n${result.crashed}\n`);
     return 0;
   }
   if (!result.ok) {
-    process.stderr.write(`Portolan soundings failed after editing ${relative(root, abs)}:\n${report(result.findings)}\n\n${GUIDANCE}\n`);
+    process.stderr.write(`Codemap checks failed after editing ${relative(root, abs)}:\n${report(result.findings)}\n\n${GUIDANCE}\n`);
     return 2;
   }
-  const warnings = (result.findings ?? []).filter((f) => f.severity === "warning" && f.check !== "skipped" && f.check !== "pilot");
+  const warnings = (result.findings ?? []).filter((f) => f.severity === "warning" && f.check !== "skipped" && f.check !== "adapter");
   if (warnings.length) {
-    const context = `Portolan soundings warnings:\n${warnings.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`).join("\n")}`;
+    const context = `Codemap checks warnings:\n${warnings.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`).join("\n")}`;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: context } }));
   }
   return 0;
@@ -57,30 +57,30 @@ const PLACEMENT =
   "Move each into the box it belongs to (under that box's covers) and fix the imports, or, if it starts a genuinely " +
   "new area, propose a box or a `covers` change to the user. Don't widen another box's covers just to absorb it.";
 
-/** Where each box's code lives, from the card `portolan brief --file` gives for an uncharted path. */
+/** Where each box's code lives, from the card `codemap brief --file` gives for an unmapped path. */
 function boxLocations(cli, root, file) {
-  const r = portolan(cli, root, ["brief", "--file", join(root, file)]);
+  const r = codemap(cli, root, ["brief", "--file", join(root, file)]);
   const lines = r.stdout.split("\n").filter((l) => l.startsWith("- "));
-  return lines.length ? `Where each box's code lives:\n${lines.join("\n")}` : "Run `portolan brief` to see where each box's code lives.";
+  return lines.length ? `Where each box's code lives:\n${lines.join("\n")}` : "Run `codemap brief` to see where each box's code lives.";
 }
 
 function stop(input, root, cli) {
   // Claude is already continuing because of this hook; don't block it twice in a row.
   if (input.stop_hook_active) return 0;
-  portolan(cli, root, ["render"]);
+  codemap(cli, root, ["render"]);
   const result = checkJson(cli, root, ["--changed"]);
   if (result.crashed) return 0;
   const findings = result.findings ?? [];
-  const uncharted = findings.filter((f) => f.check === "uncharted" && f.file).map((f) => f.file);
-  if (result.ok && !uncharted.length) return 0;
+  const unmapped = findings.filter((f) => f.check === "unmapped" && f.file).map((f) => f.file);
+  if (result.ok && !unmapped.length) return 0;
 
   const parts = [];
-  if (!result.ok) parts.push(`Portolan soundings failed on this session's changes:\n${report(findings)}\n\n${GUIDANCE}`);
-  if (uncharted.length) {
-    const listed = uncharted.slice(0, MAX_LISTED).map((f) => `- ${f}`);
-    if (uncharted.length > MAX_LISTED) listed.push(`- … and ${uncharted.length - MAX_LISTED} more`);
+  if (!result.ok) parts.push(`Codemap checks failed on this session's changes:\n${report(findings)}\n\n${GUIDANCE}`);
+  if (unmapped.length) {
+    const listed = unmapped.slice(0, MAX_LISTED).map((f) => `- ${f}`);
+    if (unmapped.length > MAX_LISTED) listed.push(`- … and ${unmapped.length - MAX_LISTED} more`);
     parts.push(
-      `Before finishing, check where your changes landed. These files aren't in any box of the architecture chart:\n${listed.join("\n")}\n\n${PLACEMENT}\n\n${boxLocations(cli, root, uncharted[0])}`,
+      `Before finishing, check where your changes landed. These files aren't in any box of the architecture map:\n${listed.join("\n")}\n\n${PLACEMENT}\n\n${boxLocations(cli, root, unmapped[0])}`,
     );
   }
   process.stdout.write(JSON.stringify({ decision: "block", reason: parts.join("\n\n---\n\n") }));

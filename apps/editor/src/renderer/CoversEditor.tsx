@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent, type KeyboardEvent } from "react";
-import type { CoverPreview } from "@portolan/core";
+import type { CoverPreview } from "@codemap/core";
 import type { CoverResult } from "../shared/state";
 
 interface Props {
@@ -7,8 +7,8 @@ interface Props {
   onChange(covers: string[]): void;
   /** The box being edited or created, so files it (or a parent/child) already owns don't count as overlaps. */
   boxId?: string;
-  /** Uncharted files, offered as one-click suggestions. */
-  uncharted: string[];
+  /** Unmapped files, offered as one-click suggestions. */
+  unmapped: string[];
   disabled?: boolean;
   /** Box ID → label, for naming boxes in the preview. */
   labels?: Record<string, string>;
@@ -21,7 +21,7 @@ const MAX_LISTED = 200;
 
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-/** Uncharted files grouped by folder, most files first. */
+/** Unmapped files grouped by folder, most files first. */
 function groupByFolder(files: string[]): { folder: string; files: string[] }[] {
   const groups = new Map<string, string[]>();
   for (const f of files) {
@@ -34,9 +34,9 @@ function groupByFolder(files: string[]): { folder: string; files: string[] }[] {
 
 /**
  * Edit a box's `covers`: type a glob or path, pick files and folders, drop them from Finder, or
- * take uncharted files. Shows a live preview of what the box would own and any overlaps.
+ * take unmapped files. Shows a live preview of what the box would own and any overlaps.
  */
-export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, labels = {}, onNestInside }: Props) {
+export function CoversEditor({ covers, onChange, boxId, unmapped, disabled, labels = {}, onNestInside }: Props) {
   const [draft, setDraft] = useState("");
   const [preview, setPreview] = useState<CoverPreview>();
   const [errors, setErrors] = useState<string[]>([]);
@@ -46,7 +46,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      window.portolan
+      window.codemap
         .previewCovers(covers, boxId)
         .then((p) => live && setPreview(p))
         .catch((e) => live && setErrors([errorText(e)]));
@@ -84,15 +84,15 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
     setDragging(false);
     if (disabled) return;
     const files = [...e.dataTransfer.files];
-    if (files.length) void window.portolan.dropCovers(files).then(take, (err) => setErrors([errorText(err)]));
+    if (files.length) void window.codemap.dropCovers(files).then(take, (err) => setErrors([errorText(err)]));
   };
 
   const count = (glob: string) => preview?.covers.find((c) => c.glob === glob)?.count;
-  // Suggest only uncharted files the current covers don't already take.
+  // Suggest only unmapped files the current covers don't already take.
   const taken = new Set(preview?.files ?? []);
   const groups = useMemo(
-    () => groupByFolder(uncharted.filter((f) => !taken.has(f) && f.toLowerCase().includes(filter.toLowerCase()))),
-    [uncharted, preview, filter],
+    () => groupByFolder(unmapped.filter((f) => !taken.has(f) && f.toLowerCase().includes(filter.toLowerCase()))),
+    [unmapped, preview, filter],
   );
   const conflictOwners = [...new Set(preview?.conflicts.map((c) => c.owner) ?? [])];
   const movedFrom = [...new Set(preview?.moved.map((m) => m.from) ?? [])];
@@ -136,7 +136,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
         </button>
       </div>
       <div className="cover-actions">
-        <button className="button button-quiet" onClick={() => void window.portolan.pickCovers().then(take, (e) => setErrors([errorText(e)]))} disabled={disabled}>
+        <button className="button button-quiet" onClick={() => void window.codemap.pickCovers().then(take, (e) => setErrors([errorText(e)]))} disabled={disabled}>
           Choose files or folders…
         </button>
         <span className="drop-hint">or drop from Finder</span>
@@ -154,7 +154,7 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
       {preview && (
         <div className="cover-summary">
           Owns <b>{preview.files.length}</b> file{preview.files.length === 1 ? "" : "s"}
-          {preview.newlyCharted > 0 && <> · {preview.newlyCharted} newly charted</>}
+          {preview.newlyMapped > 0 && <> · {preview.newlyMapped} newly mapped</>}
           {preview.moved.length > 0 && (
             <div className="text-move">
               ↳ {preview.moved.length} file{preview.moved.length === 1 ? "" : "s"} move{preview.moved.length === 1 ? "s" : ""} here from{" "}
@@ -205,9 +205,9 @@ export function CoversEditor({ covers, onChange, boxId, uncharted, disabled, lab
         </div>
       )}
 
-      {uncharted.length > 0 && (
+      {unmapped.length > 0 && (
         <details className="cover-suggest">
-          <summary>Take from uncharted ({uncharted.length - uncharted.filter((f) => taken.has(f)).length})</summary>
+          <summary>Take from unmapped ({unmapped.length - unmapped.filter((f) => taken.has(f)).length})</summary>
           <input className="suggest-filter" value={filter} placeholder="Filter" onChange={(e) => setFilter(e.target.value)} />
           <ul>
             {groups.slice(0, 50).map((g) => (

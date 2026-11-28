@@ -3,23 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadChart } from "../src/chart.js";
+import { loadMap } from "../src/map.js";
 import { applyBoxUpdate, checkMoveBox, checkNewBoxId, createBox, deleteBox, moveBox, retargetBoxFile, updateBox, planDeleteBox, previewCovers, removeLinesTo, toCover } from "../src/edit.js";
 import { listRepoFiles } from "../src/files.js";
 import { resolveOwnership } from "../src/ownership.js";
 import { loadConfig } from "../src/config.js";
-import { analyze } from "../src/soundings.js";
+import { analyze } from "../src/analyze.js";
 import { splitFrontmatter } from "../src/markdown.js";
 
 const BOX = `---
-portolan: 1
+codemap: 1
 id: core
 label: Core
 kind: component
 covers:
   - "packages/core/**"
 lines:
-  - { to: contract, via: PilotContract }
+  - { to: contract, via: AdapterContract }
 ---
 
 # Core
@@ -32,7 +32,7 @@ describe("applyBoxUpdate", () => {
     const out = applyBoxUpdate(BOX, { label: "Core Engine" });
     expect(out).toContain("label: Core Engine\nkind: component");
     expect(out).toContain('  - "packages/core/**"');
-    expect(out).toContain("  - { to: contract, via: PilotContract }");
+    expect(out).toContain("  - { to: contract, via: AdapterContract }");
     expect(out).toContain("# Core Engine\n\nNotes stay.");
   });
 
@@ -42,9 +42,9 @@ describe("applyBoxUpdate", () => {
   });
 
   it("adds a description after the label, then updates and removes it", () => {
-    const added = applyBoxUpdate(BOX, { description: "Chart model and CLI: shared by everything" });
-    expect(added).toContain("label: Core\ndescription: \"Chart model and CLI: shared by everything\"\nkind:");
-    expect(splitFrontmatter(added).frontmatter?.description).toBe("Chart model and CLI: shared by everything");
+    const added = applyBoxUpdate(BOX, { description: "Map model and CLI: shared by everything" });
+    expect(added).toContain("label: Core\ndescription: \"Map model and CLI: shared by everything\"\nkind:");
+    expect(splitFrontmatter(added).frontmatter?.description).toBe("Map model and CLI: shared by everything");
     const changed = applyBoxUpdate(added, { description: "New" });
     expect(splitFrontmatter(changed).frontmatter?.description).toBe("New");
     expect(applyBoxUpdate(changed, { description: "" })).toBe(BOX);
@@ -68,7 +68,7 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "portolan-edit-"));
+    root = mkdtempSync(join(tmpdir(), "codemap-edit-"));
     cpSync(fixture, root, { recursive: true });
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -83,31 +83,31 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   });
 
   it("writes a box file that loads, owns its files and renders", () => {
-    const written = createBox(root, { id: "misc", label: "Misc: odds & ends", description: "Loose files", covers: ["src/uncharted.ts"] });
+    const written = createBox(root, { id: "misc", label: "Misc: odds & ends", description: "Loose files", covers: ["src/unmapped.ts"] });
     expect(written).toContain("docs/arch/misc/misc.md");
     expect(written).toContain("docs/arch/system.md");
-    const { chart } = loadChart(root, "docs/arch");
-    expect(chart.boxes.find((b) => b.id === "misc")).toMatchObject({ label: "Misc: odds & ends", description: "Loose files", kind: "component", covers: ["src/uncharted.ts"] });
+    const { map } = loadMap(root, "docs/arch");
+    expect(map.boxes.find((b) => b.id === "misc")).toMatchObject({ label: "Misc: odds & ends", description: "Loose files", kind: "component", covers: ["src/unmapped.ts"] });
     const text = readFileSync(join(root, "docs/arch/misc/misc.md"), "utf8");
     expect(text).toContain("# Misc: odds & ends");
-    expect(text).toContain("<!-- portolan:generated:start -->");
+    expect(text).toContain("<!-- codemap:generated:start -->");
     expect(() => createBox(root, { id: "misc", label: "Again" })).toThrow(/already exists/);
   });
 
-  it("plans a delete: chart files, owned files, inbound lines", () => {
+  it("plans a delete: map files, owned files, inbound lines", () => {
     expect(planDeleteBox(root, "payments")).toEqual({
       id: "payments",
       label: "Payments",
-      chartFiles: ["docs/arch/payments/payments.md", "docs/arch/payments/ports/charge_customer.yaml", "docs/arch/payments/ports/payment_gateway.yaml"],
+      mapFiles: ["docs/arch/payments/payments.md", "docs/arch/payments/ports/charge_customer.yaml", "docs/arch/payments/ports/payment_gateway.yaml"],
       ownedFiles: 1,
       linesRemoved: [{ from: "orders", to: "payments", via: "ChargeCustomer" }],
       nested: [],
     });
   });
 
-  it("deletes a box: folder and inbound lines go, source files stay and become uncharted", () => {
-    mkdirSync(join(root, ".portolan"), { recursive: true });
-    writeFileSync(join(root, ".portolan/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 }, orders: { x: 3, y: 4 } }));
+  it("deletes a box: folder and inbound lines go, source files stay and become unmapped", () => {
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(join(root, ".codemap/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 }, orders: { x: 3, y: 4 } }));
     const changed = deleteBox(root, "payments");
     expect(changed).toEqual(expect.arrayContaining(["docs/arch/payments/payments.md", "docs/arch/orders/orders.md"]));
     expect(existsSync(join(root, "docs/arch/payments"))).toBe(false);
@@ -115,12 +115,12 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     const orders = readFileSync(join(root, "docs/arch/orders/orders.md"), "utf8");
     expect(orders).not.toContain("lines:");
     expect(orders).toContain('  - "src/orders/**"\n---');
-    const { chart, findings } = loadChart(root, "docs/arch");
-    expect(chart.boxes.map((b) => b.id)).not.toContain("payments");
-    expect(findings.filter((f) => f.check === "chart")).toEqual([]);
+    const { map, findings } = loadMap(root, "docs/arch");
+    expect(map.boxes.map((b) => b.id)).not.toContain("payments");
+    expect(findings.filter((f) => f.check === "map")).toEqual([]);
     const config = loadConfig(root);
-    expect(resolveOwnership(chart, listRepoFiles(root), config).uncharted).toContain("src/payments/charge.ts");
-    expect(JSON.parse(readFileSync(join(root, ".portolan/layout.json"), "utf8"))).toEqual({ orders: { x: 3, y: 4 } });
+    expect(resolveOwnership(map, listRepoFiles(root), config).unmapped).toContain("src/payments/charge.ts");
+    expect(JSON.parse(readFileSync(join(root, ".codemap/layout.json"), "utf8"))).toEqual({ orders: { x: 3, y: 4 } });
   });
 
   it("refuses to delete a box that has nested boxes", () => {
@@ -133,8 +133,8 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   });
 
   it("moves a box inside another: folder, id, ports and inbound lines follow", () => {
-    mkdirSync(join(root, ".portolan"), { recursive: true });
-    writeFileSync(join(root, ".portolan/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 } }));
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(join(root, ".codemap/layout.json"), JSON.stringify({ payments: { x: 1, y: 2 } }));
     const { id } = moveBox(root, "payments", "shared");
     expect(id).toBe("shared/payments");
     expect(existsSync(join(root, "docs/arch/payments"))).toBe(false);
@@ -143,13 +143,13 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
     expect(moved).toContain("  - { to: stripe, via: PaymentGateway }");
     expect(readFileSync(join(root, "docs/arch/shared/payments/ports/charge_customer.yaml"), "utf8")).toContain("box: shared/payments\n");
     expect(readFileSync(join(root, "docs/arch/orders/orders.md"), "utf8")).toContain("  - { to: shared/payments, via: ChargeCustomer }");
-    expect(JSON.parse(readFileSync(join(root, ".portolan/layout.json"), "utf8"))).toEqual({ "shared/payments": { x: 1, y: 2 } });
+    expect(JSON.parse(readFileSync(join(root, ".codemap/layout.json"), "utf8"))).toEqual({ "shared/payments": { x: 1, y: 2 } });
     expect(readFileSync(join(root, "docs/arch/stripe/stripe.md"), "utf8")).toContain("adapter: shared/payments\n");
 
-    const { chart, findings } = loadChart(root, "docs/arch");
-    expect(findings.filter((f) => f.check === "chart" || f.check === "parse")).toEqual([]);
-    expect(chart.boxes.find((b) => b.id === "shared/payments")?.parent).toBe("shared");
-    const { owner } = resolveOwnership(chart, listRepoFiles(root), loadConfig(root));
+    const { map, findings } = loadMap(root, "docs/arch");
+    expect(findings.filter((f) => f.check === "map" || f.check === "parse")).toEqual([]);
+    expect(map.boxes.find((b) => b.id === "shared/payments")?.parent).toBe("shared");
+    const { owner } = resolveOwnership(map, listRepoFiles(root), loadConfig(root));
     expect(owner.get("src/payments/charge.ts")).toBe("shared/payments");
 
     expect(moveBox(root, "shared/payments", undefined).id).toBe("payments");
@@ -160,8 +160,8 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
   it("moves nested boxes along with their parent", () => {
     createBox(root, { id: "payments/gateway", label: "Gateway" });
     moveBox(root, "payments", "orders");
-    const { chart } = loadChart(root, "docs/arch");
-    expect(chart.boxes.map((b) => b.id)).toEqual(expect.arrayContaining(["orders/payments", "orders/payments/gateway"]));
+    const { map } = loadMap(root, "docs/arch");
+    expect(map.boxes.map((b) => b.id)).toEqual(expect.arrayContaining(["orders/payments", "orders/payments/gateway"]));
     expect(readFileSync(join(root, "docs/arch/orders/payments/gateway/gateway.md"), "utf8")).toContain("id: orders/payments/gateway\n");
   });
 
@@ -178,14 +178,14 @@ describe("creating boxes on a copy of fixtures/node-sample", () => {
 
   it("turns picked paths into covers", () => {
     expect(toCover(root, join(root, "src/orders"))).toBe("src/orders/**");
-    expect(toCover(root, join(root, "src/uncharted.ts"))).toBe("src/uncharted.ts");
+    expect(toCover(root, join(root, "src/unmapped.ts"))).toBe("src/unmapped.ts");
     expect(() => toCover(root, tmpdir())).toThrow(/outside the repo/);
   });
 
-  it("previews what covers would own, newly charted files and overlaps", () => {
-    const p = previewCovers(root, ["src/uncharted.ts", "src/payments/**", "src/nothing/**"]);
-    expect(p.files).toEqual(["src/payments/charge.ts", "src/uncharted.ts"]);
-    expect(p.newlyCharted).toBe(1);
+  it("previews what covers would own, newly mapped files and overlaps", () => {
+    const p = previewCovers(root, ["src/unmapped.ts", "src/payments/**", "src/nothing/**"]);
+    expect(p.files).toEqual(["src/payments/charge.ts", "src/unmapped.ts"]);
+    expect(p.newlyMapped).toBe(1);
     expect(p.conflicts).toEqual([{ file: "src/payments/charge.ts", owner: "payments" }]);
     expect(p.covers.find((c) => c.glob === "src/nothing/**")?.count).toBe(0);
     // A box nested under payments doesn't overlap with it: the deepest box wins, so the files move.
@@ -240,7 +240,7 @@ describe("planned boxes", () => {
   const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "portolan-planned-"));
+    root = mkdtempSync(join(tmpdir(), "codemap-planned-"));
     cpSync(fixture, root, { recursive: true });
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -251,7 +251,7 @@ describe("planned boxes", () => {
     createBox(root, { id: "billing", label: "Billing", status: "planned", goal: GOAL + "  \n", covers: ["src/billing/**"] });
     const text = readFileSync(join(root, "docs/arch/billing/billing.md"), "utf8");
     expect(text).toContain("status: planned\ngoal: |\n  Generate an invoice when an order is paid.\n\n  Orders calls it;");
-    const box = loadChart(root, "docs/arch").chart.boxes.find((b) => b.id === "billing");
+    const box = loadMap(root, "docs/arch").map.boxes.find((b) => b.id === "billing");
     expect(box).toMatchObject({ status: "planned", goal: GOAL });
     expect(text).toContain('billing["Billing (planned)"]');
     expect(text).toContain("classDef planned");
@@ -276,6 +276,6 @@ describe("planned boxes", () => {
 
   it("rejects an unknown status", () => {
     writeFileSync(join(root, "docs/arch/orders/orders.md"), readFileSync(join(root, "docs/arch/orders/orders.md"), "utf8").replace("label: Orders", "label: Orders\nstatus: maybe"));
-    expect(loadChart(root, "docs/arch").findings.some((f) => f.check === "parse" && /status/.test(f.message))).toBe(true);
+    expect(loadMap(root, "docs/arch").findings.some((f) => f.check === "parse" && /status/.test(f.message))).toBe(true);
   });
 });

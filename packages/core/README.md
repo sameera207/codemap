@@ -1,10 +1,10 @@
-# @portolan/core
+# @codemap/core
 
-Chart model, file format, Mermaid renderer, pilot runner and soundings (the deterministic
-boundary checker), plus the `portolan` CLI. See the root README for the commands.
+Map model, file format, Mermaid renderer, adapter runner and checks (the deterministic
+boundary checker), plus the `codemap` CLI. See the root README for the commands.
 
 ```ts
-import { analyze } from "@portolan/core";
+import { analyze } from "@codemap/core";
 const a = await analyze(repoRoot, { files: ["src/a.ts"] });
-a.findings; a.observed; a.filesByBox; a.uncharted;
+a.findings; a.observed; a.filesByBox; a.unmapped;
 ```

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const hook = fileURLToPath(new URL("../scripts/soundings-hook.mjs", import.meta.url));
+const hook = fileURLToPath(new URL("../scripts/check-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const cli = fileURLToPath(new URL("../../core/dist/cli.js", import.meta.url));
 
@@ -13,27 +13,27 @@ function runHook(mode: string, input: object, env: Record<string, string> = {}) 
   const r = spawnSync(process.execPath, [hook, mode], {
     input: JSON.stringify(input),
     encoding: "utf8",
-    env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: fixture, ...env },
+    env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: fixture, ...env },
   });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-describe("soundings hook", () => {
+describe("check hook", () => {
   it("blocks with feedback when an edited file crosses a boundary", () => {
     const r = runHook("post", { tool_name: "Edit", tool_input: { file_path: `${fixture}/src/orders/checkout.ts` } });
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("no rhumb line orders → notifications");
-    expect(r.stderr).toContain("rutter skill");
+    expect(r.stderr).toContain("no line orders → notifications");
+    expect(r.stderr).toContain("architecture skill");
   });
 
   it("passes a clean file and surfaces warnings as context", () => {
     expect(runHook("post", { tool_input: { file_path: `${fixture}/src/notifications/email.ts` } })).toMatchObject({ code: 0, stdout: "" });
-    const warn = runHook("post", { tool_input: { file_path: `${fixture}/src/uncharted.ts` } });
+    const warn = runHook("post", { tool_input: { file_path: `${fixture}/src/unmapped.ts` } });
     expect(warn.code).toBe(0);
-    expect(JSON.parse(warn.stdout).hookSpecificOutput.additionalContext).toContain("uncharted");
+    expect(JSON.parse(warn.stdout).hookSpecificOutput.additionalContext).toContain("unmapped");
   });
 
-  it("ignores files outside the repo and repos without .portolan", () => {
+  it("ignores files outside the repo and repos without .codemap", () => {
     expect(runHook("post", { tool_input: { file_path: "/tmp/elsewhere.ts" } }).code).toBe(0);
     expect(runHook("post", { tool_input: { file_path: "/tmp/x.ts" } }, { CLAUDE_PROJECT_DIR: "/tmp" })).toMatchObject({ code: 0, stdout: "" });
   });
@@ -45,22 +45,22 @@ describe("soundings hook", () => {
 
 describe("stop hook: verify where changes landed", () => {
   let repo: string;
-  const pilot = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+  const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
   const stop = () => {
     const r = spawnSync(process.execPath, [hook, "stop"], {
       input: "{}",
       encoding: "utf8",
-      env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: repo },
+      env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: repo },
     });
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   };
 
   beforeEach(() => {
-    repo = mkdtempSync(join(tmpdir(), "portolan-stop-"));
+    repo = mkdtempSync(join(tmpdir(), "codemap-stop-"));
     cpSync(fixture, repo, { recursive: true });
-    const config = join(repo, ".portolan/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${pilot}`));
+    const config = join(repo, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
     git("init", "-q");
     git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
@@ -77,10 +77,10 @@ describe("stop hook: verify where changes landed", () => {
     writeFileSync(join(repo, "src/reports/weekly.ts"), "export const weekly = 1;\n");
     const out = stop();
     expect(out.decision).toBe("block");
-    expect(out.reason).toContain("These files aren't in any box of the architecture chart:\n- src/reports/weekly.ts");
+    expect(out.reason).toContain("These files aren't in any box of the architecture map:\n- src/reports/weekly.ts");
     expect(out.reason).toContain("Move each into the box it belongs to");
     expect(out.reason).toContain("- **Orders** `orders`: `src/orders/**`");
-    expect(out.reason).not.toContain("soundings failed");
+    expect(out.reason).not.toContain("checks failed");
   });
 });
 

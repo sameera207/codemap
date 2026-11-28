@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import type { Signature } from "@portolan/contract";
+import type { Signature } from "@codemap/contract";
 
 function fromParams(name: string, params: ts.NodeArray<ts.ParameterDeclaration>, sf: ts.SourceFile): Signature {
   const out = params

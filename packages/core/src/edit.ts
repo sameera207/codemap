@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, stringify, YAMLSeq } from "yaml";
-import { loadChart } from "./chart.js";
+import { loadMap } from "./map.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
-import { renderChart, writeRendered } from "./render.js";
-import { BOX_KINDS, type BoxKind, type RhumbLine } from "./types.js";
+import { renderMap, writeRendered } from "./render.js";
+import { BOX_KINDS, type BoxKind, type Line } from "./types.js";
 
 /** Fields of a box the editor can change. Box IDs are folder paths and are not renamed here. */
 export interface BoxUpdate {
@@ -31,9 +31,9 @@ function oneLine(name: string, v: string): string {
 
 /** Set `key` in a frontmatter mapping, keeping its position; new keys go right after `after`. */
 function setKey(doc: ReturnType<typeof parseDocument>, key: string, value: string | YAMLSeq | Scalar, after: string): void {
-  const map = doc.contents;
-  if (!isMap(map)) throw new Error("frontmatter must be a YAML mapping");
-  const existing = map.items.find((p) => isScalar(p.key) && p.key.value === key);
+  const contents = doc.contents;
+  if (!isMap(contents)) throw new Error("frontmatter must be a YAML mapping");
+  const existing = contents.items.find((p) => isScalar(p.key) && p.key.value === key);
   const node = typeof value === "string" ? new Scalar(value) : value;
   if (existing && node instanceof Scalar && typeof value !== "string") {
     existing.value = node;
@@ -44,8 +44,8 @@ function setKey(doc: ReturnType<typeof parseDocument>, key: string, value: strin
     else existing.value = node;
     return;
   }
-  const i = map.items.findIndex((p) => isScalar(p.key) && p.key.value === after);
-  map.items.splice(i >= 0 ? i + 1 : map.items.length, 0, new Pair(new Scalar(key), node));
+  const i = contents.items.findIndex((p) => isScalar(p.key) && p.key.value === after);
+  contents.items.splice(i >= 0 ? i + 1 : contents.items.length, 0, new Pair(new Scalar(key), node));
 }
 
 /**
@@ -99,17 +99,17 @@ export function applyBoxUpdate(text: string, update: BoxUpdate): string {
   return `---\n${yaml}\n---\n${body}`;
 }
 
-/** Update a box's label and/or description on disk, then re-render the chart's Mermaid. */
+/** Update a box's label and/or description on disk, then re-render the map's Mermaid. */
 export function updateBox(root: string, id: string, update: BoxUpdate): string[] {
   const config = loadConfig(root);
-  const box = loadChart(root, config.chartRoot).chart.boxes.find((b) => b.id === id);
+  const box = loadMap(root, config.mapRoot).map.boxes.find((b) => b.id === id);
   if (!box) throw new Error(`no box ${id}`);
   const path = join(root, box.file);
   const before = readFileSync(path, "utf8");
   const after = applyBoxUpdate(before, update);
   if (after !== before) writeFileSync(path, after);
-  const { chart } = loadChart(root, config.chartRoot);
-  return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderChart(root, chart))])];
+  const { map } = loadMap(root, config.mapRoot);
+  return [...new Set([...(after !== before ? [box.file] : []), ...writeRendered(root, renderMap(root, map))])];
 }
 
 /** Normalise a goal: trim each line's end and the whole text. */
@@ -139,7 +139,7 @@ export function normalizeCovers(covers: string[]): string[] {
 }
 
 export interface NewBox {
-  /** Folder path under the chart root; nested IDs (`a/b`) must sit under an existing box. */
+  /** Folder path under the map root; nested IDs (`a/b`) must sit under an existing box. */
   id: string;
   label: string;
   kind?: BoxKind;
@@ -160,15 +160,15 @@ export function checkNewBoxId(root: string, id: string): string | undefined {
     return "ID must be lowercase letters, digits, - and _, with / between nested boxes";
   }
   if (segments.includes("ports")) return "`ports` is reserved for port files";
-  const { chart } = loadChart(root, config.chartRoot);
-  if (chart.boxes.some((b) => b.id === id)) return `box ${id} already exists`;
-  if (existsSync(join(root, config.chartRoot, id))) return `${config.chartRoot}/${id} already exists`;
+  const { map } = loadMap(root, config.mapRoot);
+  if (map.boxes.some((b) => b.id === id)) return `box ${id} already exists`;
+  if (existsSync(join(root, config.mapRoot, id))) return `${config.mapRoot}/${id} already exists`;
   const parent = posix.dirname(id);
-  if (parent !== "." && !chart.boxes.some((b) => b.id === parent)) return `parent box ${parent} does not exist`;
+  if (parent !== "." && !map.boxes.some((b) => b.id === parent)) return `parent box ${parent} does not exist`;
   return undefined;
 }
 
-/** Create `<chartRoot>/<id>/<name>.md`, then re-render the chart. Returns the files written. */
+/** Create `<mapRoot>/<id>/<name>.md`, then re-render the map. Returns the files written. */
 export function createBox(root: string, spec: NewBox): string[] {
   const problem = checkNewBoxId(root, spec.id);
   if (problem) throw new Error(problem);
@@ -180,7 +180,7 @@ export function createBox(root: string, spec: NewBox): string[] {
   const covers = normalizeCovers(spec.covers ?? []);
 
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
-  const lines = ["---", "portolan: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
+  const lines = ["---", "codemap: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
   if (description) lines.push(`description: ${scalar(description)}`);
   if (spec.status === "planned") lines.push("status: planned");
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
@@ -190,11 +190,11 @@ export function createBox(root: string, spec: NewBox): string[] {
   lines.push("---", "", `# ${label}`, "");
 
   const config = loadConfig(root);
-  const file = posix.join(config.chartRoot, spec.id, `${basename(spec.id)}.md`);
-  mkdirSync(join(root, config.chartRoot, spec.id), { recursive: true });
+  const file = posix.join(config.mapRoot, spec.id, `${basename(spec.id)}.md`);
+  mkdirSync(join(root, config.mapRoot, spec.id), { recursive: true });
   writeFileSync(join(root, file), lines.join("\n"));
-  const { chart } = loadChart(root, config.chartRoot);
-  return [...new Set([file, ...writeRendered(root, renderChart(root, chart))])];
+  const { map } = loadMap(root, config.mapRoot);
+  return [...new Set([file, ...writeRendered(root, renderMap(root, map))])];
 }
 
 /**
@@ -211,12 +211,12 @@ export function toCover(root: string, path: string): string {
 }
 
 export interface CoverPreview {
-  /** Per cover: how many charted-candidate files it matches. */
+  /** Per cover: how many mapped-candidate files it matches. */
   covers: { glob: string; count: number }[];
   /** Files the box would own. */
   files: string[];
-  /** How many of those are uncharted today. */
-  newlyCharted: number;
+  /** How many of those are unmapped today. */
+  newlyMapped: number;
   /** Files an enclosing box owns today; they move to this box, since the deepest box wins. */
   moved: { file: string; from: string }[];
   /** Files another, unrelated box already owns: these would become overlaps. */
@@ -229,11 +229,11 @@ export interface CoverPreview {
  */
 export function previewCovers(root: string, covers: string[], boxId?: string): CoverPreview {
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
+  const { map } = loadMap(root, config.mapRoot);
   const all = listRepoFiles(root);
   const excluded = matcher(config.exclude);
   const candidates = all.filter((f) => !excluded(f));
-  const { owner } = resolveOwnership(chart, all, config);
+  const { owner } = resolveOwnership(map, all, config);
   const clean = normalizeCovers(covers);
   const negated = matcher(clean.filter((c) => c.startsWith("!")).map((c) => c.slice(1)));
   const positives = clean.filter((c) => !c.startsWith("!"));
@@ -243,10 +243,10 @@ export function previewCovers(root: string, covers: string[], boxId?: string): C
   const files = boxId === undefined ? matched : matched.filter((f) => !isAncestor(boxId, owner.get(f) ?? boxId));
   const conflicts: CoverPreview["conflicts"] = [];
   const moved: CoverPreview["moved"] = [];
-  let newlyCharted = 0;
+  let newlyMapped = 0;
   for (const f of files) {
     const o = owner.get(f);
-    if (!o) newlyCharted++;
+    if (!o) newlyMapped++;
     else if (o === boxId) continue;
     else if (boxId !== undefined && isAncestor(o, boxId)) moved.push({ file: f, from: o });
     else conflicts.push({ file: f, owner: o });
@@ -257,13 +257,13 @@ export function previewCovers(root: string, covers: string[], boxId?: string): C
       return { glob, count: candidates.filter(t).length };
     }),
     files,
-    newlyCharted,
+    newlyMapped,
     moved,
     conflicts,
   };
 }
 
-/** Remove every rhumb line to `target` from one box file's frontmatter; drops `lines` if it empties. */
+/** Remove every line to `target` from one box file's frontmatter; drops `lines` if it empties. */
 export function removeLinesTo(text: string, target: string): string {
   const m = FRONTMATTER.exec(text);
   if (!m) return text;
@@ -284,12 +284,12 @@ export function removeLinesTo(text: string, target: string): string {
 export interface DeletePlan {
   id: string;
   label: string;
-  /** Chart files that go away with the box folder (box file, ports, anything else in it). */
-  chartFiles: string[];
-  /** Source files the box owns today; they stay on disk and become uncharted. */
+  /** Map files that go away with the box folder (box file, ports, anything else in it). */
+  mapFiles: string[];
+  /** Source files the box owns today; they stay on disk and become unmapped. */
   ownedFiles: number;
-  /** Rhumb lines in other boxes that point at this one and will be removed. */
-  linesRemoved: RhumbLine[];
+  /** Lines in other boxes that point at this one and will be removed. */
+  linesRemoved: Line[];
   /** Nested boxes; a box with any can't be deleted until they're deleted or moved. */
   nested: string[];
 }
@@ -297,43 +297,43 @@ export interface DeletePlan {
 /** What deleting box `id` would do, without changing anything. */
 export function planDeleteBox(root: string, id: string): DeletePlan {
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
-  const box = chart.boxes.find((b) => b.id === id);
+  const { map } = loadMap(root, config.mapRoot);
+  const box = map.boxes.find((b) => b.id === id);
   if (!box) throw new Error(`no box ${id}`);
-  const dir = posix.join(config.chartRoot, id);
-  const chartFiles: string[] = [];
+  const dir = posix.join(config.mapRoot, id);
+  const mapFiles: string[] = [];
   const walk = (rel: string) => {
     for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
       const p = posix.join(rel, e.name);
       if (e.isDirectory()) walk(p);
-      else chartFiles.push(p);
+      else mapFiles.push(p);
     }
   };
   walk(dir);
-  const { filesByBox } = resolveOwnership(chart, listRepoFiles(root), config);
+  const { filesByBox } = resolveOwnership(map, listRepoFiles(root), config);
   return {
     id,
     label: box.label,
-    chartFiles: chartFiles.sort(),
+    mapFiles: mapFiles.sort(),
     ownedFiles: filesByBox.get(id)?.length ?? 0,
-    linesRemoved: chart.lines.filter((l) => l.to === id && l.from !== id),
-    nested: chart.boxes.filter((b) => isAncestor(id, b.id)).map((b) => b.id),
+    linesRemoved: map.lines.filter((l) => l.to === id && l.from !== id),
+    nested: map.boxes.filter((b) => isAncestor(id, b.id)).map((b) => b.id),
   };
 }
 
 /**
- * Delete box `id`: remove its chart folder, drop other boxes' rhumb lines to it and its saved
+ * Delete box `id`: remove its map folder, drop other boxes' lines to it and its saved
  * layout position, then re-render. Source files are never touched; the box's files become
- * uncharted. Refuses a box that still has nested boxes. Returns the chart files changed or removed.
+ * unmapped. Refuses a box that still has nested boxes. Returns the map files changed or removed.
  */
 export function deleteBox(root: string, id: string): string[] {
   const plan = planDeleteBox(root, id);
   if (plan.nested.length) throw new Error(`${id} has nested boxes (${plan.nested.join(", ")}); delete or move them first`);
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
+  const { map } = loadMap(root, config.mapRoot);
   const changed: string[] = [];
   for (const from of new Set(plan.linesRemoved.map((l) => l.from))) {
-    const file = chart.boxes.find((b) => b.id === from)!.file;
+    const file = map.boxes.find((b) => b.id === from)!.file;
     const before = readFileSync(join(root, file), "utf8");
     const after = removeLinesTo(before, id);
     if (after !== before) {
@@ -341,17 +341,17 @@ export function deleteBox(root: string, id: string): string[] {
       changed.push(file);
     }
   }
-  rmSync(join(root, config.chartRoot, id), { recursive: true, force: true });
+  rmSync(join(root, config.mapRoot, id), { recursive: true, force: true });
 
   editLayout(root, (layout) => {
     delete layout[id];
   });
 
-  const reloaded = loadChart(root, config.chartRoot).chart;
-  return [...new Set([...plan.chartFiles, ...changed, ...writeRendered(root, renderChart(root, reloaded))])];
+  const reloaded = loadMap(root, config.mapRoot).map;
+  return [...new Set([...plan.mapFiles, ...changed, ...writeRendered(root, renderMap(root, reloaded))])];
 }
 
-/** Apply `edit` to `.portolan/layout.json` if it exists; writes only when something changed. */
+/** Apply `edit` to `.codemap/layout.json` if it exists; writes only when something changed. */
 function editLayout(root: string, edit: (layout: Record<string, unknown>) => void): void {
   const path = join(root, STATE_DIR, "layout.json");
   if (!existsSync(path)) return;
@@ -374,7 +374,7 @@ function remapId(from: string, to: string, x: string): string {
 
 /**
  * Rewrite a box file's frontmatter after box `from` became `to`: its own `id` (if it's the moved
- * box or nested in it), every rhumb line pointing at the moved box or its nested boxes, and
+ * box or nested in it), every line pointing at the moved box or its nested boxes, and
  * kind-specific fields that name boxes.
  */
 export function retargetBoxFile(text: string, from: string, to: string): string {
@@ -438,23 +438,23 @@ export function movedId(id: string, parent: string | undefined): string {
 /** Why box `id` can't move inside `parent`, or undefined if it can. */
 export function checkMoveBox(root: string, id: string, parent: string | undefined): string | undefined {
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
-  if (!chart.boxes.some((b) => b.id === id)) return `no box ${id}`;
+  const { map } = loadMap(root, config.mapRoot);
+  if (!map.boxes.some((b) => b.id === id)) return `no box ${id}`;
   if (parent !== undefined) {
-    if (!chart.boxes.some((b) => b.id === parent)) return `no box ${parent}`;
+    if (!map.boxes.some((b) => b.id === parent)) return `no box ${parent}`;
     if (parent === id || isAncestor(id, parent)) return "a box can't move inside itself or a box nested in it";
   }
   const to = movedId(id, parent);
   if (to === id) return parent ? `already inside ${parent}` : "already at the top level";
-  if (chart.boxes.some((b) => b.id === to) || existsSync(join(root, config.chartRoot, to))) {
-    return `${config.chartRoot}/${to} already exists; rename one of the boxes first`;
+  if (map.boxes.some((b) => b.id === to) || existsSync(join(root, config.mapRoot, to))) {
+    return `${config.mapRoot}/${to} already exists; rename one of the boxes first`;
   }
   return undefined;
 }
 
 /**
  * Move box `id` (and everything nested in it) inside `parent`, or to the top level. The box folder
- * moves to match, and every reference to the old IDs follows: `id` fields, rhumb lines in all boxes,
+ * moves to match, and every reference to the old IDs follows: `id` fields, lines in all boxes,
  * the moved ports' `box`, and saved layout positions. Returns the new ID and the files written.
  */
 export function moveBox(root: string, id: string, parent: string | undefined): { id: string; changed: string[] } {
@@ -462,20 +462,20 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
   if (problem) throw new Error(problem);
   const to = movedId(id, parent);
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
+  const { map } = loadMap(root, config.mapRoot);
   const remap = (x: string) => remapId(id, to, x);
   const changed = new Set<string>();
 
   // Rewrite in place first; the folder then moves with the edited files in it.
-  for (const box of chart.boxes) {
+  for (const box of map.boxes) {
     const before = readFileSync(join(root, box.file), "utf8");
     const after = retargetBoxFile(before, id, to);
     if (after !== before) {
       writeFileSync(join(root, box.file), after);
-      changed.add(remap(box.id) === box.id ? box.file : box.file.replace(`${config.chartRoot}/${id}/`, `${config.chartRoot}/${to}/`));
+      changed.add(remap(box.id) === box.id ? box.file : box.file.replace(`${config.mapRoot}/${id}/`, `${config.mapRoot}/${to}/`));
     }
   }
-  for (const port of chart.ports.filter((p) => remap(p.box) !== p.box)) {
+  for (const port of map.ports.filter((p) => remap(p.box) !== p.box)) {
     const text = readFileSync(join(root, port.file), "utf8");
     const doc = parseDocument(text);
     if (doc.get("box") === port.box) {
@@ -483,12 +483,12 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
       writeFileSync(join(root, port.file), doc.toString({ lineWidth: 0 }));
     }
   }
-  const src = join(root, config.chartRoot, id);
-  const dest = join(root, config.chartRoot, to);
+  const src = join(root, config.mapRoot, id);
+  const dest = join(root, config.mapRoot, to);
   mkdirSync(dirname(dest), { recursive: true });
   renameSync(src, dest);
-  for (const box of chart.boxes.filter((b) => remap(b.id) !== b.id)) {
-    changed.add(posix.join(config.chartRoot, remap(box.id), `${basename(box.id)}.md`));
+  for (const box of map.boxes.filter((b) => remap(b.id) !== b.id)) {
+    changed.add(posix.join(config.mapRoot, remap(box.id), `${basename(box.id)}.md`));
   }
 
   editLayout(root, (layout) => {
@@ -500,7 +500,7 @@ export function moveBox(root: string, id: string, parent: string | undefined): {
     }
   });
 
-  const reloaded = loadChart(root, config.chartRoot).chart;
-  for (const f of writeRendered(root, renderChart(root, reloaded))) changed.add(f);
+  const reloaded = loadMap(root, config.mapRoot).map;
+  for (const f of writeRendered(root, renderMap(root, reloaded))) changed.add(f);
   return { id: to, changed: [...changed] };
 }

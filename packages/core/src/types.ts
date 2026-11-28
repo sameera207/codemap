@@ -1,4 +1,4 @@
-/** Box kinds decide what a port means and which soundings run (SPEC §3, D10). */
+/** Box kinds decide what a port means and which check run (SPEC §3, D10). */
 export const BOX_KINDS = ["component", "http_api", "database", "queue", "external", "library", "job"] as const;
 export type BoxKind = (typeof BOX_KINDS)[number];
 
@@ -32,8 +32,8 @@ export interface Port {
   file: string;
 }
 
-/** A rhumb line: a declared dependency from one box to another box's port. */
-export interface RhumbLine {
+/** A line: a declared dependency from one box to another box's port. */
+export interface Line {
   from: string;
   to: string;
   /** Name of the port on `to` the dependency goes through. */
@@ -42,14 +42,14 @@ export interface RhumbLine {
   note?: string;
 }
 
-/** A box on the chart: a region of code mapped to files or globs. */
+/** A box on the map: a region of code mapped to files or globs. */
 export interface Box {
-  /** Folder path under the chart root, e.g. `orders/fulfilment`. */
+  /** Folder path under the map root, e.g. `orders/fulfilment`. */
   id: string;
   label: string;
   /** One-line summary of what the box is for, shown on the canvas. */
   description?: string;
-  /** `planned`: agreed in the chart but not built yet; `goal` says what to build. */
+  /** `planned`: agreed in the map but not built yet; `goal` says what to build. */
   status?: "planned";
   /** Free-text brief for building a planned box: what it does, what it offers and uses. */
   goal?: string;
@@ -57,7 +57,7 @@ export interface Box {
   /** Globs, single files and `!negations`, relative to the repo root. */
   covers: string[];
   ports: Port[];
-  lines: RhumbLine[];
+  lines: Line[];
   dragons: boolean;
   /** ID of the nearest ancestor box, if any. */
   parent?: string;
@@ -67,14 +67,14 @@ export interface Box {
   extra: Record<string, unknown>;
 }
 
-export interface Chart {
-  /** Chart root relative to the repo root, e.g. `docs/arch`. */
-  chartRoot: string;
+export interface CodeMap {
+  /** Map root relative to the repo root, e.g. `docs/arch`. */
+  mapRoot: string;
   /** Repo-relative path of `system.md`, if present. */
   systemFile?: string;
   systemLabel: string;
   boxes: Box[];
-  lines: RhumbLine[];
+  lines: Line[];
   ports: Port[];
 }
 
@@ -82,18 +82,18 @@ export type Severity = "error" | "warning";
 
 export type CheckId =
   | "parse"
-  | "chart"
+  | "map"
   | "boundary"
   | "library"
   | "external"
-  | "uncharted"
+  | "unmapped"
   | "overlap"
   | "stale-cover"
   | "mermaid"
-  | "pilot"
+  | "adapter"
   | "skipped";
 
-/** One soundings result. */
+/** One check result. */
 export interface Finding {
   check: CheckId;
   severity: Severity;
@@ -106,20 +106,20 @@ export interface Finding {
   target?: string;
 }
 
-export interface PilotRef {
+export interface AdapterRef {
   name: string;
-  /** Semver range, for pilots resolved from the cache. */
+  /** Semver range, for adapters resolved from the cache. */
   range?: string;
   /** Explicit command, relative paths resolved against the repo root. */
   command?: string[];
 }
 
 export interface Config {
-  chartRoot: string;
-  pilots: PilotRef[];
+  mapRoot: string;
+  adapters: AdapterRef[];
   strict: boolean;
-  /** Globs of files that should be charted; others are never reported uncharted. */
+  /** Globs of files that should be mapped; others are never reported unmapped. */
   include: string[];
-  /** Globs excluded from charting entirely. */
+  /** Globs excluded from mapping entirely. */
   exclude: string[];
 }

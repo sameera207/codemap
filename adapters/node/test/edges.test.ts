@@ -5,7 +5,7 @@ import { extractSignatures } from "../src/signatures.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 
-describe("node pilot", () => {
+describe("node adapter", () => {
   it("extracts file and package edges with lines", () => {
     const { edges } = extractEdges(fixture, ["src/orders/checkout.ts", "src/shared/money.ts"]);
     expect(edges).toEqual([

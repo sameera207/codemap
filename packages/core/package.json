@@ -1,23 +1,23 @@
 {
-  "name": "@portolan/core",
+  "name": "@codemap/core",
   "version": "0.1.0",
-  "description": "Chart model, file format, renderer and soundings (the deterministic boundary checker).",
+  "description": "Map model, file format, renderer and checks (the deterministic boundary checker).",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc -p .",
     "test": "vitest run",
-    "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/portolan.mjs"
+    "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/codemap.mjs"
   },
   "dependencies": {
-    "@portolan/contract": "workspace:^",
+    "@codemap/contract": "workspace:^",
     "picomatch": "^4",
     "semver": "^7",
     "yaml": "^2"
   },
   "devDependencies": {
-    "@portolan/pilot-node": "workspace:^",
+    "@codemap/adapter-node": "workspace:^",
     "@types/picomatch": "^4.0.3",
     "@types/semver": "^7.8.0"
   },
@@ -28,6 +28,6 @@
     }
   },
   "bin": {
-    "portolan": "./dist/cli.js"
+    "codemap": "./dist/cli.js"
   }
 }

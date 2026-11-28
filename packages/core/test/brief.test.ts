@@ -11,7 +11,7 @@ const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.me
 let root: string;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "portolan-brief-"));
+  root = mkdtempSync(join(tmpdir(), "codemap-brief-"));
   cpSync(fixture, root, { recursive: true });
   createBox(root, {
     id: "billing",
@@ -27,12 +27,12 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("briefs", () => {
   it("maps every box, nesting, locations, lines and planned goals", () => {
-    const map = systemBrief(loadBriefInput(root));
-    expect(map).toContain("- **Billing** `billing` (PLANNED): Invoices for paid orders\n  code: `src/billing/**` (nothing there yet)");
-    expect(map).toContain("  goal: Generate an invoice when an order is paid. Orders calls it.");
-    expect(map).toContain("  - **Xero Adaptor** `billing/xero` (PLANNED)\n    code: location not decided yet (no covers)");
-    expect(map).toContain("code: `src/orders/**` (1 file) · uses: payments via ChargeCustomer");
-    expect(map).toContain("Planned, not built yet: `billing`, `billing/xero`.");
+    const overview = systemBrief(loadBriefInput(root));
+    expect(overview).toContain("- **Billing** `billing` (PLANNED): Invoices for paid orders\n  code: `src/billing/**` (nothing there yet)");
+    expect(overview).toContain("  goal: Generate an invoice when an order is paid. Orders calls it.");
+    expect(overview).toContain("  - **Xero Adaptor** `billing/xero` (PLANNED)\n    code: location not decided yet (no covers)");
+    expect(overview).toContain("code: `src/orders/**` (1 file) · uses: payments via ChargeCustomer");
+    expect(overview).toContain("Planned, not built yet: `billing`, `billing/xero`.");
   });
 
   it("briefs a planned box: goal, location, nested boxes, what it can use, rules", () => {
@@ -55,10 +55,10 @@ describe("briefs", () => {
   });
 
   it("finds boxes by ID or label", () => {
-    const { chart } = loadBriefInput(root);
-    expect(findBox(chart, "Xero Adaptor")?.id).toBe("billing/xero");
-    expect(findBox(chart, "BILLING")?.id).toBe("billing");
-    expect(findBox(chart, "nope")).toBeUndefined();
+    const { map } = loadBriefInput(root);
+    expect(findBox(map, "Xero Adaptor")?.id).toBe("billing/xero");
+    expect(findBox(map, "BILLING")?.id).toBe("billing");
+    expect(findBox(map, "nope")).toBeUndefined();
   });
 
   it("gives a file card: its box, dependencies with port operations, libraries, users", () => {
@@ -73,14 +73,14 @@ describe("briefs", () => {
     expect(billing.text).toContain("It's **planned, not built yet**. Build it only if the user asked");
   });
 
-  it("lists where each box's code lives for an uncharted path, and stays quiet outside the chart", () => {
+  it("lists where each box's code lives for an unmapped path, and stays quiet outside the map", () => {
     const card = (f: string) => fileBrief(loadBriefInput(root), loadConfig(root), f);
     const loose = card("src/reports/weekly.ts")!;
-    expect(loose.key).toBe("uncharted");
+    expect(loose.key).toBe("unmapped");
     expect(loose.text).toContain("isn't in any box");
     expect(loose.text).toContain("- **Orders** `orders`: `src/orders/**`");
     expect(loose.text).toContain("- **Xero Adaptor** `billing/xero` (planned): location not decided yet");
-    // fixtures/node-sample only charts src/**; the chart itself is excluded.
+    // fixtures/node-sample only maps src/**; the map itself is excluded.
     expect(card("README.md")).toBeUndefined();
     expect(card("docs/arch/orders/orders.md")).toBeUndefined();
   });

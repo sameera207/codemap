@@ -1,17 +1,17 @@
-# Guide: Where Portolan saves charts and mappings
+# Guide: Where Codemap saves maps and mappings
 
-Portolan stores everything as plain files in your repo, next to your code. Nothing is
-kept in a database or in the editor. If it isn't in git, it isn't part of the chart.
+Codemap stores everything as plain files in your repo, next to your code. Nothing is
+kept in a database or in the editor. If it isn't in git, it isn't part of the map.
 
 There are two locations, both at the repo root:
 
 | Location | What it holds | Who reads it |
 |---|---|---|
-| `docs/arch/` | **Charts**: boxes, file mappings, ports, rhumb lines, generated Mermaid | People (on GitHub, in PRs) and Portolan |
-| `.portolan/` | **Tool state**: config, layout, locks, baseline | Portolan, the rutter skill, CI |
+| `docs/arch/` | **Maps**: boxes, file mappings, ports, lines, generated Mermaid | People (on GitHub, in PRs) and Codemap |
+| `.codemap/` | **Tool state**: config, layout, locks, baseline | Codemap, the architecture skill, CI |
 
-Portolan never annotates or modifies your source files to record mappings. Mappings
-point *at* your code from the chart. The only code Portolan writes is **generated port
+Codemap never annotates or modifies your source files to record mappings. Mappings
+point *at* your code from the map. The only code Codemap writes is **generated port
 interfaces**, into a folder you choose.
 
 ---
@@ -21,11 +21,11 @@ interfaces**, into a folder you choose.
 ```
 your-rails-app/
 ├── app/  config/  db/  lib/  ...      ← your code, untouched
-│   └── ports/                         ← generated port interfaces (Portolan writes these)
+│   └── ports/                         ← generated port interfaces (Codemap writes these)
 │       └── charge_customer.rb
 │
-├── docs/arch/                         ← THE CHARTS
-│   ├── system.md                      ← top-level C4 view: all boxes + rhumb lines
+├── docs/arch/                         ← THE MAPS
+│   ├── system.md                      ← top-level C4 view: all boxes + lines
 │   ├── payments/
 │   │   ├── payments.md                ← box: kind, covers (file mapping), lines + Mermaid
 │   │   └── ports/
@@ -37,8 +37,8 @@ your-rails-app/
 │       └── fulfilment/
 │           └── fulfilment.md          ← nested box
 │
-└── .portolan/                         ← TOOL STATE
-    ├── config.yaml                    ← pilots (e.g. ruby@^1), strictness, chart root
+└── .codemap/                         ← TOOL STATE
+    ├── config.yaml                    ← adapters (e.g. ruby@^1), strictness, map root
     ├── layout.json                    ← box positions on the canvas
     ├── ports.lock                     ← approved port versions + hashes
     ├── baseline.json                  ← frozen legacy violations
@@ -48,13 +48,13 @@ your-rails-app/
 
 ---
 
-## `docs/arch/`: the charts
+## `docs/arch/`: the maps
 
 - **One folder per box.** The folder path is the box ID: `docs/arch/orders/fulfilment/`
   is box `orders/fulfilment`.
 - **Each box has a `.md` file** named after its folder. Its YAML frontmatter is the source
   of truth; below it, a Mermaid block is **generated** between
-  `<!-- portolan:generated:start -->` and `<!-- portolan:generated:end -->`. Anything else in
+  `<!-- codemap:generated:start -->` and `<!-- codemap:generated:end -->`. Anything else in
   the file (your notes) is preserved.
 - **`system.md`** is the top-level view that GitHub renders as the overview diagram.
 - **Ports** live in a `ports/` folder inside the box that owns them, one YAML file each.
@@ -66,7 +66,7 @@ In each box's frontmatter, under `covers`:
 ```yaml
 # docs/arch/payments/payments.md
 ---
-portolan: 1
+codemap: 1
 id: payments
 kind: component
 covers:
@@ -80,36 +80,36 @@ ports:
 
 Rules:
 - A file belongs to **at most one** box. Two boxes covering the same file is an error.
-- A file covered by **no** box is **uncharted** (shown in the editor's Uncharted bucket).
-- New files that match a box's globs are owned automatically. No chart change is needed.
+- A file covered by **no** box is **unmapped** (shown in the editor's Unmapped bucket).
+- New files that match a box's globs are owned automatically. No map change is needed.
 
-Edit mappings in the editor (Files tab, or drag from Uncharted) or directly in the
-frontmatter. Then run `portolan render` (the editor and the rutter skill do this for you).
+Edit mappings in the editor (Files tab, or drag from Unmapped) or directly in the
+frontmatter. Then run `codemap render` (the editor and the architecture skill do this for you).
 
 ---
 
-## `.portolan/`: tool state
+## `.codemap/`: tool state
 
 | File | Purpose | Commit? |
 |---|---|---|
-| `config.yaml` | Pilots and versions, strict mode, chart root, generated-interface folders | Yes |
+| `config.yaml` | Adapters and versions, strict mode, map root, generated-interface folders | Yes |
 | `layout.json` | Box x/y on the canvas. Kept separate so moving boxes doesn't show up as an architecture change | Yes |
-| `ports.lock` | Version + hash of each approved port contract. Changed only via `portolan approve` | Yes |
-| `baseline.json` | Legacy violations frozen by `portolan baseline`; they're reported but don't fail | Yes |
+| `ports.lock` | Version + hash of each approved port contract. Changed only via `codemap approve` | Yes |
+| `baseline.json` | Legacy violations frozen by `codemap baseline`; they're reported but don't fail | Yes |
 | `pending/plan.json` | Approved change plan handed from the editor to your Claude Code session | **No** |
 
 Add to `.gitignore`:
 
 ```gitignore
-.portolan/pending/
+.codemap/pending/
 ```
 
 ---
 
 ## Generated port interfaces
 
-When you define a port, Portolan generates an idiomatic interface for each language in the
-repo and marks it `GENERATED — edit in the chart`:
+When you define a port, Codemap generates an idiomatic interface for each language in the
+repo and marks it `GENERATED — edit in the map`:
 
 | Language | Default folder | Generates |
 |---|---|---|
@@ -118,32 +118,32 @@ repo and marks it `GENERATED — edit in the chart`:
 | Python | `<package>/ports/` | `Protocol` class |
 | Elixir | `lib/<app>/ports/` | `@behaviour` with `@callback` specs |
 
-These **are committed**. Soundings fail if one is edited by hand. Change the port in the
-chart instead.
+These **are committed**. Checks fail if one is edited by hand. Change the port in the
+map instead.
 
 ---
 
 ## Configuring locations
 
-Both the chart root and the interface folders are set in `.portolan/config.yaml`:
+Both the map root and the interface folders are set in `.codemap/config.yaml`:
 
 ```yaml
-portolan: 1
-chart_root: docs/arch            # e.g. "architecture" if you prefer
-pilots:
+codemap: 1
+map_root: docs/arch            # e.g. "architecture" if you prefer
+adapters:
   - ruby@^1.0
 generated_interfaces:
   ruby: { dir: app/ports, rbs: true }
   node: { dir: src/ports }
 ```
 
-`.portolan/` itself always lives at the repo root; that's how Portolan finds a repo.
+`.codemap/` itself always lives at the repo root; that's how Codemap finds a repo.
 
 ---
 
 ## In this repo (dogfooding)
 
-Portolan charts itself with the same layout:
+Codemap maps itself with the same layout:
 
 ```
 docs/arch/
@@ -152,9 +152,9 @@ docs/arch/
   contract/contract.md  covers: packages/contract/**
   plugin/plugin.md      covers: packages/plugin/**
   editor/editor.md      covers: apps/editor/**
-  pilots/node/node.md   covers: adapters/node/**
-.portolan/
-  config.yaml           pilots: [node]
+  adapters/node/node.md   covers: adapters/node/**
+.codemap/
+  config.yaml           adapters: [node]
 ```
 
 See [SPEC.md §4–5](../SPEC.md) for the full file formats.

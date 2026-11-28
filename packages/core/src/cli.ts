@@ -4,21 +4,21 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { boxBrief, fileBrief, findBox, loadBriefInput, systemBrief } from "./brief.js";
-import { loadChart } from "./chart.js";
+import { loadMap } from "./map.js";
 import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
-import { resolvePilot } from "./pilots.js";
-import { renderChart, writeRendered } from "./render.js";
-import { analyze, whichBox, type Analysis } from "./soundings.js";
+import { resolveAdapter } from "./adapters.js";
+import { renderMap, writeRendered } from "./render.js";
+import { analyze, whichBox, type Analysis } from "./analyze.js";
 import type { Finding } from "./types.js";
 import { VERSION } from "./version.js";
 
-const HELP = `portolan ${VERSION} — chart your codebase
+const HELP = `codemap ${VERSION} — map your codebase
 
-Usage: portolan <command> [options]
+Usage: codemap <command> [options]
 
 Commands:
-  check              Run soundings (exit 1 on errors)
+  check              Run checks (exit 1 on errors)
     --changed          only files changed vs HEAD (plus untracked)
     --files <f...>     only these files
     --strict           warnings fail too (except boxes with dragons)
@@ -26,19 +26,19 @@ Commands:
   render             Regenerate every Mermaid block
     --check            don't write; exit 1 if anything is out of date
   which <file>       Print the box that owns a file
-  chart              Print the full analysis as JSON (chart, ownership, edges, findings)
-  brief [box]        Print the chart as markdown for planners and agents: a map of every box,
+  map                Print the full analysis as JSON (map, ownership, edges, findings)
+  brief [box]        Print the map as markdown for planners and agents: a map of every box,
                      or one box's goal, location, ports, dependencies and rules (ID or label)
     --out <file>       write it to a file instead
     --list             list boxes (id, label, status); with --format json for scripts
     --file <path>      a short card for a file: its box, what it may depend on, who uses it
                        (or, if no box covers it, where each box's code lives); --format json
-  pilots             Show configured pilots and where they resolve
-  init               Create .portolan/config.yaml and docs/arch/system.md
+  adapters           Show configured adapters and where they resolve
+  init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
 
 Options:
-  --repo <dir>       Repo root (default: nearest directory with .portolan/)
+  --repo <dir>       Repo root (default: nearest directory with .codemap/)
 `;
 
 interface Args {
@@ -77,7 +77,7 @@ function repoRoot(args: Args): string {
   const explicit = flag(args, "repo");
   const root = explicit ? resolve(explicit) : findRepoRoot();
   if (!root || !existsSync(join(root, STATE_DIR))) {
-    console.error(`portolan: not a Portolan repo (no ${STATE_DIR}/ here or above). Run \`portolan init\`.`);
+    console.error(`codemap: not a Codemap repo (no ${STATE_DIR}/ here or above). Run \`codemap init\`.`);
     process.exit(2);
   }
   return root;
@@ -104,8 +104,8 @@ function printText(a: Analysis): void {
     for (const f of fs.slice(0, MAX_PER_CHECK)) console.log(`  ${f.message}`);
     if (fs.length > MAX_PER_CHECK) console.log(`  … and ${fs.length - MAX_PER_CHECK} more`);
   }
-  const scope = a.scope ? `${a.scope.length} changed file(s)` : `${a.chart.boxes.length} boxes`;
-  const verdict = errors.length ? "✖ soundings failed" : "✔ soundings clear";
+  const scope = a.scope ? `${a.scope.length} changed file(s)` : `${a.map.boxes.length} boxes`;
+  const verdict = errors.length ? "✖ checks failed" : "✔ checks clear";
   console.log(`${verdict}: ${errors.length} error(s), ${warnings.length} warning(s) · ${scope} · ${a.edges.length} references · ${a.durationMs}ms`);
 }
 
@@ -118,7 +118,7 @@ async function check(args: Args): Promise<number> {
   }
   if (files && files.length === 0) {
     if (flag(args, "format") === "json") console.log(JSON.stringify({ ok: true, findings: [], scope: [] }));
-    else console.log("✔ soundings clear: nothing changed");
+    else console.log("✔ checks clear: nothing changed");
     return 0;
   }
   const a = await analyze(root, { files, strict: args.flags.has("strict") || undefined });
@@ -132,9 +132,9 @@ async function check(args: Args): Promise<number> {
 function render(args: Args): number {
   const root = repoRoot(args);
   const config = loadConfig(root);
-  const { chart, findings } = loadChart(root, config.chartRoot);
+  const { map, findings } = loadMap(root, config.mapRoot);
   for (const f of findings.filter((f) => f.severity === "error")) console.error(`✖ ${f.check}: ${f.file ?? ""} ${f.message}`);
-  const rendered = renderChart(root, chart);
+  const rendered = renderMap(root, map);
   if (args.flags.has("check")) {
     const stale = rendered.filter((r) => r.before !== r.after);
     for (const r of stale) console.log(`out of date: ${r.file}`);
@@ -151,30 +151,30 @@ async function which(args: Args): Promise<number> {
   const root = repoRoot(args);
   const file = args.positional[0] ? toRepoPath(root, args.positional[0]) : undefined;
   if (!file) {
-    console.error("usage: portolan which <file>");
+    console.error("usage: codemap which <file>");
     return 2;
   }
   const config = loadConfig(root);
-  const { chart } = loadChart(root, config.chartRoot);
+  const { map } = loadMap(root, config.mapRoot);
   const { resolveOwnership } = await import("./ownership.js");
-  const { owner } = resolveOwnership(chart, [file], config);
+  const { owner } = resolveOwnership(map, [file], config);
   const box = owner.get(file);
-  console.log(box ?? "(uncharted)");
+  console.log(box ?? "(unmapped)");
   return box ? 0 : 1;
 }
 
-async function chart(args: Args): Promise<number> {
+async function map(args: Args): Promise<number> {
   const a = await analyze(repoRoot(args));
   console.log(JSON.stringify(a, null, 2));
   return 0;
 }
 
-function pilots(args: Args): number {
+function adapters(args: Args): number {
   const root = repoRoot(args);
   const config = loadConfig(root);
-  if (!config.pilots.length) console.log("no pilots configured");
-  for (const ref of config.pilots) {
-    const r = resolvePilot(root, ref);
+  if (!config.adapters.length) console.log("no adapters configured");
+  for (const ref of config.adapters) {
+    const r = resolveAdapter(root, ref);
     const name = `${ref.name}${ref.range ? `@${ref.range}` : ""}`;
     console.log(r ? `${name} → ${r.command.join(" ")} (${r.source})` : `${name} → not installed`);
   }
@@ -186,10 +186,10 @@ function init(args: Args): number {
   const configPath = join(root, CONFIG_FILE);
   if (!existsSync(configPath)) {
     mkdirSync(join(root, STATE_DIR), { recursive: true });
-    const pilots = existsSync(join(root, "package.json")) ? ["node@^0.1"] : [];
+    const adapters = existsSync(join(root, "package.json")) ? ["node@^0.1"] : [];
     writeFileSync(
       configPath,
-      `portolan: 1\nchart_root: docs/arch\npilots:\n${pilots.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
+      `codemap: 1\nmap_root: docs/arch\nadapters:\n${adapters.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
     );
     console.log(`created ${CONFIG_FILE}`);
   }
@@ -200,15 +200,15 @@ function init(args: Args): number {
     writeFileSync(gitignore, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${ignoreLine}\n`);
   }
   const config = loadConfig(root);
-  const changed = writeRendered(root, renderChart(root, loadChart(root, config.chartRoot).chart));
+  const changed = writeRendered(root, renderMap(root, loadMap(root, config.mapRoot).map));
   for (const f of changed) console.log(`rendered ${f}`);
   return 0;
 }
 
 /** Where `install:local` recorded the editor checkout. */
 function editorDir(): string | undefined {
-  if (process.env.PORTOLAN_EDITOR) return process.env.PORTOLAN_EDITOR;
-  const home = process.env.PORTOLAN_HOME ?? join(homedir(), ".portolan");
+  if (process.env.CODEMAP_EDITOR) return process.env.CODEMAP_EDITOR;
+  const home = process.env.CODEMAP_HOME ?? join(homedir(), ".codemap");
   const pointer = join(home, "editor-path");
   return existsSync(pointer) ? readFileSync(pointer, "utf8").trim() : undefined;
 }
@@ -218,7 +218,7 @@ function open(args: Args): number {
   const dir = editorDir();
   const electron = dir && join(dir, "node_modules", ".bin", "electron");
   if (!dir || !electron || !existsSync(electron)) {
-    console.error("portolan: editor not installed. Run `pnpm install:local` in the Portolan checkout, or set PORTOLAN_EDITOR.");
+    console.error("codemap: editor not installed. Run `pnpm install:local` in the Codemap checkout, or set CODEMAP_EDITOR.");
     return 2;
   }
   const child = spawn(electron, [dir, "--repo", root], { detached: true, stdio: "ignore" });
@@ -239,7 +239,7 @@ async function brief(args: Args): Promise<number> {
     return 0;
   }
   if (args.flags.has("list")) {
-    const boxes = input.chart.boxes.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
+    const boxes = input.map.boxes.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
     if (flag(args, "format") === "json") console.log(JSON.stringify(boxes));
     else for (const b of boxes) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
     return 0;
@@ -247,9 +247,9 @@ async function brief(args: Args): Promise<number> {
   const ref = args.positional[0];
   let text: string;
   if (ref) {
-    const box = findBox(input.chart, ref);
+    const box = findBox(input.map, ref);
     if (!box) {
-      console.error(`portolan: no box ${ref}. Boxes: ${input.chart.boxes.map((b) => b.id).join(", ")}`);
+      console.error(`codemap: no box ${ref}. Boxes: ${input.map.boxes.map((b) => b.id).join(", ")}`);
       return 2;
     }
     text = boxBrief(input, box.id);
@@ -276,12 +276,12 @@ async function main(argv: string[]): Promise<number> {
       return render(args);
     case "which":
       return which(args);
-    case "chart":
-      return chart(args);
+    case "map":
+      return map(args);
     case "brief":
       return brief(args);
-    case "pilots":
-      return pilots(args);
+    case "adapters":
+      return adapters(args);
     case "init":
       return init(args);
     case "open":
@@ -291,7 +291,7 @@ async function main(argv: string[]): Promise<number> {
       console.log(HELP);
       return 0;
     default:
-      console.error(`portolan: unknown command ${args.command}\n\n${HELP}`);
+      console.error(`codemap: unknown command ${args.command}\n\n${HELP}`);
       return 2;
   }
 }
@@ -299,7 +299,7 @@ async function main(argv: string[]): Promise<number> {
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (e: Error) => {
-    console.error(`portolan: ${e.message}`);
+    console.error(`codemap: ${e.message}`);
     process.exit(2);
   },
 );

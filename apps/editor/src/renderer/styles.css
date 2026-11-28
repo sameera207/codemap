@@ -9,7 +9,7 @@
   --ok: #1f7a4d;
   --error: #c62828;
   --warning: #b26a00;
-  --drift: #1d5fa8;
+  --nonbreaking: #1d5fa8;
   --dragons-bg: #fff4e5;
   --dragons: #d97706;
   --line: #5b6470;
@@ -32,7 +32,7 @@
     --ok: #4cc38a;
     --error: #ff6b6b;
     --warning: #f0b24a;
-    --drift: #6aa5ec;
+    --nonbreaking: #6aa5ec;
     --dragons-bg: #3a2a12;
     --dragons: #f0a43a;
     --line: #aab2bd;
@@ -228,7 +228,7 @@ button.chip {
 .dot-error {
   background: var(--error);
 }
-.uncharted .file {
+.unmapped .file {
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -400,7 +400,7 @@ button.chip {
   border: 0;
 }
 
-/* Rhumb lines */
+/* Lines */
 .line .react-flow__edge-path {
   stroke: var(--line);
 }
@@ -584,7 +584,7 @@ ul.lines,
 ul.file-list,
 ul.refs,
 ul.findings,
-ul.pilots {
+ul.adapters {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -592,7 +592,7 @@ ul.pilots {
 .covers li,
 .lines li,
 .refs li,
-.pilots li {
+.adapters li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -774,7 +774,7 @@ ul.pilots {
   padding-left: 0;
   border: 0;
 }
-.uncharted-actions {
+.unmapped-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

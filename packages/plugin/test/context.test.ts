@@ -19,7 +19,7 @@ function runHook(mode: string, input: object) {
   const r = spawnSync(process.execPath, [hook, mode], {
     input: JSON.stringify(input),
     encoding: "utf8",
-    env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: root },
+    env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: root },
   });
   return { code: r.status, stdout: r.stdout, context: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : undefined };
 }
@@ -30,21 +30,21 @@ function ask(prompt: string, sessionId: string) {
 }
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "portolan-context-"));
+  root = mkdtempSync(join(tmpdir(), "codemap-context-"));
   cpSync(fixture, root, { recursive: true });
   mkdirSync(join(root, "docs/arch/billing"));
   writeFileSync(
     join(root, "docs/arch/billing/billing.md"),
-    '---\nportolan: 1\nid: billing\nlabel: Billing\nstatus: planned\ngoal: Invoice paid orders\ncovers: ["src/billing/**"]\n---\n\n# Billing\n',
+    '---\ncodemap: 1\nid: billing\nlabel: Billing\nstatus: planned\ngoal: Invoice paid orders\ncovers: ["src/billing/**"]\n---\n\n# Billing\n',
   );
 });
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
-  for (const id of used) rmSync(join(tmpdir(), `portolan-context-${id}.json`), { force: true });
+  for (const id of used) rmSync(join(tmpdir(), `codemap-context-${id}.json`), { force: true });
 });
 
 describe("context hook", () => {
-  it("starts a session with just an index of the boxes, not the whole chart", () => {
+  it("starts a session with just an index of the boxes, not the whole map", () => {
     const s = session("index");
     used.push(s);
     const r = runHook("session", { session_id: s });
@@ -52,7 +52,7 @@ describe("context hook", () => {
     const text: string = r.context.additionalContext;
     expect(text).toContain("`orders`, `payments`");
     expect(text).toContain("Planned, not built yet: `billing`.");
-    expect(text).toContain("`portolan brief <box>`");
+    expect(text).toContain("`codemap brief <box>`");
     expect(text).not.toContain("src/orders/**");
     expect(text.length).toBeLessThan(800);
   });
@@ -86,8 +86,8 @@ describe("context hook", () => {
     expect(ask("see https://example.com/src/orders/x", session("url"))).toMatchObject({ code: 0, stdout: "" });
   });
 
-  it("does nothing outside a Portolan repo", () => {
-    const r = spawnSync(process.execPath, [hook, "session"], { input: "{}", encoding: "utf8", env: { ...process.env, PORTOLAN_BIN: cli, CLAUDE_PROJECT_DIR: tmpdir() } });
+  it("does nothing outside a Codemap repo", () => {
+    const r = spawnSync(process.execPath, [hook, "session"], { input: "{}", encoding: "utf8", env: { ...process.env, CODEMAP_BIN: cli, CLAUDE_PROJECT_DIR: tmpdir() } });
     expect(r.stdout).toBe("");
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Analysis, BoxKind } from "@portolan/core";
+import type { Analysis, BoxKind } from "@codemap/core";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
 
@@ -57,7 +57,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     if (!name) return setIdProblem(undefined);
     let live = true;
     const t = setTimeout(() => {
-      void window.portolan.checkNewBoxId(id).then((p) => live && setIdProblem(p));
+      void window.codemap.checkNewBoxId(id).then((p) => live && setIdProblem(p));
     }, ID_DEBOUNCE_MS);
     return () => {
       live = false;
@@ -71,7 +71,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.portolan.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
+      await window.codemap.createBox({ id, label, kind, description, covers, ...(planned ? { status: "planned" as const, goal } : {}) });
       onCreated(id);
     } catch (e) {
       setError(errorText(e));
@@ -113,7 +113,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
                 <label htmlFor="nb-parent">Inside</label>
                 <select id="nb-parent" value={parent} onChange={(e) => setParent(e.target.value)} disabled={saving}>
                   <option value="">Top level</option>
-                  {analysis.chart.boxes.map((b) => (
+                  {analysis.map.boxes.map((b) => (
                     <option key={b.id} value={b.id}>
                       {"  ".repeat(b.id.split("/").length - 1)}
                       {b.label}
@@ -135,7 +135,7 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             <label htmlFor="nb-id">ID</label>
             <div className="id-input">
               <span className="id-prefix">
-                {analysis.config.chartRoot}/{parent ? `${parent}/` : ""}
+                {analysis.config.mapRoot}/{parent ? `${parent}/` : ""}
               </span>
               <input
                 id="nb-id"
@@ -148,14 +148,14 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
               />
             </div>
             <div className={idProblem ? "text-error field-note" : "field-note"}>
-              {idProblem ?? "The folder name for the box. Rhumb lines refer to it, so it doesn't change when you rename the box."}
+              {idProblem ?? "The folder name for the box. Lines refer to it, so it doesn't change when you rename the box."}
             </div>
             <label htmlFor="nb-desc">Description</label>
             <input id="nb-desc" value={description} placeholder="One line: what this box is for" onChange={(e) => setDescription(e.target.value)} disabled={saving} />
             <label className="check-row">
               <input type="checkbox" checked={planned} onChange={(e) => setPlanned(e.target.checked)} disabled={saving} />
               <span>
-                <b>Planned</b>: not built yet. Claude builds it from the goal with <code>/portolan:build</code>.
+                <b>Planned</b>: not built yet. Claude builds it from the goal with <code>/codemap:build</code>.
               </span>
             </label>
             {planned && (
@@ -178,9 +178,9 @@ export function NewBoxDialog({ analysis, seed, onClose, onCreated }: Props) {
             covers={covers}
             onChange={setCovers}
             boxId={id || undefined}
-            uncharted={analysis.uncharted}
+            unmapped={analysis.unmapped}
             disabled={saving}
-            labels={Object.fromEntries(analysis.chart.boxes.map((b) => [b.id, b.label]))}
+            labels={Object.fromEntries(analysis.map.boxes.map((b) => [b.id, b.label]))}
             onNestInside={setParent}
           />
         </div>

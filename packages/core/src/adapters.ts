@@ -10,16 +10,16 @@ import {
   type DescribeOutput,
   type Edge,
   type Signature,
-} from "@portolan/contract";
-import type { PilotRef } from "./types.js";
+} from "@codemap/contract";
+import type { AdapterRef } from "./types.js";
 
-/** Global pilot cache, shared across repos (D15): `~/.portolan/pilots/<lang>@<version>/`. */
-export function pilotCacheDir(): string {
-  return process.env.PORTOLAN_HOME ? join(process.env.PORTOLAN_HOME, "pilots") : join(homedir(), ".portolan", "pilots");
+/** Global adapter cache, shared across repos (D15): `~/.codemap/adapters/<lang>@<version>/`. */
+export function adapterCacheDir(): string {
+  return process.env.CODEMAP_HOME ? join(process.env.CODEMAP_HOME, "adapters") : join(homedir(), ".codemap", "adapters");
 }
 
-export interface ResolvedPilot {
-  ref: PilotRef;
+export interface ResolvedAdapter {
+  ref: AdapterRef;
   command: string[];
   source: "config" | "cache" | "node_modules" | "path";
 }
@@ -29,8 +29,8 @@ function entryCommand(path: string): string[] {
   return /\.(c|m)?js$/.test(path) ? [process.execPath, path] : [path];
 }
 
-function fromCache(ref: PilotRef): string[] | undefined {
-  const dir = pilotCacheDir();
+function fromCache(ref: AdapterRef): string[] | undefined {
+  const dir = adapterCacheDir();
   if (!existsSync(dir)) return undefined;
   const versions = readdirSync(dir)
     .filter((d) => d.startsWith(`${ref.name}@`))
@@ -39,7 +39,7 @@ function fromCache(ref: PilotRef): string[] | undefined {
   const version = maxSatisfying(versions, ref.range ?? "*");
   if (!version) return undefined;
   const base = join(dir, `${ref.name}@${version}`);
-  for (const entry of [`bin/portolan-pilot-${ref.name}`, "pilot.mjs", "pilot.js"]) {
+  for (const entry of [`bin/codemap-adapter-${ref.name}`, "adapter.mjs", "adapter.js"]) {
     if (existsSync(join(base, entry))) return entryCommand(join(base, entry));
   }
   return undefined;
@@ -52,7 +52,7 @@ function onPath(name: string): string | undefined {
   return undefined;
 }
 
-export function resolvePilot(root: string, ref: PilotRef): ResolvedPilot | undefined {
+export function resolveAdapter(root: string, ref: AdapterRef): ResolvedAdapter | undefined {
   if (ref.command?.length) {
     const [exe, ...args] = ref.command;
     const path = exe.startsWith(".") || exe.includes("/") ? (isAbsolute(exe) ? exe : join(root, exe)) : exe;
@@ -60,7 +60,7 @@ export function resolvePilot(root: string, ref: PilotRef): ResolvedPilot | undef
   }
   const cached = fromCache(ref);
   if (cached) return { ref, command: cached, source: "cache" };
-  const bin = `portolan-pilot-${ref.name}`;
+  const bin = `codemap-adapter-${ref.name}`;
   const local = join(root, "node_modules", ".bin", bin);
   if (existsSync(local)) return { ref, command: [local], source: "node_modules" };
   const global = onPath(bin);
@@ -68,12 +68,12 @@ export function resolvePilot(root: string, ref: PilotRef): ResolvedPilot | undef
   return undefined;
 }
 
-export class PilotError extends Error {}
+export class AdapterError extends Error {}
 
-const TIMEOUT_MS = Number(process.env.PORTOLAN_PILOT_TIMEOUT_MS ?? 120_000);
+const TIMEOUT_MS = Number(process.env.CODEMAP_ADAPTER_TIMEOUT_MS ?? 120_000);
 
-function run(pilot: ResolvedPilot, args: string[], cwd: string): Promise<unknown> {
-  const [exe, ...pre] = pilot.command;
+function run(adapter: ResolvedAdapter, args: string[], cwd: string): Promise<unknown> {
+  const [exe, ...pre] = adapter.command;
   return new Promise((resolve, reject) => {
     // Inside Electron (the editor), process.execPath is Electron itself; make it behave as Node.
     const env = process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env;
@@ -82,35 +82,35 @@ function run(pilot: ResolvedPilot, args: string[], cwd: string): Promise<unknown
     const err: Buffer[] = [];
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(new PilotError(`pilot ${pilot.ref.name} timed out after ${TIMEOUT_MS}ms running ${args[0]}`));
+      reject(new AdapterError(`adapter ${adapter.ref.name} timed out after ${TIMEOUT_MS}ms running ${args[0]}`));
     }, TIMEOUT_MS);
     child.stdout.on("data", (d: Buffer) => out.push(d));
     child.stderr.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => {
       clearTimeout(timer);
-      reject(new PilotError(`pilot ${pilot.ref.name} failed to start: ${e.message}`));
+      reject(new AdapterError(`adapter ${adapter.ref.name} failed to start: ${e.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
         const msg = Buffer.concat(err).toString().trim().split("\n").slice(-3).join(" ");
-        return reject(new PilotError(`pilot ${pilot.ref.name} ${args[0]} exited with ${code}${msg ? `: ${msg}` : ""}`));
+        return reject(new AdapterError(`adapter ${adapter.ref.name} ${args[0]} exited with ${code}${msg ? `: ${msg}` : ""}`));
       }
       try {
         resolve(JSON.parse(Buffer.concat(out).toString()));
       } catch {
-        reject(new PilotError(`pilot ${pilot.ref.name} ${args[0]} did not print JSON`));
+        reject(new AdapterError(`adapter ${adapter.ref.name} ${args[0]} did not print JSON`));
       }
     });
   });
 }
 
-/** A pilot process wrapper: every output is validated against `@portolan/contract`. */
-export class Pilot {
+/** A adapter process wrapper: every output is validated against `@codemap/contract`. */
+export class Adapter {
   private described?: DescribeOutput;
 
   constructor(
-    readonly resolved: ResolvedPilot,
+    readonly resolved: ResolvedAdapter,
     private readonly root: string,
   ) {}
 

@@ -1,24 +1,24 @@
-import type { DescribeOutput, Edge } from "@portolan/contract";
-import { loadChart } from "./chart.js";
+import type { DescribeOutput, Edge } from "@codemap/contract";
+import { loadMap } from "./map.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles } from "./files.js";
 import { isAncestor, related, resolveOwnership } from "./ownership.js";
-import { Pilot, resolvePilot } from "./pilots.js";
-import { mermaidFindings, renderChart } from "./render.js";
-import type { Box, Chart, Config, Finding } from "./types.js";
+import { Adapter, resolveAdapter } from "./adapters.js";
+import { mermaidFindings, renderMap } from "./render.js";
+import type { Box, CodeMap, Config, Finding } from "./types.js";
 
-/** An actual dependency between two boxes, aggregated from pilot edges. */
+/** An actual dependency between two boxes, aggregated from adapter edges. */
 export interface ObservedLine {
   from: string;
   to: string;
   /** Number of references (drawn as line thickness). */
   count: number;
-  /** True when a rhumb line allows it. */
+  /** True when a line allows it. */
   declared: boolean;
   refs: { from: string; to: string; line: number; kind: Edge["kind"] }[];
 }
 
-export interface PilotStatus {
+export interface AdapterStatus {
   name: string;
   source?: string;
   describe?: DescribeOutput;
@@ -28,13 +28,13 @@ export interface PilotStatus {
 export interface Analysis {
   root: string;
   config: Config;
-  chart: Chart;
+  map: CodeMap;
   filesByBox: Record<string, string[]>;
-  uncharted: string[];
+  unmapped: string[];
   edges: Edge[];
   observed: ObservedLine[];
   findings: Finding[];
-  pilots: PilotStatus[];
+  adapters: AdapterStatus[];
   /** Files the check was scoped to (`--changed` / `--files`); undefined for a full check. */
   scope?: string[];
   durationMs: number;
@@ -46,8 +46,8 @@ export interface AnalyzeOptions {
   strict?: boolean;
 }
 
-function lineAllows(chart: Chart, from: string, to: string): boolean {
-  return chart.lines.some(
+function lineAllows(map: CodeMap, from: string, to: string): boolean {
+  return map.lines.some(
     (l) => (l.from === from || isAncestor(l.from, from)) && (l.to === to || isAncestor(l.to, to)),
   );
 }
@@ -68,22 +68,22 @@ async function collectEdges(
   config: Config,
   scope: string[] | undefined,
   findings: Finding[],
-): Promise<{ edges: Edge[]; pilots: PilotStatus[] }> {
+): Promise<{ edges: Edge[]; adapters: AdapterStatus[] }> {
   const edges: Edge[] = [];
-  const pilots: PilotStatus[] = [];
-  for (const ref of config.pilots) {
-    const resolved = resolvePilot(root, ref);
+  const adapters: AdapterStatus[] = [];
+  for (const ref of config.adapters) {
+    const resolved = resolveAdapter(root, ref);
     if (!resolved) {
-      const error = `pilot ${ref.name}${ref.range ? `@${ref.range}` : ""} is not installed`;
-      pilots.push({ name: ref.name, error });
-      findings.push({ check: "pilot", severity: "warning", message: `${error}; reference checks for it were skipped` });
+      const error = `adapter ${ref.name}${ref.range ? `@${ref.range}` : ""} is not installed`;
+      adapters.push({ name: ref.name, error });
+      findings.push({ check: "adapter", severity: "warning", message: `${error}; reference checks for it were skipped` });
       continue;
     }
-    const pilot = new Pilot(resolved, root);
-    const status: PilotStatus = { name: ref.name, source: resolved.source };
-    pilots.push(status);
+    const adapter = new Adapter(resolved, root);
+    const status: AdapterStatus = { name: ref.name, source: resolved.source };
+    adapters.push(status);
     try {
-      status.describe = await pilot.describe();
+      status.describe = await adapter.describe();
       if (!status.describe.commands.includes("edges")) continue;
       let files = scope;
       if (files && status.describe.extensions) {
@@ -91,45 +91,45 @@ async function collectEdges(
         files = files.filter((f) => exts.some((e) => f.endsWith(e)));
       }
       if (files && files.length === 0) continue;
-      edges.push(...(await pilot.edges(files)));
+      edges.push(...(await adapter.edges(files)));
     } catch (e) {
       status.error = (e as Error).message;
-      findings.push({ check: "pilot", severity: "error", message: status.error });
+      findings.push({ check: "adapter", severity: "error", message: status.error });
     }
   }
-  if (config.pilots.length === 0) {
-    findings.push({ check: "skipped", severity: "warning", message: "no pilots configured in .portolan/config.yaml; boundary checks skipped" });
-  } else if (!pilots.some((p) => p.describe?.commands.includes("edges"))) {
-    findings.push({ check: "skipped", severity: "warning", message: "no pilot serves `edges`; boundary checks skipped" });
+  if (config.adapters.length === 0) {
+    findings.push({ check: "skipped", severity: "warning", message: "no adapters configured in .codemap/config.yaml; boundary checks skipped" });
+  } else if (!adapters.some((p) => p.describe?.commands.includes("edges"))) {
+    findings.push({ check: "skipped", severity: "warning", message: "no adapter serves `edges`; boundary checks skipped" });
   }
-  return { edges, pilots };
+  return { edges, adapters };
 }
 
 /**
- * Soundings (SPEC §7): load the chart, resolve ownership, ask pilots for references and compare.
+ * Checks (SPEC §7): load the map, resolve ownership, ask adapters for references and compare.
  * Deterministic: same verdict for a human, an agent and CI.
  */
 export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<Analysis> {
   const started = Date.now();
   const config = loadConfig(root);
-  const { chart, findings } = loadChart(root, config.chartRoot);
+  const { map, findings } = loadMap(root, config.mapRoot);
 
-  // A chart or config change can affect every file, so it forces a full check.
+  // A map or config change can affect every file, so it forces a full check.
   let scope = opts.files;
-  if (scope?.some((f) => f.startsWith(config.chartRoot + "/") || f.startsWith(STATE_DIR + "/"))) scope = undefined;
+  if (scope?.some((f) => f.startsWith(config.mapRoot + "/") || f.startsWith(STATE_DIR + "/"))) scope = undefined;
   const inScope = scope ? new Set(scope) : undefined;
 
   const files = listRepoFiles(root);
-  const ownership = resolveOwnership(chart, files, config);
+  const ownership = resolveOwnership(map, files, config);
   for (const f of ownership.findings) {
     if (!inScope) findings.push(f);
-    else if ((f.check === "overlap" || f.check === "uncharted") && f.file && inScope.has(f.file)) findings.push(f);
+    else if ((f.check === "overlap" || f.check === "unmapped") && f.file && inScope.has(f.file)) findings.push(f);
   }
 
-  const { edges, pilots } = await collectEdges(root, config, scope, findings);
-  const byId = new Map(chart.boxes.map((b) => [b.id, b]));
+  const { edges, adapters } = await collectEdges(root, config, scope, findings);
+  const byId = new Map(map.boxes.map((b) => [b.id, b]));
   const observed = new Map<string, ObservedLine>();
-  const externals = chart.boxes.filter((b) => b.kind === "external");
+  const externals = map.boxes.filter((b) => b.kind === "external");
 
   for (const e of edges) {
     const fromBox = ownership.owner.get(e.from);
@@ -156,7 +156,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     const toBox = e.to ? ownership.owner.get(e.to) : undefined;
     if (!toBox || related(fromBox, toBox)) continue;
     const target = byId.get(toBox)!;
-    const declared = target.kind === "library" || lineAllows(chart, fromBox, toBox);
+    const declared = target.kind === "library" || lineAllows(map, fromBox, toBox);
 
     const key = `${fromBox}\0${toBox}`;
     const o = observed.get(key) ?? { from: fromBox, to: toBox, count: 0, declared, refs: [] };
@@ -182,12 +182,12 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         line: e.line,
         box: fromBox,
         target: toBox,
-        message: `${e.from}:${e.line} references ${e.to}, but there is no rhumb line ${fromBox} → ${toBox}`,
+        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${fromBox} → ${toBox}`,
       });
     }
   }
 
-  findings.push(...mermaidFindings(renderChart(root, chart)));
+  findings.push(...mermaidFindings(renderMap(root, map)));
 
   if (opts.strict ?? config.strict) {
     for (const f of findings) {
@@ -199,13 +199,13 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
   return {
     root,
     config,
-    chart,
+    map,
     filesByBox: Object.fromEntries(ownership.filesByBox),
-    uncharted: ownership.uncharted,
+    unmapped: ownership.unmapped,
     edges,
     observed: [...observed.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to)),
     findings,
-    pilots,
+    adapters,
     scope,
     durationMs: Date.now() - started,
   };

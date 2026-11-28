@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import type { Config, PilotRef } from "./types.js";
+import type { Config, AdapterRef } from "./types.js";
 
-export const STATE_DIR = ".portolan";
+export const STATE_DIR = ".codemap";
 export const CONFIG_FILE = `${STATE_DIR}/config.yaml`;
 
-/** Walk up from `start` to the directory holding `.portolan/` (that's how Portolan finds a repo). */
+/** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {
   let dir = resolve(start);
   for (;;) {
@@ -18,7 +18,7 @@ export function findRepoRoot(start: string = process.cwd()): string | undefined 
 }
 
 /** `node@^1.0` → `{ name: "node", range: "^1.0" }`. */
-export function parsePilotRef(entry: unknown): PilotRef {
+export function parseAdapterRef(entry: unknown): AdapterRef {
   if (typeof entry === "string") {
     const at = entry.lastIndexOf("@");
     if (at > 0) return { name: entry.slice(0, at), range: entry.slice(at + 1) };
@@ -29,7 +29,7 @@ export function parsePilotRef(entry: unknown): PilotRef {
     const command = typeof e.command === "string" ? e.command.split(/\s+/).filter(Boolean) : e.command;
     return { name: e.name, range: e.version, command };
   }
-  throw new Error(`invalid pilot entry: ${JSON.stringify(entry)}`);
+  throw new Error(`invalid adapter entry: ${JSON.stringify(entry)}`);
 }
 
 function stringList(v: unknown, key: string): string[] | undefined {
@@ -45,16 +45,16 @@ export function loadConfig(root: string): Config {
   const raw = existsSync(path) ? (parseYaml(readFileSync(path, "utf8")) ?? {}) : {};
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${CONFIG_FILE} must be a YAML mapping`);
   const c = raw as Record<string, unknown>;
-  if (c.portolan !== undefined && c.portolan !== 1) {
-    throw new Error(`${CONFIG_FILE}: unsupported format version ${String(c.portolan)}`);
+  if (c.codemap !== undefined && c.codemap !== 1) {
+    throw new Error(`${CONFIG_FILE}: unsupported format version ${String(c.codemap)}`);
   }
-  const chartRoot = typeof c.chart_root === "string" ? c.chart_root.replace(/\/+$/, "") : "docs/arch";
-  const pilots = Array.isArray(c.pilots) ? c.pilots.map(parsePilotRef) : [];
+  const mapRoot = typeof c.map_root === "string" ? c.map_root.replace(/\/+$/, "") : "docs/arch";
+  const adapters = Array.isArray(c.adapters) ? c.adapters.map(parseAdapterRef) : [];
   return {
-    chartRoot,
-    pilots,
+    mapRoot,
+    adapters,
     strict: c.strict === true,
     include: stringList(c.include, "include") ?? ["**/*"],
-    exclude: [chartRoot + "/**", `${STATE_DIR}/**`, ...(stringList(c.exclude, "exclude") ?? [])],
+    exclude: [mapRoot + "/**", `${STATE_DIR}/**`, ...(stringList(c.exclude, "exclude") ?? [])],
   };
 }

@@ -1,24 +1,24 @@
 /**
- * The pilot contract: what a language adapter prints on stdout for each command.
+ * The adapter contract: what a language adapter prints on stdout for each command.
  *
- * Pilots are executables in any language, so the JSON schemas in `schemas/` are the
+ * Adapters are executables in any language, so the JSON schemas in `schemas/` are the
  * normative definition. The types and validators here mirror them for TypeScript callers.
  */
 
-/** Contract version that pilots declare support for. */
+/** Contract version that adapters declare support for. */
 export const CONTRACT_VERSION = 1;
 
-export const PILOT_COMMANDS = ["edges", "signatures", "routes", "tables", "messages"] as const;
-export type PilotCommand = (typeof PILOT_COMMANDS)[number];
+export const ADAPTER_COMMANDS = ["edges", "signatures", "routes", "tables", "messages"] as const;
+export type AdapterCommand = (typeof ADAPTER_COMMANDS)[number];
 
-/** `describe`: what the pilot is and which commands it serves. */
+/** `describe`: what the adapter is and which commands it serves. */
 export interface DescribeOutput {
   contract: number;
   language: string;
   version?: string;
-  /** File extensions the pilot parses, e.g. [".ts", ".tsx"]. */
+  /** File extensions the adapter parses, e.g. [".ts", ".tsx"]. */
   extensions?: string[];
-  commands: PilotCommand[];
+  commands: AdapterCommand[];
 }
 
 export type EdgeKind =
@@ -42,7 +42,7 @@ export interface Edge {
   package?: string;
   kind: EdgeKind;
   line: number;
-  /** True when the pilot could not resolve the reference statically. */
+  /** True when the adapter could not resolve the reference statically. */
   dynamic?: boolean;
 }
 
@@ -94,7 +94,7 @@ export function validateDescribe(v: Json): DescribeOutput {
   expect(Array.isArray(v.commands), c, "$.commands", "expected an array");
   v.commands.forEach((cmd, i) =>
     expect(
-      (PILOT_COMMANDS as readonly Json[]).includes(cmd),
+      (ADAPTER_COMMANDS as readonly Json[]).includes(cmd),
       c,
       `$.commands[${i}]`,
       `unknown command ${JSON.stringify(cmd)}`,

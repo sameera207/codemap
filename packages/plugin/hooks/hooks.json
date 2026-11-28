@@ -1,5 +1,5 @@
 {
-  "description": "Portolan: put the architecture chart in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
+  "description": "Codemap: put the architecture map in each session (and a planned box's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no box covers.",
   "hooks": {
     "SessionStart": [
       {
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/soundings-hook.mjs\" post",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check-hook.mjs\" post",
             "timeout": 60
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/soundings-hook.mjs\" stop",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check-hook.mjs\" stop",
             "timeout": 120
           }
         ]

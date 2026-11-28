@@ -1,12 +1,12 @@
-# @portolan/pilot-node
+# @codemap/adapter-node
 
-Reference Node/TypeScript pilot, built on the TypeScript compiler API. It lives here until the
+Reference Node/TypeScript adapter, built on the TypeScript compiler API. It lives here until the
 contract is proven, then moves out.
 
 ```sh
-portolan-pilot-node describe
-portolan-pilot-node edges --root <dir> [--files <f...>]
-portolan-pilot-node signatures --root <dir> --file <f> --symbol <name>
+codemap-adapter-node describe
+codemap-adapter-node edges --root <dir> [--files <f...>]
+codemap-adapter-node signatures --root <dir> --file <f> --symbol <name>
 ```
 
 - Imports, `export … from`, `import type`, dynamic `import()`, `require()` and `import("x").T`
