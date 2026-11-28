@@ -1,9 +1,33 @@
 {
   "name": "@portolan/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Chart model, file format, renderer and soundings (the deterministic boundary checker).",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "scripts": { "build": "tsc -p ." }
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "vitest run",
+    "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/portolan.mjs"
+  },
+  "dependencies": {
+    "@portolan/contract": "workspace:^",
+    "picomatch": "^4",
+    "semver": "^7",
+    "yaml": "^2"
+  },
+  "devDependencies": {
+    "@portolan/pilot-node": "workspace:^",
+    "@types/picomatch": "^4.0.3",
+    "@types/semver": "^7.8.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "portolan": "./dist/cli.js"
+  }
 }
