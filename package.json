@@ -9,7 +9,10 @@
     "lint": "turbo run lint",
     "changeset": "changeset",
     "install:local": "pnpm build && node scripts/install-local.mjs",
-    "codemap": "node packages/core/dist/cli.js"
+    "codemap": "node packages/core/dist/cli.js",
+    "package": "pnpm build && node scripts/release/package.mjs",
+    "release": "node scripts/release/release.mjs",
+    "release:try": "node scripts/release/try-local.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",

@@ -1,0 +1,105 @@
+# Installing, updating and releasing Codemap
+
+Two kinds of install:
+
+| | Dev machine | Any other machine |
+|---|---|---|
+| Installed by | `pnpm install:local` in the checkout | `install.sh` from the latest GitHub release |
+| `~/.codemap/install.json` `source` | `local` | `release` |
+| Editor | runs Electron from the checkout | `~/.codemap/editor/Codemap.app` |
+| Plugin | the checkout's marketplace (`/plugin marketplace add <checkout>`) | `~/.codemap/plugin`, registered with Claude Code by the installer |
+| Auto-update | never: your local build stays put | yes |
+
+## Install on another machine
+
+Needs macOS on Apple Silicon, Node 20+, and the GitHub CLI signed in to an account that can read
+`sameera207/codemap` (it's a private repo):
+
+```sh
+brew install gh node      # if needed
+gh auth login
+gh release download --repo sameera207/codemap --pattern install.sh --output - | sh
+export PATH="$HOME/.codemap/bin:$PATH"   # add to ~/.zshrc
+```
+
+This installs the CLI, the Node adapter, `Codemap.app`, the updater, and the plugin (it runs
+`claude plugin marketplace add ~/.codemap/plugin` and `claude plugin install codemap@codemap`).
+Start a new Claude Code session to load the plugin. Running it again reinstalls the latest release.
+
+## How updates reach installed machines
+
+The updater is `~/.codemap/update.mjs` (source: `scripts/release/update.mjs`). Three things run it:
+
+- **The plugin.** On every Claude Code session start, `update-hook.mjs` runs it in the background.
+  It checks GitHub at most every 6 hours, and the session never waits on it. The next session after an update shows
+  "Codemap updated X → Y".
+- **The editor.** On launch and every 6 hours while it's open, it runs the same check. When a newer
+  version is installed (by its own check or the plugin's), it offers **Restart now**.
+- **You.** `codemap update` installs the latest release now. `codemap update --check` only reports.
+
+An update downloads `codemap-<version>-darwin-arm64.tar.gz` with `gh release download`. It then swaps in
+the CLI, adapter, app, plugin and updater, and refreshes the plugin with
+`claude plugin marketplace update codemap` + `claude plugin update codemap@codemap`. The new plugin
+takes effect in new sessions.
+
+Set `CODEMAP_NO_AUTO_UPDATE=1` to turn off the background checks. `CODEMAP_UPDATE_INTERVAL_MINUTES`
+changes the 6-hour interval.
+
+## Release a new version
+
+On this machine, with your changes merged to `main`:
+
+```sh
+pnpm release:try          # optional: build the package and test install + auto-update in a sandbox
+pnpm release              # patch; or: pnpm release minor | major | 1.2.3   (--dry-run to only build and test)
+```
+
+`pnpm release` checks that `main` is clean and up to date with origin, then builds, runs the tests
+and `codemap check`. It asks for confirmation, bumps the version (core, contract, editor, plugin,
+`plugin.json`, `version.ts`), commits `Release vX.Y.Z`, tags it and pushes both.
+
+The tag push runs [`.github/workflows/release.yml`](../../.github/workflows/release.yml) on an Apple Silicon
+runner. It repeats the build, tests and checks, packages, installs the package into a temp dir as a
+smoke test, and publishes a GitHub release with `codemap-<version>-darwin-arm64.tar.gz`,
+`install.sh` and `latest.json`. Installed machines pick it up within 6 hours, or immediately with
+`codemap update`. To rebuild an existing tag, run the workflow by hand ("Run workflow", with the tag).
+
+The Node adapter keeps its own version. Bump `adapters/node/package.json` by hand when its output
+changes, so repos that pin `node@^x` keep resolving.
+
+## Testing locally
+
+`pnpm release:try` builds the package exactly as CI does and installs it into `out/try/home`. It
+doesn't touch `~/.codemap` or Claude Code's plugin config. It then runs the installed CLI and
+`codemap check`, publishes a fake next version to a local feed (`CODEMAP_RELEASE_DIR`) and runs the
+updater against it: throttling, the update itself, "nothing newer", and the plugin's one-time notice.
+At the end it prints a command that opens the sandboxed editor, so you can see the restart prompt.
+
+Pieces on their own:
+
+```sh
+pnpm package                                         # build out/release/
+node scripts/release/update.mjs install out/release/codemap-*.tar.gz   # install it for real into ~/.codemap
+CODEMAP_HOME=/tmp/cm CODEMAP_SKIP_CLAUDE=1 node scripts/release/update.mjs install out/release/codemap-*.tar.gz
+CODEMAP_RELEASE_DIR=out/release codemap update --check   # use a local folder instead of GitHub
+```
+
+Installing a release into the real `~/.codemap` on the dev machine switches it to `source: release`
+(auto-updating, app editor). `pnpm install:local` switches it back. The plugin step skips itself while
+the `codemap` marketplace points at your checkout.
+
+## Package layout
+
+```
+codemap-<version>-darwin-arm64/
+  manifest.json              version, platform, adapter versions, commit
+  update.mjs                 installer/updater
+  bin/codemap.mjs            CLI (one esbuild bundle)
+  adapters/node@<v>/adapter.mjs
+  editor/Codemap.app         Electron app (main bundled with esbuild, ad-hoc signed)
+  plugin/                    one-plugin marketplace: .claude-plugin/marketplace.json + codemap/
+```
+
+The app is ad-hoc signed, not notarized. Files fetched with `gh` aren't quarantined, so Gatekeeper
+doesn't block it. If you copy the package to a machine some other way, for example by a browser download, run
+`xattr -dr com.apple.quarantine ~/.codemap/editor/Codemap.app`.
