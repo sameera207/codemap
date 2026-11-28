@@ -3,7 +3,7 @@ import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { Analysis, Box, ObservedLine, RhumbLine } from "@portolan/core";
 import type { EditorState } from "../shared/state";
 
-export type LineStatus = "present" | "declared" | "violation" | "uses";
+export type LineStatus = "present" | "declared" | "planned" | "violation" | "uses";
 
 export interface BoxNodeData extends Record<string, unknown> {
   box: Box;
@@ -17,6 +17,7 @@ export interface LineEdgeData extends Record<string, unknown> {
   from: string;
   to: string;
   via?: string;
+  note?: string;
   status: LineStatus;
   count: number;
   observed: ObservedLine[];
@@ -28,6 +29,13 @@ const PAD = 24;
 const GROUP_HEADER = 36;
 
 export const isWithin = (ancestor: string, id: string) => id === ancestor || id.startsWith(ancestor + "/");
+
+/** A line is planned while either end is a planned box (same rule as core's `isPlannedLine`). */
+export const isPlanned = (boxes: Box[], l: { from: string; to: string }) =>
+  boxes.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned");
+
+const NOTE_LABEL = 36;
+const short = (t: string) => (t.length > NOTE_LABEL ? `${t.slice(0, NOTE_LABEL - 1)}…` : t);
 
 /** A declared line covers an observed dependency when it starts at/above `from` and ends at/above `to`. */
 export const covers = (l: RhumbLine, o: ObservedLine) => isWithin(l.from, o.from) && isWithin(l.to, o.to);
@@ -132,18 +140,19 @@ export function buildGraph(state: EditorState): { nodes: Node<BoxNodeData>[]; ed
     if (!byId.has(l.to)) continue;
     const observed = a.observed.filter((o) => covers(l, o));
     const n = observed.reduce((s, o) => s + o.count, 0);
-    const status: LineStatus = n ? "present" : "declared";
+    const status: LineStatus = n ? "present" : isPlanned(boxes, l) ? "planned" : "declared";
+    const name = l.via ?? (l.note ? short(l.note) : undefined);
     edges.push({
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,
       source: l.from,
       target: l.to,
       sourceHandle: handles(byId.get(l.from)!, l.via, "source"),
       targetHandle: handles(byId.get(l.to)!, l.via, "target"),
-      label: l.via ? (n ? `${l.via} · ${n}` : l.via) : n ? String(n) : undefined,
+      label: name ? (n ? `${name} · ${n}` : name) : n ? String(n) : undefined,
       className: `line line-${status}`,
       style: { strokeWidth: status === "present" ? width(n) : 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed },
-      data: { from: l.from, to: l.to, via: l.via, status, count: n, observed },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed },
     });
   }
 

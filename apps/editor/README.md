@@ -24,6 +24,11 @@ else (lines, ports, kinds) is still edited in the chart files.
   drawn dashed with a "planned" badge. **Build with Portolan** copies `/portolan:build <id>`;
   **Copy brief** copies `portolan brief <id>` (goal, location, ports it can use, rules) to hand
   to an epic planner or any other skill.
+- Planned connections: drag from one box's edge handle to another's (drop on a port handle to go
+  through that port) when at least one of them is planned, and say what the connection means. It
+  is saved as `{ to, via?, note }` in the using box's `lines`, drawn purple and dotted, and handed
+  to whoever builds the box. Lines between built boxes can't be drawn: they come from the code.
+  Click a line to edit its note, or to remove a planned connection.
 - Move a box inside another (the Edit form's "Inside" picker, or drag it onto a box in the sidebar;
   drop on "Boxes" for the top level). Its folder moves to match the hierarchy, and every use of
   its ID follows: its and its nested boxes' `id`, other boxes' lines, `adapter`/`owner`/queue

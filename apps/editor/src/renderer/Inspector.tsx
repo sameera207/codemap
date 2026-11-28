@@ -5,7 +5,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./BoxNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewBoxSeed } from "./NewBoxDialog";
-import { covers, type LineStatus } from "./graph";
+import { covers, isPlanned, type LineStatus } from "./graph";
 
 interface Props {
   onNewBox(seed: NewBoxSeed): void;
@@ -21,6 +21,7 @@ interface Props {
 const STATUS_LABEL: Record<LineStatus, string> = {
   present: "declared · present in code",
   declared: "declared · not yet in code",
+  planned: "planned connection · not built yet",
   violation: "undeclared · violation",
   uses: "library use",
 };
@@ -266,7 +267,10 @@ function BoxHeader({
             ) : copied === "brief" ? (
               <>Copied the brief: paste it into your planner, or run <code>portolan brief {box.id}</code>.</>
             ) : (
-              <>Build it with Portolan, or hand the brief to another skill. Claude also gets it when a prompt names this box.</>
+              <>
+                Build it with Portolan, or hand the brief to another skill. Claude also gets it when a prompt names this box. To say how it
+                works with other boxes, drag from its right edge to another box (or from another box to it) and describe the connection.
+              </>
             )}
           </div>
         </div>
@@ -313,7 +317,7 @@ function BoxInspector({
   const inLines = analysis.chart.lines.filter((l) => l.to === id);
   const lineStatus = (from: string, to: string) => {
     const l = analysis.chart.lines.find((x) => x.from === from && x.to === to)!;
-    return analysis.observed.some((o) => covers(l, o)) ? "present" : "declared";
+    return analysis.observed.some((o) => covers(l, o)) ? "present" : isPlanned(analysis.chart.boxes, l) ? "planned" : "declared";
   };
 
   return (
@@ -407,6 +411,7 @@ function BoxInspector({
                   </button>
                   {l.via && <code>{l.via}</code>}
                   <span className={`status status-${lineStatus(l.from, l.to)}`}>{lineStatus(l.from, l.to)}</span>
+                  {l.note && <div className="line-item-note">{l.note}</div>}
                 </li>
               ))}
               {inLines.map((l) => (
@@ -416,6 +421,7 @@ function BoxInspector({
                   </button>
                   {l.via && <code>{l.via}</code>}
                   <span className={`status status-${lineStatus(l.from, l.to)}`}>{lineStatus(l.from, l.to)}</span>
+                  {l.note && <div className="line-item-note">{l.note}</div>}
                 </li>
               ))}
             </ul>
@@ -482,11 +488,14 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
   const status: LineStatus = line
     ? observed.length
       ? "present"
-      : "declared"
+      : isPlanned(analysis.chart.boxes, line)
+        ? "planned"
+        : "declared"
     : observed.some((o) => !o.declared)
       ? "violation"
       : "uses";
   const refs = observed.flatMap((o) => o.refs);
+  const planned = !!line && isPlanned(analysis.chart.boxes, line);
 
   return (
     <>
@@ -518,6 +527,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           </p>
         )}
         {status === "declared" && <p className="hint">Declared in the chart; no code references it yet.</p>}
+        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} onRemoved={() => onSelect({ kind: "box", id: from })} />}
         <div className="label">References ({refs.length})</div>
         <ul className="refs">
           {refs.map((r, i) => (
@@ -531,6 +541,80 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           ))}
         </ul>
       </div>
+    </>
+  );
+}
+
+/** What a line means: shown, edited in place, and (for planned connections) removable. */
+function LineNote({ from, to, via, note, planned, onRemoved }: { from: string; to: string; via?: string; note?: string; planned: boolean; onRemoved(): void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note ?? "");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const line = { from, to, via };
+  const run = async (action: () => Promise<void>, after?: () => void) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      after?.();
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => run(() => window.portolan.setLineNote(line, draft), () => setEditing(false));
+
+  return (
+    <>
+      <div className="label">What it means</div>
+      {editing ? (
+        <div className="edit-form">
+          <input
+            aria-label="What the connection means"
+            value={draft}
+            autoFocus
+            placeholder={`e.g. ${from} asks ${to} to …`}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save();
+              if (e.key === "Escape") setEditing(false);
+            }}
+            disabled={busy}
+          />
+          <div className="edit-actions">
+            <button className="button" onClick={() => void save()} disabled={busy || (planned && !draft.trim())}>
+              Save
+            </button>
+            <button className="button button-quiet" onClick={() => setEditing(false)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className={note ? "line-note" : "line-note empty-desc"}>{note ?? "No note yet."}</p>
+          <div className="edit-actions">
+            <button
+              className="button button-quiet button-small"
+              onClick={() => {
+                setDraft(note ?? "");
+                setEditing(true);
+              }}
+            >
+              {note ? "Edit note" : "Add note"}
+            </button>
+            {planned && (
+              <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.portolan.disconnectBoxes(line), onRemoved)}>
+                Remove connection
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {planned && !editing && <p className="field-note">Planned: building the planned box makes this connection real in the code, as the note says.</p>}
+      {error && <div className="text-error field-note">{error}</div>}
     </>
   );
 }
