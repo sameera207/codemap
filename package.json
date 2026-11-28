@@ -7,11 +7,16 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",
-    "changeset": "changeset"
+    "changeset": "changeset",
+    "install:local": "pnpm build && node scripts/install-local.mjs",
+    "portolan": "node packages/core/dist/cli.js"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
+    "@types/node": "^22",
+    "esbuild": "^0.24",
     "turbo": "^2.1.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vitest": "^2"
   }
 }
