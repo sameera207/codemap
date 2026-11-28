@@ -1,9 +1,20 @@
 {
   "name": "@portolan/plugin",
-  "version": "0.0.0",
-  "description": "Claude Code plugin: the rutter skill, hooks, commands and MCP server.",
+  "version": "0.1.0",
+  "description": "Claude Code plugin: the rutter skill, soundings hooks and /portolan commands.",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "scripts": { "build": "tsc -p ." }
+  "private": true,
+  "files": [
+    ".claude-plugin",
+    "skills",
+    "hooks",
+    "commands",
+    "scripts"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@portolan/core": "workspace:^"
+  }
 }
