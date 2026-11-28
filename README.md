@@ -33,6 +33,13 @@ docs/arch/          Portolan's own chart
 
 Other pilots live in their own repos: `portolan-pilot-ruby`, `portolan-pilot-elixir`, `portolan-pilot-python`.
 
+## Docs
+
+- [SPEC.md](docs/SPEC.md): what to build (file formats, soundings, pilots, editor)
+- [DECISIONS.md](docs/DECISIONS.md): why, and what was rejected
+- [ROADMAP.md](docs/ROADMAP.md): build order and milestones
+- [Guide: repo layout](docs/guides/repo-layout.md): where charts and mappings are saved in your repo
+
 ## Development
 
 ```sh
