@@ -1,9 +1,26 @@
 {
   "name": "@portolan/editor",
-  "version": "0.0.0",
-  "description": "Electron editor: pan/zoom canvas for charting boxes, ports and rhumb lines.",
+  "version": "0.1.0",
+  "description": "Electron editor: a read-only canvas of the chart, ownership and soundings, updated live.",
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "scripts": { "build": "tsc -p ." }
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.json && vite build --logLevel warn",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1",
+    "@portolan/core": "workspace:^",
+    "@xyflow/react": "^12",
+    "react": "^18.3",
+    "react-dom": "^18.3"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3",
+    "@types/react-dom": "^18.3",
+    "@vitejs/plugin-react": "^4",
+    "electron": "^33",
+    "vite": "^5"
+  },
+  "private": true
 }

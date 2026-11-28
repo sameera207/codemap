@@ -1,0 +1,17 @@
+portolan: 1
+name: ChargeCustomer
+box: payments
+direction: inbound
+version: 1.0.0
+implemented_by:
+  node: "src/payments/charge.ts"
+operations:
+  - name: charge
+    input:
+      customerId: string
+      amountCents: int
+      idempotencyKey: { type: string, optional: true }
+    output:
+      chargeId: string
+      status: { enum: [ok, declined] }
+    errors: [InsufficientFunds]

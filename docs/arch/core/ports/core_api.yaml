@@ -1,0 +1,33 @@
+portolan: 1
+name: CoreApi
+box: core
+direction: inbound
+version: 0.1.0
+implemented_by:
+  node: "packages/core/src/index.ts"
+operations:
+  - name: analyze
+    input:
+      root: string
+      files: { type: list<string>, optional: true }
+      strict: { type: bool, optional: true }
+    output:
+      analysis: Analysis
+  - name: renderChart
+    input:
+      root: string
+    output:
+      files: list<string>
+types:
+  Analysis:
+    findings: list<Finding>
+    observed: list<ObservedLine>
+  Finding:
+    check: string
+    severity: { enum: [error, warning] }
+    message: string
+  ObservedLine:
+    from: string
+    to: string
+    count: int
+    declared: bool

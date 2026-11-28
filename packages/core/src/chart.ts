@@ -1,0 +1,257 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join, posix } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { splitFrontmatter } from "./markdown.js";
+import { BOX_KINDS, type Box, type BoxKind, type Chart, type Finding, type Operation, type Port, type PortField, type RhumbLine } from "./types.js";
+
+export interface LoadedChart {
+  chart: Chart;
+  findings: Finding[];
+}
+
+const KNOWN_BOX_KEYS = new Set(["portolan", "id", "label", "description", "kind", "covers", "ports", "lines", "dragons"]);
+
+function titleCase(id: string): string {
+  return basename(id)
+    .split(/[_-]+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function parseField(v: unknown): PortField {
+  if (typeof v === "string") return { type: v };
+  if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+    const f = v as { type?: unknown; optional?: unknown; enum?: unknown };
+    const field: PortField = { type: typeof f.type === "string" ? f.type : Array.isArray(f.enum) ? "enum" : "unknown" };
+    if (f.optional === true) field.optional = true;
+    if (Array.isArray(f.enum)) field.enum = f.enum.map(String);
+    return field;
+  }
+  return { type: "unknown" };
+}
+
+function parseFields(v: unknown): Record<string, PortField> {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).map(([k, f]) => [k, parseField(f)]));
+}
+
+function parsePort(file: string, text: string, boxId: string, findings: Finding[]): Port | undefined {
+  let raw: unknown;
+  try {
+    raw = parseYaml(text);
+  } catch (e) {
+    findings.push({ check: "parse", severity: "error", file, box: boxId, message: `invalid YAML: ${(e as Error).message}` });
+    return undefined;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    findings.push({ check: "parse", severity: "error", file, box: boxId, message: "port file must be a YAML mapping" });
+    return undefined;
+  }
+  const p = raw as Record<string, unknown>;
+  if (typeof p.name !== "string") {
+    findings.push({ check: "parse", severity: "error", file, box: boxId, message: "port is missing `name`" });
+    return undefined;
+  }
+  if (p.box !== undefined && p.box !== boxId) {
+    findings.push({
+      check: "chart",
+      severity: "error",
+      file,
+      box: boxId,
+      message: `port ${p.name} declares box ${String(p.box)} but lives in box ${boxId}`,
+    });
+  }
+  const operations: Operation[] = Array.isArray(p.operations)
+    ? p.operations
+        .filter((o): o is Record<string, unknown> => typeof o === "object" && o !== null)
+        .map((o) => ({
+          name: String(o.name ?? ""),
+          input: parseFields(o.input),
+          output: parseFields(o.output),
+          errors: Array.isArray(o.errors) ? o.errors.map(String) : [],
+        }))
+    : [];
+  const types =
+    typeof p.types === "object" && p.types !== null
+      ? Object.fromEntries(Object.entries(p.types).map(([k, v]) => [k, parseFields(v)]))
+      : {};
+  const implementedBy =
+    typeof p.implemented_by === "object" && p.implemented_by !== null
+      ? Object.fromEntries(Object.entries(p.implemented_by).map(([k, v]) => [k, String(v)]))
+      : {};
+  return {
+    name: p.name,
+    box: boxId,
+    direction: p.direction === "outbound" ? "outbound" : "inbound",
+    version: p.version === undefined ? undefined : String(p.version),
+    implementedBy,
+    operations,
+    types,
+    file,
+  };
+}
+
+function parseLines(v: unknown, from: string, file: string, findings: Finding[]): RhumbLine[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) {
+    findings.push({ check: "parse", severity: "error", file, box: from, message: "`lines` must be a list" });
+    return [];
+  }
+  const lines: RhumbLine[] = [];
+  for (const l of v) {
+    if (typeof l === "string") lines.push({ from, to: l });
+    else if (typeof l === "object" && l !== null && typeof (l as { to?: unknown }).to === "string") {
+      const { to, via } = l as { to: string; via?: unknown };
+      lines.push(via === undefined ? { from, to } : { from, to, via: String(via) });
+    } else {
+      findings.push({ check: "parse", severity: "error", file, box: from, message: `invalid rhumb line ${JSON.stringify(l)}` });
+    }
+  }
+  return lines;
+}
+
+function loadBox(root: string, chartRoot: string, id: string, findings: Finding[]): Box | undefined {
+  const file = posix.join(chartRoot, id, `${basename(id)}.md`);
+  let fm: Record<string, unknown> | undefined;
+  try {
+    fm = splitFrontmatter(readFileSync(join(root, file), "utf8")).frontmatter;
+  } catch (e) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: (e as Error).message });
+    return undefined;
+  }
+  if (!fm) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "box file has no frontmatter" });
+    return undefined;
+  }
+  if (fm.description !== undefined && typeof fm.description !== "string") {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "`description` must be a string" });
+  }
+  if (fm.portolan !== 1) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "frontmatter must declare `portolan: 1`" });
+  }
+  if (fm.id !== undefined && fm.id !== id) {
+    findings.push({
+      check: "chart",
+      severity: "error",
+      file,
+      box: id,
+      message: `id ${String(fm.id)} does not match the folder path ${id} (box ID = folder path)`,
+    });
+  }
+  const kind = (fm.kind ?? "component") as BoxKind;
+  if (!BOX_KINDS.includes(kind)) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: `unknown kind ${String(fm.kind)}` });
+  }
+  const covers = fm.covers ?? [];
+  if (!Array.isArray(covers) || !covers.every((c) => typeof c === "string")) {
+    findings.push({ check: "parse", severity: "error", file, box: id, message: "`covers` must be a list of strings" });
+  }
+  const ports: Port[] = [];
+  for (const rel of Array.isArray(fm.ports) ? fm.ports : []) {
+    const portFile = posix.join(chartRoot, id, String(rel));
+    if (!existsSync(join(root, portFile))) {
+      findings.push({ check: "chart", severity: "error", file, box: id, message: `port file ${portFile} does not exist` });
+      continue;
+    }
+    const port = parsePort(portFile, readFileSync(join(root, portFile), "utf8"), id, findings);
+    if (port) ports.push(port);
+  }
+  const extra = Object.fromEntries(Object.entries(fm).filter(([k]) => !KNOWN_BOX_KEYS.has(k)));
+  return {
+    id,
+    label: typeof fm.label === "string" ? fm.label : titleCase(id),
+    ...(typeof fm.description === "string" && fm.description.trim() ? { description: fm.description.trim() } : {}),
+    kind: BOX_KINDS.includes(kind) ? kind : "component",
+    covers: Array.isArray(covers) ? covers.map(String) : [],
+    ports,
+    lines: parseLines(fm.lines, id, file, findings),
+    dragons: fm.dragons === true,
+    file,
+    extra,
+  };
+}
+
+/** Box folders under the chart root: every folder holding `<name>/<name>.md`. */
+function boxIds(root: string, chartRoot: string): string[] {
+  const ids: string[] = [];
+  const walk = (rel: string) => {
+    const dir = join(root, chartRoot, rel);
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name === "ports" || e.name.startsWith(".")) continue;
+      const id = rel ? `${rel}/${e.name}` : e.name;
+      if (existsSync(join(dir, e.name, `${e.name}.md`))) ids.push(id);
+      walk(id);
+    }
+  };
+  if (existsSync(join(root, chartRoot))) walk("");
+  return ids.sort();
+}
+
+/** Load and validate the chart under `chartRoot` (SPEC §4–5). */
+export function loadChart(root: string, chartRoot: string): LoadedChart {
+  const findings: Finding[] = [];
+  const boxes: Box[] = [];
+  for (const id of boxIds(root, chartRoot)) {
+    const box = loadBox(root, chartRoot, id, findings);
+    if (box) boxes.push(box);
+  }
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  for (const box of boxes) {
+    for (let up = posix.dirname(box.id); up !== "."; up = posix.dirname(up)) {
+      if (byId.has(up)) {
+        box.parent = up;
+        break;
+      }
+    }
+  }
+
+  let systemFile: string | undefined;
+  let systemLabel = "System";
+  const sys = posix.join(chartRoot, "system.md");
+  if (existsSync(join(root, sys))) {
+    systemFile = sys;
+    try {
+      const fm = splitFrontmatter(readFileSync(join(root, sys), "utf8")).frontmatter;
+      if (typeof fm?.label === "string") systemLabel = fm.label;
+    } catch (e) {
+      findings.push({ check: "parse", severity: "error", file: sys, message: (e as Error).message });
+    }
+  }
+
+  const ports = boxes.flatMap((b) => b.ports);
+  const portOwner = new Map<string, string>();
+  for (const port of ports) {
+    const prev = portOwner.get(port.name);
+    if (prev) {
+      findings.push({ check: "chart", severity: "error", file: port.file, box: port.box, message: `port name ${port.name} is also used by box ${prev}` });
+    } else portOwner.set(port.name, port.box);
+  }
+
+  const lines = boxes.flatMap((b) => b.lines);
+  for (const line of lines) {
+    const file = byId.get(line.from)?.file;
+    const target = byId.get(line.to);
+    if (!target) {
+      findings.push({ check: "chart", severity: "error", file, box: line.from, message: `rhumb line to unknown box ${line.to}` });
+      continue;
+    }
+    if (line.to === line.from) {
+      findings.push({ check: "chart", severity: "error", file, box: line.from, message: "rhumb line points at its own box" });
+    }
+    // `via` names the target's inbound port, or the source's outbound (driven) port.
+    const source = byId.get(line.from)!;
+    const viaKnown = target.ports.some((p) => p.name === line.via) || source.ports.some((p) => p.name === line.via && p.direction === "outbound");
+    if (line.via !== undefined && !viaKnown) {
+      findings.push({
+        check: "chart",
+        severity: "error",
+        file,
+        box: line.from,
+        target: line.to,
+        message: `rhumb line ${line.from} → ${line.to} goes via ${line.via}, which is neither a port of ${line.to} nor an outbound port of ${line.from}`,
+      });
+    }
+  }
+
+  return { chart: { chartRoot, systemFile, systemLabel, boxes, lines, ports }, findings };
+}

@@ -1,0 +1,8 @@
+portolan: 1
+chart_root: docs/arch
+pilots:
+  # The workspace build, so tests exercise the current pilot.
+  - name: node
+    command: node ../../adapters/node/dist/cli.js
+include:
+  - "src/**"

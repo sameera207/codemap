@@ -1,0 +1,8 @@
+{
+  "name": "portolan",
+  "version": "0.1.0",
+  "description": "Chart your codebase: the rutter skill keeps Claude inside the chart's boundaries, and soundings hooks check every edit.",
+  "author": { "name": "sameera207" },
+  "homepage": "https://github.com/sameera207/portolan",
+  "keywords": ["architecture", "boundaries", "mermaid", "c4"]
+}

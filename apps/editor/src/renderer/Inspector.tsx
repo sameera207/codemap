@@ -1,0 +1,380 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { Analysis, Box, Finding, PortField } from "@portolan/core";
+import type { EditorState } from "../shared/state";
+import type { Selection } from "./App";
+import { KIND_LABEL } from "./BoxNode";
+import { covers, type LineStatus } from "./graph";
+
+interface Props {
+  editing: boolean;
+  setEditing(v: boolean): void;
+  state: EditorState;
+  analysis: Analysis;
+  selection: Selection | undefined;
+  onSelect(sel: Selection): void;
+}
+
+const STATUS_LABEL: Record<LineStatus, string> = {
+  present: "declared · present in code",
+  declared: "declared · not yet in code",
+  violation: "undeclared · violation",
+  uses: "library use",
+};
+
+function field(name: string, f: PortField): string {
+  const type = f.enum ? `enum(${f.enum.join(" | ")})` : f.type;
+  return `${name}${f.optional ? "?" : ""}: ${type}`;
+}
+
+function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel: Selection): void }) {
+  if (!findings.length) return <div className="empty">Nothing to report.</div>;
+  return (
+    <ul className="findings">
+      {findings.map((f, i) => (
+        <li key={i} className={`finding finding-${f.severity}`}>
+          <span className="finding-check">{f.check}</span>
+          <span className="finding-msg">{f.message}</span>
+          {f.target && (
+            <button className="link" onClick={() => onSelect({ kind: "box", id: f.target! })}>
+              → {f.target}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Box title + description, with an inline form that writes `label` / `description` to the frontmatter. */
+function BoxHeader({ box, files, editing, setEditing }: { box: Box; files: number; editing: boolean; setEditing(v: boolean): void }) {
+  const [label, setLabel] = useState(box.label);
+  const [description, setDescription] = useState(box.description ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const labelRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    setLabel(box.label);
+    setDescription(box.description ?? "");
+    setError(undefined);
+    labelRef.current?.select();
+  }, [editing]);
+
+  const save = async () => {
+    const update: { label?: string; description?: string } = {};
+    if (label.trim() !== box.label) update.label = label;
+    if (description.trim() !== (box.description ?? "")) update.description = description;
+    if (!Object.keys(update).length) return setEditing(false);
+    setSaving(true);
+    try {
+      await window.portolan.updateBox(box.id, update);
+      setEditing(false);
+    } catch (e) {
+      // Electron prefixes IPC errors with the channel; keep just the message.
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") setEditing(false);
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void save();
+    }
+  };
+
+  if (editing) {
+    return (
+      <header className="inspector-head">
+        <div className="edit-form" onKeyDown={onKey}>
+          <label htmlFor="box-label">Label</label>
+          <input id="box-label" ref={labelRef} value={label} onChange={(e) => setLabel(e.target.value)} disabled={saving} />
+          <label htmlFor="box-desc">Description</label>
+          <textarea
+            id="box-desc"
+            value={description}
+            placeholder="One line: what this box is for"
+            onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, " "))}
+            disabled={saving}
+          />
+          <div className="edit-actions">
+            <button className="button" onClick={() => void save()} disabled={saving || !label.trim()}>
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button className="button button-quiet" onClick={() => setEditing(false)} disabled={saving}>
+              Cancel
+            </button>
+            {error && <span className="text-error">{error}</span>}
+          </div>
+          <div className="inspector-sub">
+            ID <code>{box.id}</code> stays the same; saved to <code>{box.file}</code>.
+          </div>
+        </div>
+      </header>
+    );
+  }
+  return (
+    <header className="inspector-head">
+      <div className="inspector-title-row">
+        <div className="inspector-title">
+          {box.label}
+          {box.dragons && <span className="dragons-mark"> ⚠ here be dragons</span>}
+        </div>
+        <button className="button button-quiet" onClick={() => setEditing(true)} title="Rename or describe this box">
+          Edit
+        </button>
+      </div>
+      <div className="inspector-sub">
+        <code>{box.id}</code> · {KIND_LABEL[box.kind]} · {files} files
+      </div>
+      <div className={`inspector-desc ${box.description ? "" : "empty-desc"}`}>{box.description ?? "No description."}</div>
+    </header>
+  );
+}
+
+function BoxInspector({
+  state,
+  analysis,
+  id,
+  onSelect,
+  editing,
+  setEditing,
+}: {
+  state: EditorState;
+  analysis: Analysis;
+  id: string;
+  onSelect(sel: Selection): void;
+  editing: boolean;
+  setEditing(v: boolean): void;
+}) {
+  const [tab, setTab] = useState<"files" | "ports" | "health">("files");
+  const box = analysis.chart.boxes.find((b) => b.id === id);
+  if (!box) return <div className="empty">Box {id} no longer exists.</div>;
+  const files = analysis.filesByBox[id] ?? [];
+  const own = analysis.findings.filter((f) => f.box === id);
+  const incoming = analysis.findings.filter((f) => f.target === id && f.box !== id);
+  const outLines = analysis.chart.lines.filter((l) => l.from === id);
+  const inLines = analysis.chart.lines.filter((l) => l.to === id);
+  const lineStatus = (from: string, to: string) => {
+    const l = analysis.chart.lines.find((x) => x.from === from && x.to === to)!;
+    return analysis.observed.some((o) => covers(l, o)) ? "present" : "declared";
+  };
+
+  return (
+    <>
+      <BoxHeader box={box} files={files.length} editing={editing} setEditing={setEditing} />
+      <div className="tabs">
+        {(["files", "ports", "health"] as const).map((t) => (
+          <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            {t === "files" ? "Files" : t === "ports" ? `Ports (${box.ports.length})` : `Health (${own.length + incoming.length})`}
+          </button>
+        ))}
+      </div>
+      <div className="tab-body">
+        {tab === "files" && (
+          <>
+            <div className="label">Covers</div>
+            {box.covers.length === 0 && <div className="empty">No covers: a grouping box.</div>}
+            <ul className="covers">
+              {(state.coverStats[id] ?? []).map((c) => (
+                <li key={c.glob} className={c.count === 0 ? "stale" : ""}>
+                  <code>{c.glob}</code>
+                  <span className="count">{c.glob.startsWith("!") ? `excludes ${c.count}` : c.count}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="label">Rhumb lines</div>
+            {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
+            <ul className="lines">
+              {outLines.map((l) => (
+                <li key={`o${l.to}${l.via}`}>
+                  <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })}>
+                    → {l.to}
+                  </button>
+                  {l.via && <code>{l.via}</code>}
+                  <span className={`status status-${lineStatus(l.from, l.to)}`}>{lineStatus(l.from, l.to)}</span>
+                </li>
+              ))}
+              {inLines.map((l) => (
+                <li key={`i${l.from}${l.via}`}>
+                  <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })}>
+                    ← {l.from}
+                  </button>
+                  {l.via && <code>{l.via}</code>}
+                  <span className={`status status-${lineStatus(l.from, l.to)}`}>{lineStatus(l.from, l.to)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="label">Owned files ({files.length})</div>
+            <ul className="file-list">
+              {files.map((f) => (
+                <li key={f}>
+                  <button className="file" onClick={() => window.portolan.revealFile(f)} title="Reveal in Finder">
+                    {f}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {tab === "ports" && (
+          <>
+            {box.ports.length === 0 && <div className="empty">No ports. Other boxes reach this one only through rhumb lines.</div>}
+            {box.ports.map((p) => (
+              <section key={p.name} className="port-card">
+                <div className="port-title">
+                  <span>{p.name}</span>
+                  <span className={`pill pill-${p.direction}`}>{p.direction}</span>
+                  {p.version && <span className="pill">v{p.version}</span>}
+                </div>
+                <div className="port-file">
+                  <code>{p.file}</code>
+                </div>
+                {Object.entries(p.implementedBy).map(([lang, sym]) => (
+                  <div key={lang} className="port-impl">
+                    {lang}: <code>{sym}</code>
+                  </div>
+                ))}
+                {p.operations.map((op) => (
+                  <div key={op.name} className="op">
+                    <code className="op-sig">
+                      {op.name}({Object.entries(op.input).map(([k, f]) => field(k, f)).join(", ")})
+                    </code>
+                    <code className="op-out">→ {`{ ${Object.entries(op.output).map(([k, f]) => field(k, f)).join(", ")} }`}</code>
+                    {op.errors.length > 0 && <div className="op-errors">raises {op.errors.join(", ")}</div>}
+                  </div>
+                ))}
+              </section>
+            ))}
+          </>
+        )}
+        {tab === "health" && (
+          <>
+            <div className="label">Findings in {box.label}</div>
+            <FindingList findings={own} onSelect={onSelect} />
+            <div className="label">Violations into {box.label}</div>
+            <FindingList findings={incoming} onSelect={onSelect} />
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
+  const line = analysis.chart.lines.find((l) => l.from === from && l.to === to);
+  const observed = line ? analysis.observed.filter((o) => covers(line, o)) : analysis.observed.filter((o) => o.from === from && o.to === to);
+  const target = analysis.chart.boxes.find((b) => b.id === to);
+  const status: LineStatus = line
+    ? observed.length
+      ? "present"
+      : "declared"
+    : observed.some((o) => !o.declared)
+      ? "violation"
+      : "uses";
+  const refs = observed.flatMap((o) => o.refs);
+
+  return (
+    <>
+      <header className="inspector-head">
+        <div className="inspector-title">
+          <button className="link" onClick={() => onSelect({ kind: "box", id: from })}>
+            {from}
+          </button>{" "}
+          →{" "}
+          <button className="link" onClick={() => onSelect({ kind: "box", id: to })}>
+            {to}
+          </button>
+        </div>
+        <div className="inspector-sub">
+          {line?.via && (
+            <>
+              via <code>{line.via}</code> ·{" "}
+            </>
+          )}
+          <span className={`status status-${status}`}>{STATUS_LABEL[status]}</span>
+        </div>
+      </header>
+      <div className="tab-body">
+        {status === "violation" && (
+          <p className="hint">
+            {from} references {to}
+            {target?.ports.length ? `, but not through a declared line to one of its ports` : ""}. Refactor through a declared line, or
+            propose adding <code>{`{ to: ${to} }`}</code> to {from}'s lines.
+          </p>
+        )}
+        {status === "declared" && <p className="hint">Declared in the chart; no code references it yet.</p>}
+        <div className="label">References ({refs.length})</div>
+        <ul className="refs">
+          {refs.map((r, i) => (
+            <li key={i}>
+              <button className="file" onClick={() => window.portolan.revealFile(r.from)}>
+                {r.from}:{r.line}
+              </button>
+              <span className="ref-kind">{r.kind}</span>
+              <span className="ref-to">→ {r.to}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Selection): void }) {
+  const errors = analysis.findings.filter((f) => f.severity === "error");
+  const warnings = analysis.findings.filter((f) => f.severity === "warning");
+  return (
+    <>
+      <header className="inspector-head">
+        <div className="inspector-title">{analysis.chart.systemLabel}</div>
+        <div className="inspector-sub">
+          {analysis.chart.boxes.length} boxes · {analysis.chart.lines.length} rhumb lines · {analysis.chart.ports.length} ports
+        </div>
+      </header>
+      <div className="tab-body">
+        <div className="label">Pilots</div>
+        <ul className="pilots">
+          {analysis.pilots.length === 0 && <li className="empty">None configured.</li>}
+          {analysis.pilots.map((p) => (
+            <li key={p.name}>
+              <code>{p.name}</code> {p.error ? <span className="status status-violation">{p.error}</span> : <span>{p.describe?.commands.join(", ")} · {p.source}</span>}
+            </li>
+          ))}
+        </ul>
+        <div className="label">Errors ({errors.length})</div>
+        <FindingList findings={errors} onSelect={onSelect} />
+        <div className="label">Warnings ({warnings.length})</div>
+        <FindingList findings={warnings} onSelect={onSelect} />
+      </div>
+    </>
+  );
+}
+
+export function Inspector({ state, analysis, selection, onSelect, editing, setEditing }: Props) {
+  return (
+    <aside className="inspector">
+      {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
+      {selection?.kind === "box" && <BoxInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} />}
+      {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
+      {selection?.kind === "file" && (
+        <>
+          <header className="inspector-head">
+            <div className="inspector-title">Uncharted file</div>
+            <div className="inspector-sub">
+              <code>{selection.file}</code>
+            </div>
+          </header>
+          <div className="tab-body">
+            <p className="hint">No box covers this file. Add it to a box's <code>covers</code> in the chart frontmatter to chart it.</p>
+            <button className="button" onClick={() => window.portolan.revealFile(selection.file)}>
+              Reveal in Finder
+            </button>
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
