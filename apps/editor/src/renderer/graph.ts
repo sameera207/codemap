@@ -35,6 +35,8 @@ export interface ComponentNodeData extends Record<string, unknown> {
   errors: number;
   warnings: number;
   group: boolean;
+  /** For a library: the components whose code uses it without a declared line. */
+  usedBy?: string[];
 }
 
 export interface LineEdgeData extends Record<string, unknown> {
@@ -45,7 +47,66 @@ export interface LineEdgeData extends Record<string, unknown> {
   status: LineStatus;
   count: number;
   observed: ObservedLine[];
+  /** Every reference behind the line is a type-only import: no runtime dependency. */
+  typeOnly: boolean;
+  /** The resting label, and the one shown while the line is in focus (adds the reference count). */
+  label?: string;
+  focusLabel?: string;
 }
+
+export type Side = "top" | "right" | "bottom" | "left";
+export const SIDES: Side[] = ["top", "right", "bottom", "left"];
+const OPPOSITE: Record<Side, Side> = { top: "bottom", right: "left", bottom: "top", left: "right" };
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The sides a line should leave and enter by: along the axis with the wider gap between the two boxes,
+ * so a line to a component below goes out the bottom instead of looping round from the right.
+ */
+export function nearestSides(a: Rect, b: Rect): { source: Side; target: Side } {
+  const dx = b.x + b.w / 2 - (a.x + a.w / 2);
+  const dy = b.y + b.h / 2 - (a.y + a.h / 2);
+  const gapX = Math.abs(dx) - (a.w + b.w) / 2;
+  const gapY = Math.abs(dy) - (a.h + b.h) / 2;
+  const source: Side = gapY > gapX ? (dy > 0 ? "bottom" : "top") : dx >= 0 ? "right" : "left";
+  return { source, target: OPPOSITE[source] };
+}
+
+/** Absolute boxes for every node (children are positioned relative to their parent). */
+export function absoluteRects(nodes: Node[]): Map<string, Rect> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out = new Map<string, Rect>();
+  const size = (n: Node, k: "width" | "height") => n.measured?.[k] ?? (n.style?.[k] as number | undefined) ?? 0;
+  const at = (n: Node): Rect => {
+    const hit = out.get(n.id);
+    if (hit) return hit;
+    const parent = n.parentId ? byId.get(n.parentId) : undefined;
+    const base = parent ? at(parent) : { x: 0, y: 0 };
+    const r = { x: base.x + n.position.x, y: base.y + n.position.y, w: size(n, "width"), h: size(n, "height") };
+    out.set(n.id, r);
+    return r;
+  };
+  nodes.forEach(at);
+  return out;
+}
+
+export interface GraphOptions {
+  /** Draw lines for plain library use (allowed without a declared line). Off by default: they aren't architecture. */
+  showLibraryUse: boolean;
+}
+
+/** True when every reference is a type-only import. */
+export const isTypeOnly = (observed: ObservedLine[]) =>
+  observed.length > 0 && observed.every((o) => o.refs.length > 0 && o.refs.every((r) => r.kind === "type-import"));
+
+/** Library use: an observed dependency into a library that no declared line covers. */
+const isLibraryUse = (lines: Line[], o: ObservedLine) => o.declared && !lines.some((l) => covers(l, o));
 
 const LEAF_W = 220;
 const PORT_ROW = 20;
@@ -124,7 +185,7 @@ function autoLayout(components: Component[], links: { from: string; to: string }
   return pos;
 }
 
-export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
+export function buildGraph(state: EditorState, opts: GraphOptions = { showLibraryUse: false }): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
   const a = state.analysis as Analysis;
   const { components, lines } = a.map;
   const byId = new Map(components.map((b) => [b.id, b]));
@@ -137,6 +198,7 @@ export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>
     if (cur && !byId.get(id)?.parent) pos.set(id, { ...cur, ...p });
   }
 
+  const usedBy = (id: string) => [...new Set(a.observed.filter((o) => isWithin(id, o.to) && isLibraryUse(lines, o)).map((o) => o.from))].sort();
   const count = (id: string, severity: string) => a.findings.filter((f) => f.component === id && f.severity === severity).length;
   // Parents must come before their children for React Flow sub-flows.
   const depth = (b: Component) => b.id.split("/").length;
@@ -160,6 +222,7 @@ export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>
           warnings: count(component.id, "warning"),
           group,
           external: isExternal(a.map.codebases, component),
+          ...(component.kind === "library" ? { usedBy: usedBy(component.id) } : {}),
           // Badge top-level components only; nested ones sit inside the badged component.
           ...(component.codebase && !component.parent && isExternal(a.map.codebases, component)
             ? { codebase: { name: a.map.codebases.find((c) => c.id === component.codebase)?.name ?? component.codebase, color: codebaseColor(a.map.codebases, component.codebase)! } }
@@ -169,7 +232,9 @@ export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>
     });
 
   const edges: Edge<LineEdgeData>[] = [];
-  const width = (n: number) => 1.5 + Math.min(4, Math.log2(1 + n));
+  // Thickness hints at weight without drowning the map: 1.5px to 3px.
+  const width = (n: number) => 1.5 + Math.min(1.5, Math.log2(1 + n) / 2);
+  const route = { type: "smoothstep", pathOptions: { borderRadius: 14, offset: 16 } } as const;
 
   for (const l of lines) {
     if (!byId.has(l.to)) continue;
@@ -177,35 +242,43 @@ export function buildGraph(state: EditorState): { nodes: Node<ComponentNodeData>
     const n = observed.reduce((s, o) => s + o.count, 0);
     const status: LineStatus = n ? "present" : isPlanned(components, l) ? "planned" : isCross(components, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
+    const typeOnly = isTypeOnly(observed);
+    const label = name;
+    const focusLabel = name ? (n ? `${name} · ${n}` : name) : n ? String(n) : undefined;
     edges.push({
+      ...route,
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,
       source: l.from,
       target: l.to,
       sourceHandle: handles(byId.get(l.from)!, l.via, "source"),
       targetHandle: handles(byId.get(l.to)!, l.via, "target"),
-      label: name ? (n ? `${name} · ${n}` : name) : n ? String(n) : undefined,
-      className: `line line-${status}`,
-      style: { strokeWidth: status === "present" ? width(n) : 1.5 },
-      markerEnd: { type: MarkerType.ArrowClosed },
-      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed },
+      label,
+      className: `line line-${status}${typeOnly ? " line-types" : ""}`,
+      style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed, typeOnly, label, focusLabel },
     });
   }
 
   for (const o of a.observed) {
     if (lines.some((l) => covers(l, o))) continue;
     const status: LineStatus = o.declared ? "uses" : "violation";
+    if (status === "uses" && !opts.showLibraryUse) continue;
+    const typeOnly = isTypeOnly([o]);
+    const label = status === "violation" ? `${o.count} undeclared` : undefined;
     edges.push({
+      ...route,
       id: `observed:${o.from}->${o.to}`,
       source: o.from,
       target: o.to,
       sourceHandle: "out",
       targetHandle: "in",
-      label: status === "violation" ? `${o.count} undeclared` : undefined,
-      className: `line line-${status}`,
+      label,
+      className: `line line-${status}${typeOnly ? " line-types" : ""}`,
       style: { strokeWidth: status === "violation" ? width(o.count) : 1 },
-      markerEnd: { type: MarkerType.ArrowClosed },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
       animated: status === "violation",
-      data: { from: o.from, to: o.to, status, count: o.count, observed: [o] },
+      data: { from: o.from, to: o.to, status, count: o.count, observed: [o], typeOnly, label, focusLabel: label ?? String(o.count) },
     });
   }
   return { nodes, edges };

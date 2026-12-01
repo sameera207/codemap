@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
-import { buildGraph, isCross, isPlanned, isWithin, type ComponentNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, buildGraph, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -40,11 +40,19 @@ function connectSeed(c: Connection): ConnectSeed {
   return { from: c.source, to: c.target, via: port(c.targetHandle) ?? port(c.sourceHandle) };
 }
 
-function Legend() {
+const LIBRARY_USE_KEY = "codemap.showLibraryUse";
+
+/** What the canvas is focused on: lines touching it stay lit, the rest dim. */
+type Focus = { component: string } | { line: { from: string; to: string } };
+
+function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolean; onToggleLibraryUse(v: boolean): void }) {
   return (
     <div className="legend">
       <span>
         <i className="swatch swatch-present" /> declared, in code
+      </span>
+      <span>
+        <i className="swatch swatch-types" /> types only
       </span>
       <span>
         <i className="swatch swatch-declared" /> declared, not yet in code
@@ -58,9 +66,10 @@ function Legend() {
       <span>
         <i className="swatch swatch-violation" /> violation
       </span>
-      <span>
+      <label className="legend-toggle" title="Plain imports into libraries need no declared line, so they're hidden unless you ask">
+        <input type="checkbox" checked={showLibraryUse} onChange={(e) => onToggleLibraryUse(e.target.checked)} />
         <i className="swatch swatch-uses" /> library use
-      </span>
+      </label>
       <span>
         <i className="swatch-component-planned" /> planned component
       </span>
@@ -71,7 +80,12 @@ function Legend() {
 function Editor({ state }: { state: EditorState }) {
   const analysis = state.analysis!;
   // Rebuild only when checks produce a new result, not when `running` toggles.
-  const graph = useMemo(() => buildGraph(state), [state.analysis, state.layout]);
+  const [showLibraryUse, setShowLibraryUseRaw] = useState(() => localStorage.getItem(LIBRARY_USE_KEY) === "1");
+  const setShowLibraryUse = useCallback((v: boolean) => {
+    localStorage.setItem(LIBRARY_USE_KEY, v ? "1" : "0");
+    setShowLibraryUseRaw(v);
+  }, []);
+  const graph = useMemo(() => buildGraph(state, { showLibraryUse }), [state.analysis, state.layout, showLibraryUse]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ComponentNodeData>>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
@@ -87,6 +101,53 @@ function Editor({ state }: { state: EditorState }) {
     setEditing(false);
   }, []);
   const flow = useReactFlow();
+  const [hovered, setHovered] = useState<string>();
+
+  // Hovering a component wins over the selection, so you can peek without losing your place.
+  const focus: Focus | undefined = hovered
+    ? { component: hovered }
+    : selection?.kind === "component"
+      ? { component: selection.id }
+      : selection?.kind === "line"
+        ? { line: { from: selection.from, to: selection.to } }
+        : undefined;
+
+  // Each line leaves and enters by the sides facing each other; recomputed as components move.
+  // Lines through a named port keep the port's handle.
+  const routedEdges = useMemo(() => {
+    const rects = absoluteRects(nodes);
+    return edges.map((e) => {
+      const a = rects.get(e.source);
+      const b = rects.get(e.target);
+      if (!a || !b) return e;
+      const { source, target } = nearestSides(a, b);
+      return {
+        ...e,
+        sourceHandle: e.sourceHandle?.startsWith("port:") ? e.sourceHandle : `out-${source}`,
+        targetHandle: e.targetHandle?.startsWith("port:") ? e.targetHandle : `in-${target}`,
+      };
+    });
+  }, [edges, nodes]);
+
+  const shownEdges = useMemo(() => {
+    const edges = routedEdges;
+    if (!focus) return edges;
+    const lit = (e: Edge<LineEdgeData>) =>
+      "component" in focus ? isWithin(focus.component, e.data!.from) || isWithin(focus.component, e.data!.to) : e.data!.from === focus.line.from && e.data!.to === focus.line.to;
+    return edges.map((e) =>
+      lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel, zIndex: 1000 } : { ...e, className: `${e.className} dimmed`, label: undefined },
+    );
+  }, [routedEdges, focus && JSON.stringify(focus)]);
+
+  const shownNodes = useMemo(() => {
+    if (!focus) return nodes;
+    const ends = new Set<string>();
+    for (const e of shownEdges) if (e.className?.includes("focused")) ends.add(e.source).add(e.target);
+    if ("component" in focus) ends.add(focus.component);
+    // A group stays lit when anything inside it is.
+    const lit = (id: string) => [...ends].some((x) => isWithin(id, x) || isWithin(x, id));
+    return nodes.map((n) => (lit(n.id) ? n : { ...n, className: "dimmed" }));
+  }, [nodes, shownEdges]);
 
   // Components the user dragged this session keep their spot; the rest follow the fresh auto-layout,
   // so a newly created component doesn't land on top of one still sitting at its old position.
@@ -169,8 +230,10 @@ function Editor({ state }: { state: EditorState }) {
       />
       <main className="canvas">
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={shownNodes}
+          edges={shownEdges}
+          onNodeMouseEnter={(_, n) => setHovered(n.id)}
+          onNodeMouseLeave={() => setHovered(undefined)}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -213,7 +276,7 @@ function Editor({ state }: { state: EditorState }) {
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
-        <Legend />
+        <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
       <Inspector onNewComponent={setCreating} onDelete={setDeleting} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
       {creating && (

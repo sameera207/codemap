@@ -1301,3 +1301,61 @@ ul.adapters {
   gap: 8px;
   padding: 0 16px 12px;
 }
+
+/* Line focus: hovering or selecting a component lights its lines and dims the rest. */
+.react-flow__edge.dimmed {
+  opacity: 0.12;
+  transition: opacity 120ms;
+}
+.react-flow__edge.focused {
+  transition: opacity 120ms;
+}
+.react-flow__edge.focused.line-present .react-flow__edge-path,
+.react-flow__edge.focused.line-uses .react-flow__edge-path {
+  stroke: var(--accent);
+}
+.react-flow__node.dimmed {
+  opacity: 0.35;
+  transition: opacity 120ms;
+}
+.react-flow__edge-textbg {
+  fill: var(--canvas);
+}
+
+/* Type-only references: no runtime dependency. */
+.line-types .react-flow__edge-path {
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+  stroke-width: 2px;
+}
+.swatch-types {
+  border-top: 2px dotted var(--line);
+}
+
+.legend-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.legend-toggle input {
+  margin: 0;
+}
+.used-by {
+  color: var(--muted);
+  font-size: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+
+/* Invisible anchors lines attach to; the visible in/out handles stay for drawing connections. */
+.handle-anchor {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  opacity: 0;
+  border: 0;
+  pointer-events: none;
+}
