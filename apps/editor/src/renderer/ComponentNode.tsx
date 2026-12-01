@@ -1,6 +1,8 @@
 import type React from "react";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
-import { descriptionTop, type ComponentNodeData } from "./graph";
+import { descriptionTop, SIDES, type ComponentNodeData } from "./graph";
+
+const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
 export const KIND_LABEL: Record<string, string> = {
   module: "module",
@@ -16,7 +18,7 @@ const PORT_TOP = 52;
 const PORT_ROW = 20;
 
 export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeData>>) {
-  const { component, files, errors, warnings, group, codebase, external } = data;
+  const { component, files, errors, warnings, group, codebase, external, usedBy } = data;
   const inbound = component.ports.filter((p) => p.direction === "inbound");
   const outbound = component.ports.filter((p) => p.direction === "outbound");
   const planned = component.status === "planned";
@@ -26,6 +28,13 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
     <div className={classes.filter(Boolean).join(" ")} style={codebase ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
       <Handle type="target" position={Position.Left} id="in" className="handle-default" style={{ top: 26 }} />
       <Handle type="source" position={Position.Right} id="out" className="handle-default" style={{ top: 26 }} />
+      {/* Anchors for lines, one pair per side; the canvas picks the side facing the other end. */}
+      {SIDES.map((s) => (
+        <Handle key={`in-${s}`} type="target" position={POSITION[s]} id={`in-${s}`} className="handle-anchor" isConnectable={false} />
+      ))}
+      {SIDES.map((s) => (
+        <Handle key={`out-${s}`} type="source" position={POSITION[s]} id={`out-${s}`} className="handle-anchor" isConnectable={false} />
+      ))}
       <div className="component-head">
         <span className="component-label" title={component.description}>
           {component.label}
@@ -51,6 +60,11 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
       {!group && (
         <div className="component-meta">
           <span className="kind">{KIND_LABEL[component.kind]}</span>
+          {usedBy && usedBy.length > 0 && (
+            <span className="used-by" title={`Used by ${usedBy.join(", ")}`}>
+              used by {usedBy.length}
+            </span>
+          )}
           <span>{external ? "other repo" : planned && files === 0 ? "not built yet" : `${files} file${files === 1 ? "" : "s"}`}</span>
         </div>
       )}

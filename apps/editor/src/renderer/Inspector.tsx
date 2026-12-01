@@ -5,7 +5,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewComponentSeed } from "./NewComponentDialog";
-import { codebaseColor, covers, isCross, isExternal, isPlanned, type LineStatus } from "./graph";
+import { codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, type LineStatus } from "./graph";
 
 interface Props {
   onNewComponent(seed: NewComponentSeed): void;
@@ -616,6 +616,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
             propose adding <code>{`{ to: ${to} }`}</code> to {from}'s lines.
           </p>
         )}
+        {isTypeOnly(observed) && <p className="hint">Types only: every reference is a type import, so there's no runtime dependency.</p>}
         {status === "declared" && <p className="hint">Declared in the map; no code references it yet.</p>}
         {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
         {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} cross={status === "cross"} onRemoved={() => onSelect({ kind: "component", id: from })} />}
