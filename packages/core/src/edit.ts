@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
-import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, stringify, YAMLSeq } from "yaml";
-import { loadMap } from "./map.js";
+import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, stringify, YAMLMap, YAMLSeq } from "yaml";
+import { GOAL_ID, loadMap } from "./map.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
@@ -149,6 +149,82 @@ function goalScalar(goal: string): Scalar {
   const s = new Scalar(goal);
   s.type = goal.includes("\n") ? Scalar.BLOCK_LITERAL : Scalar.PLAIN;
   return s;
+}
+
+/** A goal ID from its text: the first few words, as a slug not used by `taken`. */
+export function goalIdFor(text: string, taken: string[]): string {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/[\s-]+/)
+    .filter((w) => w && !["a", "an", "the", "to", "of", "and", "for", "in", "on", "with"].includes(w));
+  const base = words.slice(0, 4).join("-") || "goal";
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/** What to do to a component's `goals` list. */
+export type GoalEdit = { add: { text: string; id?: string } } | { update: { id: string; text: string } } | { remove: string };
+
+/**
+ * Apply `edit` to one component file's `goals` list, leaving the rest of the frontmatter and the notes intact.
+ * A new list goes after the planned goal (or status, description, label); an emptied list is removed.
+ */
+export function applyGoalEdit(text: string, edit: GoalEdit): { text: string; id: string } {
+  const m = FRONTMATTER.exec(text);
+  if (!m) throw new Error("component file has no frontmatter");
+  const doc = parseDocument(m[1]);
+  if (doc.errors.length) throw new Error(doc.errors[0].message);
+  let seq = doc.get("goals", true);
+  if (seq === undefined || seq === null) {
+    seq = new YAMLSeq();
+    const after = ["goal", "status", "description", "label"].find((k) => doc.has(k)) ?? "id";
+    setKey(doc, "goals", seq as YAMLSeq, after);
+  }
+  if (!isSeq(seq)) throw new Error("`goals` must be a list");
+  const items = seq.items as YAMLMap[];
+  const idOf = (item: YAMLMap) => String(item.get("id"));
+  let id: string;
+  if ("add" in edit) {
+    const goalText = cleanGoal(edit.add.text);
+    if (!goalText) throw new Error("a goal needs text saying what to build");
+    id = edit.add.id?.trim() || goalIdFor(goalText, items.map(idOf));
+    if (!GOAL_ID.test(id)) throw new Error("a goal ID is lowercase words joined by hyphens, e.g. png-export");
+    if (items.some((i) => idOf(i) === id)) throw new Error(`goal ${id} already exists`);
+    const item = new YAMLMap();
+    item.set("id", id);
+    item.set("text", goalScalar(goalText));
+    seq.items.push(item);
+  } else if ("update" in edit) {
+    id = edit.update.id;
+    const goalText = cleanGoal(edit.update.text);
+    if (!goalText) throw new Error("a goal needs text saying what to build");
+    const item = items.find((i) => idOf(i) === id);
+    if (!item) throw new Error(`no goal ${id}`);
+    item.set("text", goalScalar(goalText));
+  } else {
+    id = edit.remove;
+    const i = items.findIndex((item) => idOf(item) === id);
+    if (i < 0) throw new Error(`no goal ${id}`);
+    seq.items.splice(i, 1);
+  }
+  if (!seq.items.length) doc.delete("goals");
+  const yaml = doc.toString({ lineWidth: 0 }).trimEnd();
+  return { text: `---\n${yaml}\n---\n${text.slice(m[0].length)}`, id };
+}
+
+/** Add, change or remove (once built) one of a component's goals on disk; resolves to the goal's ID. */
+export function editGoal(root: string, componentId: string, edit: GoalEdit): { id: string; files: string[] } {
+  const config = loadConfig(root);
+  const component = loadMap(root, config.mapRoot).map.components.find((b) => b.id === componentId);
+  if (!component) throw new Error(`no component ${componentId}`);
+  const path = join(root, component.file);
+  const before = readFileSync(path, "utf8");
+  const { text: after, id } = applyGoalEdit(before, edit);
+  if (after !== before) writeFileSync(path, after);
+  const { map } = loadMap(root, config.mapRoot);
+  return { id, files: [...new Set([...(after !== before ? [component.file] : []), ...writeRendered(root, renderMap(root, map))])] };
 }
 
 /** Trim, drop empties and duplicates, and strip a leading `./` from each cover. */

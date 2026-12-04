@@ -42,6 +42,17 @@ export interface Line {
   note?: string;
 }
 
+/**
+ * An open goal: an agreed change to a component (a new port, line, nested component or a change in where
+ * code goes) that isn't built yet. Removed from the map once it's built; git keeps the record.
+ */
+export interface Goal {
+  /** Short slug, unique within the component, e.g. `png-export`; referenced as `<component>#<id>`. */
+  id: string;
+  /** What to build, in the user's words. */
+  text: string;
+}
+
 /** A component on the map: a region of code mapped to files or globs. */
 export interface Component {
   /** Folder path under the map root, e.g. `orders/fulfilment`. */
@@ -53,6 +64,8 @@ export interface Component {
   status?: "planned";
   /** Free-text brief for building a planned component: what it does, what it offers and uses. */
   goal?: string;
+  /** Open goals: agreed changes to this component, not built yet. */
+  goals?: Goal[];
   kind: ComponentKind;
   /** Globs, single files and `!negations`, relative to the repo root. */
   covers: string[];

@@ -73,11 +73,17 @@ export function sessionIndex(components) {
   const planned = components.filter((b) => b.status === "planned");
   const goal = (b) => (b.goal ? `\`${b.id}\`: ${oneLine(b.goal, MAX_GOAL_CHARS)}` : `\`${b.id}\``);
   const plannedList = planned.slice(0, MAX_GOALS).map(goal).join("; ") + (planned.length > MAX_GOALS ? `; … ${planned.length - MAX_GOALS} more` : "");
+  const open = components.flatMap((b) => (b.goals ?? []).map((g) => `\`${b.id}#${g.id}\`: ${oneLine(g.text, MAX_GOAL_CHARS)}`));
+  const openList = open.slice(0, MAX_GOALS).join("; ") + (open.length > MAX_GOALS ? `; … ${open.length - MAX_GOALS} more` : "");
   return [
     `Codemap architecture map: this repo's code is divided into components: ${components.map(name).join(", ")}.`,
     planned.length
       ? `Planned, not built yet (agreed, no code yet): ${plannedList}. If a request adds what a planned component's goal describes, ` +
         "build it in that component (`/codemap:build <component>`), not somewhere else."
+      : "",
+    open.length
+      ? `Open goals (agreed changes to existing components, not built yet): ${openList}. If a request is one of these, ` +
+        "build it as that goal (`/codemap:build <component>#<goal>`) and remove the goal once built."
       : "",
     "Before working in an area, load just that area: `codemap brief <component>` gives where its code goes, what it may depend on, " +
       "who uses it and the rules (`codemap brief --file <path>` finds the component for a file). Don't load the whole map unless the work spans it.",
@@ -108,7 +114,8 @@ const oneWord = (term) => !/[\s_-]/.test(term.trim());
  */
 export function namedComponents(prompt, components) {
   const byId = new Map(components.map((b) => [b.id, b]));
-  const names = (b) => [...new Set([b.id, b.id.split("/").pop(), b.label])];
+  // A goal ID (`png-export`) names its component too: a prompt about that goal loads the component's brief.
+  const names = (b) => [...new Set([b.id, b.id.split("/").pop(), b.label, ...(b.goals ?? []).map((g) => g.id)])];
   const named = (b) => {
     const parentId = b.id.includes("/") ? b.id.slice(0, b.id.lastIndexOf("/")) : undefined;
     if (mentions(prompt, b.id) && b.id.includes("/")) return true;

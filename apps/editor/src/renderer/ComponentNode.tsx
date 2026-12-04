@@ -49,6 +49,11 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
             planned
           </span>
         )}
+        {!!component.goals?.length && (
+          <span className="goals-badge" title={`Open goals:\n${component.goals.map((g) => `#${g.id}: ${g.text}`).join("\n")}`}>
+            {component.goals.length} goal{component.goals.length === 1 ? "" : "s"}
+          </span>
+        )}
         {component.dragons && (
           <span className="dragons-mark" title="Here be dragons">
             ⚠

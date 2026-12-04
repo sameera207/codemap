@@ -29,9 +29,10 @@ Commands:
   which <file>       Print the component that owns a file
   map                Print the full analysis as JSON (map, ownership, edges, findings)
   brief [component]        Print the map as markdown for planners and agents: a map of every component,
-                     or one component's goal, location, ports, dependencies and rules (ID or label)
+                     or one component's goal, location, ports, dependencies and rules (ID or label);
+                     \`<component>#<goal>\` focuses on building that open goal
     --out <file>       write it to a file instead
-    --list             list components (id, label, status); with --format json for scripts
+    --list             list components (id, label, status; goals in JSON); with --format json for scripts
     --file <path>      a short card for a file: its component, what it may depend on, who uses it
                        (or, if no component covers it, where each component's code lives); --format json
   adapters           Show configured adapters and where they resolve
@@ -277,6 +278,7 @@ async function brief(args: Args): Promise<number> {
       label: b.label,
       ...(b.status ? { status: b.status } : {}),
       ...(b.status === "planned" && b.goal ? { goal: b.goal } : {}),
+      ...(b.goals?.length ? { goals: b.goals } : {}),
     }));
     if (flag(args, "format") === "json") console.log(JSON.stringify(components));
     else for (const b of components) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
@@ -285,12 +287,21 @@ async function brief(args: Args): Promise<number> {
   const ref = args.positional[0];
   let text: string;
   if (ref) {
-    const component = findComponent(input.map, ref);
+    // `<component>#<goal>`: the brief for building that open goal.
+    const hash = ref.lastIndexOf("#");
+    const name = hash < 0 ? ref : ref.slice(0, hash);
+    const goal = hash < 0 ? undefined : ref.slice(hash + 1);
+    const component = findComponent(input.map, name);
     if (!component) {
-      console.error(`codemap: no component ${ref}. Components: ${input.map.components.map((b) => b.id).join(", ")}`);
+      console.error(`codemap: no component ${name}. Components: ${input.map.components.map((b) => b.id).join(", ")}`);
       return 2;
     }
-    text = componentBrief(input, component.id);
+    try {
+      text = componentBrief(input, component.id, goal);
+    } catch (e) {
+      console.error(`codemap: ${(e as Error).message}`);
+      return 2;
+    }
   } else text = systemBrief(input);
   const out = flag(args, "out");
   if (out) {
