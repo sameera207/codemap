@@ -25,6 +25,10 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Planned component** (`status: planned` + `goal`): agreed in the map but not built yet. The `goal`
   is the brief (what it does, what it offers, what it uses); `covers` says where its code will
   go, and may match nothing yet. `/codemap:build <id>` builds one.
+- **Goal** (`goals: [{ id, text }]` on any component): an agreed change to that component that isn't
+  built yet, referenced as `<component>#<goal>`. Goals are for changes to the architecture (a new port,
+  line, nested component, or where code goes), not every task. `/codemap:build <component>#<goal>`
+  builds one; a goal is removed from `goals:` once built (git keeps the record).
 - **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
@@ -92,6 +96,11 @@ uncommitted changes before you finish. When they report errors, fix them before 
      files.
    If other work needs a planned component that isn't built yet (e.g. Orders should call Billing),
    say so and suggest building it, rather than putting that code somewhere else.
+9. **Open goals are built on request, then removed.** If a request matches an open goal, build it as
+   that goal (`codemap brief <component>#<goal>` for its brief). Propose the lines and ports it needs
+   and wait for approval, as for a planned component. Once your changes add no check errors, delete the
+   goal from the component's `goals:` list. Don't add goals for ordinary tasks; suggest one only when
+   agreed work would change the architecture and won't be built right away.
 
 ## When checks fail
 

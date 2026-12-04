@@ -4,6 +4,7 @@ export { checkConnect, connectComponents, connectProblem, disconnectComponents, 
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
 export { CONFIG_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
+export { applyGoalEdit, editGoal, goalIdFor, type GoalEdit } from "./edit.js";
 export { checkMoveComponent, checkNewComponentId, createComponent, deleteComponent, moveComponent, movedId, planDeleteComponent, type DeletePlan, normalizeCovers, previewCovers, toCover, updateComponent, type ComponentUpdate, type CoverPreview, type NewComponent } from "./edit.js";
 export { changedFiles, listRepoFiles, toPosix } from "./files.js";
 export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, splitFrontmatter } from "./markdown.js";

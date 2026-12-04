@@ -21,7 +21,9 @@ import {
   previewCovers,
   toCover,
   updateComponent,
+  editGoal,
   type ComponentUpdate,
+  type GoalEdit,
   type NewComponent,
   saveCodebase,
   removeCodebase,
@@ -221,6 +223,11 @@ function covers(paths: string[]): CoverResult {
 ipcMain.handle("codemap:create-component", async (_e, spec: NewComponent) => {
   createComponent(repoRoot(), spec);
   await refresh();
+});
+ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEdit) => {
+  const { id } = editGoal(repoRoot(), componentId, edit);
+  await refresh();
+  return id;
 });
 ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => planDeleteComponent(repoRoot(), id));
 ipcMain.handle("codemap:delete-component", async (_e, id: string) => {

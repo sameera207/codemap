@@ -1092,6 +1092,57 @@ ul.adapters {
 .planned-note {
   margin-top: 6px;
 }
+.goals-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 4px;
+  padding: 0 4px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.goals-panel {
+  margin: 10px 0 4px;
+}
+.goal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.goal-item {
+  padding: 8px 10px;
+  margin-top: 6px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.goal-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.goal-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+.goal-item .goal-text {
+  margin-bottom: 0;
+}
+.goal-form {
+  margin-top: 6px;
+}
+.link-danger {
+  color: var(--error);
+}
+.goal-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
 
 /* Connect dialog */
 .connect-ends {

@@ -3,14 +3,14 @@ import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { splitFrontmatter } from "./markdown.js";
 import { parseCodebases, resolveComponentCodebases } from "./codebases.js";
-import { COMPONENT_KINDS, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { COMPONENT_KINDS, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
   findings: Finding[];
 }
 
-const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
+const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "goals", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -142,6 +142,7 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
   if (fm.goal !== undefined && typeof fm.goal !== "string") {
     findings.push({ check: "parse", severity: "error", file, component: id, message: "`goal` must be a string" });
   }
+  const goals = parseGoals(fm.goals, id, file, findings);
   if (fm.codemap !== 1) {
     findings.push({ check: "parse", severity: "error", file, component: id, message: "frontmatter must declare `codemap: 1`" });
   }
@@ -184,6 +185,7 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
     ...(typeof fm.description === "string" && fm.description.trim() ? { description: fm.description.trim() } : {}),
     ...(fm.status === "planned" ? { status: "planned" as const } : {}),
     ...(typeof fm.goal === "string" && fm.goal.trim() ? { goal: fm.goal.trim() } : {}),
+    ...(goals.length ? { goals } : {}),
     kind: COMPONENT_KINDS.includes(kind) ? kind : "module",
     covers: Array.isArray(covers) ? covers.map(String) : [],
     ports,
@@ -192,6 +194,38 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
     file,
     extra,
   };
+}
+
+/** A goal ID: lowercase words joined by hyphens, e.g. `png-export`. */
+export const GOAL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** `goals:` — a list of `{ id, text }`, IDs unique within the component. */
+function parseGoals(raw: unknown, id: string, file: string, findings: Finding[]): Goal[] {
+  if (raw === undefined || raw === null) return [];
+  const bad = (message: string) => findings.push({ check: "parse", severity: "error", file, component: id, message });
+  if (!Array.isArray(raw)) {
+    bad("`goals` must be a list of `{ id, text }`");
+    return [];
+  }
+  const goals: Goal[] = [];
+  for (const g of raw) {
+    const gid = (g as { id?: unknown })?.id;
+    const text = (g as { text?: unknown })?.text;
+    if (typeof gid !== "string" || !GOAL_ID.test(gid)) {
+      bad(`each goal needs an \`id\` of lowercase words joined by hyphens (got ${JSON.stringify(gid ?? null)})`);
+      continue;
+    }
+    if (typeof text !== "string" || !text.trim()) {
+      bad(`goal ${gid} needs a \`text\` saying what to build`);
+      continue;
+    }
+    if (goals.some((o) => o.id === gid)) {
+      bad(`goal ${gid} is listed twice`);
+      continue;
+    }
+    goals.push({ id: gid, text: text.trim() });
+  }
+  return goals;
 }
 
 /** Component folders under the map root: every folder holding `<name>/<name>.md`. */

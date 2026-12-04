@@ -116,6 +116,7 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
         `${indent}  code: ${where(component, files, map.components.some((b) => b.parent === component.id))}${uses.length ? ` · uses: ${uses.join(", ")}` : ""}${component.ports.length ? ` · offers: ${component.ports.map((p) => p.name).join(", ")}` : ""}`,
       );
       if (component.status === "planned" && component.goal) out.push(`${indent}  goal: ${oneLine(component.goal, MAP_GOAL_CHARS)}`);
+      for (const g of component.goals ?? []) out.push(`${indent}  open goal \`${component.id}#${g.id}\`: ${oneLine(g.text, MAP_GOAL_CHARS)}`);
       emit(component.id, depth + 1);
     }
   };
@@ -123,13 +124,22 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
   if (planned.length) {
     out.push("", `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}. Build one with \`/codemap:build <id>\`, or plan it with any other skill using \`codemap brief <id>\`.`);
   }
+  const goals = map.components.flatMap((b) => (b.goals ?? []).map((g) => `\`${b.id}#${g.id}\``));
+  if (goals.length) {
+    out.push("", `Open goals (agreed changes, not built yet): ${goals.join(", ")}. Build one with \`/codemap:build <component>#<goal>\`.`);
+  }
   return out.join("\n") + "\n";
 }
 
-/** Everything needed to plan or build inside one component. */
-export function componentBrief({ map, filesByComponent }: BriefInput, id: string): string {
+/** Everything needed to plan or build inside one component; with `goalId`, building that open goal. */
+export function componentBrief({ map, filesByComponent }: BriefInput, id: string, goalId?: string): string {
   const component = map.components.find((b) => b.id === id);
   if (!component) throw new Error(`no component ${id}`);
+  const focus = goalId === undefined ? undefined : component.goals?.find((g) => g.id === goalId);
+  if (goalId !== undefined && !focus) {
+    const open = component.goals?.map((g) => g.id) ?? [];
+    throw new Error(`no goal ${goalId} in ${id}${open.length ? `. Open goals: ${open.join(", ")}` : " (it has no open goals)"}`);
+  }
   const byId = new Map(map.components.map((b) => [b.id, b]));
   const files = filesByComponent[id] ?? [];
   const planned = component.status === "planned";
@@ -149,7 +159,13 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
   if (component.description) out.push(`- ${component.description}`);
   if (component.dragons) out.push("- **Here be dragons**: risky and not yet understood; move carefully and ask before restructuring.");
 
-  if (component.goal) out.push("", "## Goal", "", component.goal);
+  if (focus) out.push("", `## Goal to build: \`${id}#${focus.id}\``, "", focus.text);
+  if (component.goal) out.push("", planned ? "## Goal" : "## Original goal", "", component.goal);
+  const otherGoals = (component.goals ?? []).filter((g) => g !== focus);
+  if (otherGoals.length) {
+    out.push("", focus ? "## Other open goals" : "## Open goals", "", "Agreed changes to this component, not built yet:");
+    for (const g of otherGoals) out.push(`- \`${g.id}\`: ${g.text.split("\n").join("\n  ")}`);
+  }
 
   out.push("", planned ? "## Where the code goes" : "## Where the code lives", "");
   if (external && codebase) {
@@ -239,6 +255,11 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
     out.push("- The planned connections above were drawn while planning: build each one as its note says, through the port named if there is one (add the port if it doesn't exist yet).");
   }
   if (planned) out.push("- Once the work adds no check errors and the component owns files, remove `status: planned` from its frontmatter (keep the goal).");
+  if (focus) {
+    out.push(`- Build only this goal. Once it's built and adds no check errors, remove \`${focus.id}\` from \`goals:\` in \`${component.file}\` (git keeps the record).`);
+  } else if (component.goals?.length) {
+    out.push(`- Build an open goal only if the user asked (\`/codemap:build ${id}#<goal>\`); once it's built, remove it from \`goals:\`.`);
+  }
   return out.join("\n") + "\n";
 }
 
@@ -289,6 +310,9 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
   if (component.covers.length) lines.push(`- Its code lives in ${component.covers.map((c) => `\`${c}\``).join(", ")}.`);
   if (component.status === "planned") {
     lines.push(`- It's **planned, not built yet**. Build it only if the user asked (e.g. \`/codemap:build ${component.id}\`).${component.goal ? ` Goal: ${oneLine(component.goal, MAP_GOAL_CHARS)}` : ""}`);
+  }
+  if (component.goals?.length) {
+    lines.push(`- Open goals (agreed, not built yet): ${component.goals.map((g) => `\`${component.id}#${g.id}\` (${oneLine(g.text, 80)})`).join(", ")}.`);
   }
   if (component.dragons) lines.push("- **Here be dragons**: risky and not yet understood; change carefully and ask before restructuring.");
   // Lines declared by this component or any component it sits in apply to its code.

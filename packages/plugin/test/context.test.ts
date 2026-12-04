@@ -186,6 +186,17 @@ describe("matching", () => {
     expect(text).toContain("`billing`: Invoice paid orders.");
     expect(sessionIndex([{ id: "a", label: "A", status: "planned", goal: "x".repeat(500) }]).length).toBeLessThan(800);
   });
+  it("indexes open goals and matches a prompt naming one to its component", () => {
+    const withGoals = [
+      { id: "orders", label: "Orders", goals: [{ id: "refund-flow", text: "Refund cancelled orders\nthrough Payments" }] },
+      { id: "ui", label: "UI" },
+    ];
+    const text = sessionIndex(withGoals);
+    expect(text).toContain("Open goals (agreed changes to existing components, not built yet): `orders#refund-flow`: Refund cancelled orders through Payments.");
+    expect(text).toContain("`/codemap:build <component>#<goal>`");
+    expect(sessionIndex([{ id: "ui", label: "UI" }])).not.toContain("Open goals");
+    expect(namedComponents("let's do the refund-flow next", withGoals).map((b: { id: string }) => b.id)).toEqual(["orders"]);
+  });
   it("indexes components compactly", () => {
     expect(sessionIndex(components)).toContain("`billing`, `billing/xero-adaptor`, `orders`, `ui`");
     expect(sessionIndex([{ id: "core", label: "Core - Cli" }])).toContain("`core` (Core - Cli)");

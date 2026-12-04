@@ -295,11 +295,169 @@ function ComponentHeader({
       )}
       {component.status !== "planned" && component.goal && (
         <details className="goal-details">
-          <summary>Goal</summary>
+          <summary>Original goal</summary>
           <div className="goal-text">{component.goal}</div>
         </details>
       )}
     </header>
+  );
+}
+
+/** Electron prefixes IPC errors with the channel; keep just the message. */
+const ipcMessage = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+/**
+ * Open goals: agreed changes to this component's architecture, not built yet. Each can be handed to Claude
+ * (`/codemap:build <component>#<goal>`), and is removed once built so the list stays short.
+ */
+function GoalsPanel({ component }: { component: Component }) {
+  const goals = component.goals ?? [];
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string>();
+  const [removing, setRemoving] = useState<string>();
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [copied, setCopied] = useState<string>();
+
+  useEffect(() => {
+    setAdding(false);
+    setEditingId(undefined);
+    setRemoving(undefined);
+    setError(undefined);
+  }, [component.id]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      setAdding(false);
+      setEditingId(undefined);
+      setRemoving(undefined);
+      setDraft("");
+    } catch (e) {
+      setError(ipcMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    draft.trim() &&
+    void run(() => (editingId ? window.codemap.updateGoal(component.id, editingId, draft) : window.codemap.addGoal(component.id, draft)));
+  const cancel = () => {
+    setAdding(false);
+    setEditingId(undefined);
+    setError(undefined);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") cancel();
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      save();
+    }
+  };
+  const form = (
+    <div className="edit-form goal-form" onKeyDown={onKey}>
+      <textarea
+        className="goal-input"
+        rows={4}
+        autoFocus
+        value={draft}
+        placeholder="What should change? E.g. a new port other components call, a connection to another component, or a nested component."
+        onChange={(e) => setDraft(e.target.value)}
+        disabled={busy}
+      />
+      <div className="edit-actions">
+        <button className="button" onClick={save} disabled={busy || !draft.trim()}>
+          {busy ? "Saving…" : editingId ? "Save" : "Add goal"}
+        </button>
+        <button className="button button-quiet" onClick={cancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <section className="goals-panel">
+      <div className="label label-row">
+        <span>Goals{goals.length ? ` (${goals.length})` : ""}</span>
+        {!adding && !editingId && (
+          <button
+            className="link"
+            onClick={() => {
+              setDraft("");
+              setAdding(true);
+            }}
+          >
+            + Add goal
+          </button>
+        )}
+      </div>
+      {!goals.length && !adding && (
+        <div className="field-note">
+          No open goals. Add one for an agreed change to this component's architecture that isn't built yet: a new port, a connection or a nested
+          component. It's removed from the map once built.
+        </div>
+      )}
+      <ul className="goal-list">
+        {goals.map((g) => (
+          <li key={g.id} className="goal-item">
+            <div className="goal-item-head">
+              <code>#{g.id}</code>
+              {editingId !== g.id && (
+                <span className="goal-actions">
+                  <button
+                    className="link"
+                    title="Copies /codemap:build for this goal: Claude proposes a plan, builds it after you approve, then removes the goal"
+                    onClick={async () => {
+                      await window.codemap.copyText(`/codemap:build ${component.id}#${g.id}`);
+                      setCopied(g.id);
+                      setTimeout(() => setCopied(undefined), 2500);
+                    }}
+                  >
+                    Build with Codemap
+                  </button>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setDraft(g.text);
+                      setAdding(false);
+                      setEditingId(g.id);
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button className="link link-danger" onClick={() => setRemoving(g.id)} title="Remove this goal from the map (it's built, or no longer wanted)">
+                    Remove
+                  </button>
+                </span>
+              )}
+            </div>
+            {editingId === g.id ? form : <div className="goal-text">{g.text}</div>}
+            {removing === g.id && (
+              <div className="goal-confirm">
+                <span>Remove this goal from the map?</span>
+                <button className="button button-danger" onClick={() => void run(() => window.codemap.removeGoal(component.id, g.id))} disabled={busy}>
+                  Remove
+                </button>
+                <button className="button button-quiet" onClick={() => setRemoving(undefined)} disabled={busy}>
+                  Keep
+                </button>
+              </div>
+            )}
+            {copied === g.id && (
+              <div className="field-note">
+                Copied <code>/codemap:build {component.id}#{g.id}</code>: paste it into Claude Code.
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {adding && form}
+      {error && <div className="text-error">{error}</div>}
+    </section>
   );
 }
 
@@ -417,6 +575,8 @@ function ComponentInspector({
         mapRoot={analysis.config.mapRoot}
         onMoved={(newId) => onSelect({ kind: "component", id: newId })}
       />
+      {/* A planned component is built from its own goal; goals are for changes once it exists. */}
+      {!editing && (component.status !== "planned" || !!component.goals?.length) && <GoalsPanel component={component} />}
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
