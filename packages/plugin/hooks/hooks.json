@@ -1,5 +1,5 @@
 {
-  "description": "Codemap: put the architecture map in each session (and a planned component's brief when a prompt names it); check each edited file; before Claude stops, check the changed files and hand back any that no component covers; keep a release install up to date in the background.",
+  "description": "Codemap: put the architecture map in each session, with what each planned component is for (and a component's brief when a prompt names it); hand Claude a component's brief before its first edit there, and stop writes to files no component covers; check each edited file; before Claude stops, check the changed files and hand back any that no component covers; keep a release install up to date in the background.",
   "hooks": {
     "SessionStart": [
       {
@@ -23,6 +23,18 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" prompt",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" pre",
             "timeout": 30
           }
         ]

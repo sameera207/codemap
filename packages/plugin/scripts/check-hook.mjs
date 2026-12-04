@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Claude Code hook: run Codemap checks.
-//   post  PostToolUse (Edit/Write): `codemap check --files <edited file>`
+//   post  PostToolUse (Edit/Write): `codemap check --files <edited file>`; errors and warnings go back as
+//         context, not a block, so a multi-file change can finish its half-done steps (Stop blocks on what's left).
+//         Unmapped files aren't reported here: the PreToolUse context hook already stopped that write once.
 //   stop  Stop: `codemap render`, then `codemap check --changed`; hands back errors, and any
 //         changed file no component covers, so Claude moves it into the right component before finishing
 // Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
@@ -41,14 +43,18 @@ function post(input, root, cli) {
     process.stderr.write(`Codemap checks could not run:\n${result.crashed}\n`);
     return 0;
   }
+  const findings = result.findings ?? [];
+  const parts = [];
   if (!result.ok) {
-    process.stderr.write(`Codemap checks failed after editing ${relative(root, abs)}:\n${report(result.findings)}\n\n${GUIDANCE}\n`);
-    return 2;
+    parts.push(
+      `Codemap checks failed after editing ${relative(root, abs)}:\n${report(findings)}\n\n${GUIDANCE} ` +
+        "If this is a half-done step of a larger change, finish the change; the checks run again before you stop.",
+    );
   }
-  const warnings = (result.findings ?? []).filter((f) => f.severity === "warning" && f.check !== "skipped" && f.check !== "adapter");
-  if (warnings.length) {
-    const context = `Codemap checks warnings:\n${warnings.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`).join("\n")}`;
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: context } }));
+  const warnings = findings.filter((f) => f.severity === "warning" && !["skipped", "adapter", "unmapped"].includes(f.check));
+  if (warnings.length) parts.push(`Codemap checks warnings:\n${warnings.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`).join("\n")}`);
+  if (parts.length) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: parts.join("\n\n") } }));
   }
   return 0;
 }

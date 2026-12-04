@@ -271,7 +271,13 @@ async function brief(args: Args): Promise<number> {
     return 0;
   }
   if (args.flags.has("list")) {
-    const components = input.map.components.map((b) => ({ id: b.id, label: b.label, ...(b.status ? { status: b.status } : {}) }));
+    // A planned component's goal says what work it's for, so a request can be matched to it before any code exists.
+    const components = input.map.components.map((b) => ({
+      id: b.id,
+      label: b.label,
+      ...(b.status ? { status: b.status } : {}),
+      ...(b.status === "planned" && b.goal ? { goal: b.goal } : {}),
+    }));
     if (flag(args, "format") === "json") console.log(JSON.stringify(components));
     else for (const b of components) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
     return 0;
