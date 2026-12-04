@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
-import { mentionedPaths, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
+import { briefsInCommand, mentionedPaths, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
 
 const hook = fileURLToPath(new URL("../scripts/context-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -51,10 +51,11 @@ describe("context hook", () => {
     expect(r.context.hookEventName).toBe("SessionStart");
     const text: string = r.context.additionalContext;
     expect(text).toContain("`orders`, `payments`");
-    expect(text).toContain("Planned, not built yet: `billing`.");
+    expect(text).toContain("Planned, not built yet (agreed, no code yet): `billing`: Invoice paid orders.");
+    expect(text).toContain("`/codemap:build <component>`");
     expect(text).toContain("`codemap brief <component>`");
     expect(text).not.toContain("src/orders/**");
-    expect(text.length).toBeLessThan(800);
+    expect(text.length).toBeLessThan(1000);
   });
 
   it("loads the area a prompt names, by component name, for any component", () => {
@@ -92,6 +93,59 @@ describe("context hook", () => {
   });
 });
 
+describe("brief before the first edit", () => {
+  const pre = (sessionId: string, input: object) => {
+    used.push(sessionId);
+    return runHook("pre", { session_id: sessionId, ...input });
+  };
+  const edit = (s: string, file: string) => pre(s, { tool_name: "Edit", tool_input: { file_path: join(root, file) } });
+  const decision = (r: { stdout: string }) => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : undefined);
+
+  it("denies the first edit in a component once, with its brief, then lets edits through", () => {
+    const s = session("pre-once");
+    const first = decision(edit(s, "src/orders/checkout.ts"));
+    expect(first.hookEventName).toBe("PreToolUse");
+    expect(first.permissionDecision).toBe("deny");
+    expect(first.permissionDecisionReason).toContain("before the first change in `orders`");
+    expect(first.permissionDecisionReason).toContain("# Orders\n");
+    expect(edit(s, "src/orders/checkout.ts")).toMatchObject({ code: 0, stdout: "" });
+    expect(edit(s, "src/orders/other.ts")).toMatchObject({ code: 0, stdout: "" });
+    expect(decision(edit(s, "src/payments/charge.ts")).permissionDecisionReason).toContain("`payments`");
+  });
+
+  it("hands over a planned component's brief before its first file is written", () => {
+    const s = session("pre-planned");
+    const r = decision(pre(s, { tool_name: "Write", tool_input: { file_path: join(root, "src/billing/invoice.ts") } }));
+    expect(r.permissionDecision).toBe("deny");
+    expect(r.permissionDecisionReason).toContain("# Billing (planned, not built yet)");
+    expect(r.permissionDecisionReason).toContain("Invoice paid orders");
+  });
+
+  it("skips the brief already loaded by the prompt hook or a `codemap brief` command", () => {
+    const s = session("pre-seen");
+    ask("fix the orders checkout bug", s);
+    expect(edit(s, "src/orders/checkout.ts")).toMatchObject({ code: 0, stdout: "" });
+    pre(s, { tool_name: "Bash", tool_input: { command: "~/.codemap/bin/codemap brief payments | head" } });
+    expect(edit(s, "src/payments/charge.ts")).toMatchObject({ code: 0, stdout: "" });
+  });
+
+  it("denies a write no component covers once, with where code belongs", () => {
+    const s = session("pre-unmapped");
+    const r = decision(pre(s, { tool_name: "Write", tool_input: { file_path: join(root, "src/reports/weekly.ts") } }));
+    expect(r.permissionDecision).toBe("deny");
+    expect(r.permissionDecisionReason).toContain("isn't in any component");
+    expect(r.permissionDecisionReason).toContain("`billing` (planned)");
+    expect(pre(s, { tool_name: "Write", tool_input: { file_path: join(root, "src/reports/weekly.ts") } })).toMatchObject({ code: 0, stdout: "" });
+  });
+
+  it("leaves files outside the map, other tools and sessionless calls alone", () => {
+    const s = session("pre-other");
+    expect(edit(s, "README.md")).toMatchObject({ code: 0, stdout: "" });
+    expect(pre(s, { tool_name: "Edit", tool_input: { file_path: "/tmp/elsewhere.ts" } })).toMatchObject({ code: 0, stdout: "" });
+    expect(runHook("pre", { tool_name: "Edit", tool_input: { file_path: join(root, "src/orders/checkout.ts") } })).toMatchObject({ code: 0, stdout: "" });
+  });
+});
+
 describe("matching", () => {
   const components = [
     { id: "billing", label: "Billing", status: "planned" },
@@ -122,6 +176,15 @@ describe("matching", () => {
   it("finds repo paths but not URLs", () => {
     expect(mentionedPaths("see src/orders/checkout.ts, and ./apps/editor/ too")).toEqual(["src/orders/checkout.ts", "apps/editor/"]);
     expect(mentionedPaths("https://github.com/a/b and plain words")).toEqual([]);
+  });
+  it("finds the briefs a shell command loads", () => {
+    expect(briefsInCommand("codemap brief orders && ~/.codemap/bin/codemap brief billing/xero-adaptor")).toEqual(["orders", "billing/xero-adaptor"]);
+    expect(briefsInCommand("codemap brief --file src/x.ts; codemap brief --list")).toEqual([]);
+  });
+  it("indexes planned components with their goals", () => {
+    const text = sessionIndex([{ id: "billing", label: "Billing", status: "planned", goal: "Invoice\npaid orders" }, { id: "orders", label: "Orders" }]);
+    expect(text).toContain("`billing`: Invoice paid orders.");
+    expect(sessionIndex([{ id: "a", label: "A", status: "planned", goal: "x".repeat(500) }]).length).toBeLessThan(800);
   });
   it("indexes components compactly", () => {
     expect(sessionIndex(components)).toContain("`billing`, `billing/xero-adaptor`, `orders`, `ui`");

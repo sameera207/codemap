@@ -6,14 +6,22 @@ Claude Code plugin for Codemap.
   editing the map.
 - **Context hooks** (`scripts/context-hook.mjs`): give Claude, and any skill it runs (epic
   planners included), the part of the architecture the work is in, not the whole map.
-  - `SessionStart` → a one-line index of the components and how to load an area.
+  - `SessionStart` → a one-line index of the components, each planned component's goal (so a request
+    can be matched to work that has no code yet), and how to load an area.
   - `UserPromptSubmit` → works out the area from the prompt (component names or IDs, file or folder
     paths) and adds those components' briefs (`codemap brief <component>`): goal, where the code goes,
     nested components, what it may depend on, who uses it, rules. Each component once per session (again
     after `/clear` or a compaction); at most 3 per prompt.
+  - `PreToolUse` on Edit/Write/MultiEdit/NotebookEdit → the first edit in a component whose brief this
+    session hasn't loaded is denied once, with the brief as the reason; Claude reads it and makes the
+    edit again. This holds however the work was asked for, and for planned components with no code yet
+    (their `covers` say where the code goes). A write to a file no component covers is denied once with
+    where each component's code lives. On Bash, `codemap brief <component>` marks that brief as read.
 - **Check hooks** (`scripts/check-hook.mjs`):
   - `PostToolUse` on Edit/Write/MultiEdit/NotebookEdit → `codemap check --files <edited file>`.
-    Errors go back to Claude (exit 2); warnings are added as context.
+    Errors and warnings go back to Claude as context, without blocking, so a change spanning several
+    files can finish its half-done steps; `Stop` blocks on whatever is still wrong. Unmapped files aren't
+    reported here (the `PreToolUse` hook already stopped that write once).
   - `Stop` → `codemap render`, then `codemap check --changed`; blocks the stop once with the
     errors, and with any changed file no component covers plus where each component's code lives, so Claude
     moves it into the right component (or proposes a component) before finishing.

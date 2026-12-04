@@ -19,18 +19,19 @@ function runHook(mode: string, input: object, env: Record<string, string> = {}) 
 }
 
 describe("check hook", () => {
-  it("blocks with feedback when an edited file crosses a boundary", () => {
+  it("reports a boundary crossing in an edited file as context, without blocking", () => {
     const r = runHook("post", { tool_name: "Edit", tool_input: { file_path: `${fixture}/src/orders/checkout.ts` } });
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain("no line orders → notifications");
-    expect(r.stderr).toContain("architecture skill");
+    expect(r.code).toBe(0);
+    const context = JSON.parse(r.stdout).hookSpecificOutput;
+    expect(context.hookEventName).toBe("PostToolUse");
+    expect(context.additionalContext).toContain("no line orders → notifications");
+    expect(context.additionalContext).toContain("architecture skill");
+    expect(context.additionalContext).toContain("run again before you stop");
   });
 
-  it("passes a clean file and surfaces warnings as context", () => {
+  it("passes a clean file, and leaves unmapped files to the PreToolUse hook", () => {
     expect(runHook("post", { tool_input: { file_path: `${fixture}/src/notifications/email.ts` } })).toMatchObject({ code: 0, stdout: "" });
-    const warn = runHook("post", { tool_input: { file_path: `${fixture}/src/unmapped.ts` } });
-    expect(warn.code).toBe(0);
-    expect(JSON.parse(warn.stdout).hookSpecificOutput.additionalContext).toContain("unmapped");
+    expect(runHook("post", { tool_input: { file_path: `${fixture}/src/unmapped.ts` } })).toMatchObject({ code: 0, stdout: "" });
   });
 
   it("ignores files outside the repo and repos without .codemap", () => {

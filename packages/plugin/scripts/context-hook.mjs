@@ -3,6 +3,10 @@
 //   session  SessionStart: a one-line index of the components, and how to load an area
 //   prompt   UserPromptSubmit: work out the area from the prompt (component names or IDs, file or folder
 //            paths) and add those components' briefs (`codemap brief <component>`), each once per session
+//   pre      PreToolUse: before the first edit in a component this session, deny it once and hand back the
+//            component's brief, so Claude reads where the code goes and its rules before writing; before
+//            writing a file no component covers, deny it once with where each component's code lives.
+//            A Bash `codemap brief <component>` counts as reading that brief.
 // Does nothing outside a Codemap repo (no `.codemap/`) or when the CLI isn't installed.
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +19,8 @@ const MAX_BRIEFS = 3;
 const MAX_PATHS = 8;
 /** Shorter names match too many ordinary words. */
 const MIN_TERM = 4;
+const MAX_GOAL_CHARS = 140;
+const MAX_GOALS = 8;
 
 function emit(event, context) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context } }));
@@ -54,15 +60,25 @@ function writeSeen(path, seen) {
   }
 }
 
-/** The index: component IDs and names only. Areas load on demand. */
+const oneLine = (text, max) => {
+  const flat = String(text).replace(/\s+/g, " ").trim();
+  return flat.length > max ? flat.slice(0, max - 1) + "…" : flat;
+};
+
+/** The index: component IDs and names, and what each planned component is for. Areas load on demand. */
 export function sessionIndex(components) {
   // Show the label only when it says more than the ID (ignoring case and punctuation).
   const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
   const name = (b) => (norm(b.label) === norm(b.id.split("/").pop()) ? `\`${b.id}\`` : `\`${b.id}\` (${b.label})`);
   const planned = components.filter((b) => b.status === "planned");
+  const goal = (b) => (b.goal ? `\`${b.id}\`: ${oneLine(b.goal, MAX_GOAL_CHARS)}` : `\`${b.id}\``);
+  const plannedList = planned.slice(0, MAX_GOALS).map(goal).join("; ") + (planned.length > MAX_GOALS ? `; … ${planned.length - MAX_GOALS} more` : "");
   return [
     `Codemap architecture map: this repo's code is divided into components: ${components.map(name).join(", ")}.`,
-    planned.length ? `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}.` : "",
+    planned.length
+      ? `Planned, not built yet (agreed, no code yet): ${plannedList}. If a request adds what a planned component's goal describes, ` +
+        "build it in that component (`/codemap:build <component>`), not somewhere else."
+      : "",
     "Before working in an area, load just that area: `codemap brief <component>` gives where its code goes, what it may depend on, " +
       "who uses it and the rules (`codemap brief --file <path>` finds the component for a file). Don't load the whole map unless the work spans it.",
   ]
@@ -163,6 +179,82 @@ function prompt(input, root, cli) {
   return 0;
 }
 
+/** Components a shell command loads with `codemap brief <component>` (by ID; `--file`/`--list` don't count). */
+export function briefsInCommand(command) {
+  const out = [];
+  for (const m of String(command).matchAll(/\bcodemap\s+brief\s+(?:--repo\s+\S+\s+)?["']?([\w@.-]+(?:\/[\w@.-]+)*)/g)) {
+    if (!m[1].startsWith("-") && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+/** Already read: this component's brief, or the brief of a component it sits in (which lists it). */
+const covered = (seen, id) => [...seen].some((s) => s === id || id.startsWith(s + "/"));
+
+function deny(reason) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }));
+}
+
+function pre(input, root, cli) {
+  const statePath = seenPath(input.session_id);
+  // Without a session there's nowhere to remember what was read, and denying every edit would loop.
+  if (!statePath) return 0;
+  const seen = readSeen(statePath);
+
+  if (input.tool_name === "Bash") {
+    const ids = briefsInCommand(input.tool_input?.command ?? "");
+    if (ids.length) {
+      for (const id of ids) seen.add(id);
+      writeSeen(statePath, seen);
+    }
+    return 0;
+  }
+
+  const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+  if (!file) return 0;
+  const abs = isAbsolute(file) ? file : resolve(input.cwd ?? root, file);
+  const rel = relative(root, abs);
+  if (rel.startsWith("..") || isAbsolute(rel)) return 0;
+
+  let card;
+  try {
+    card = JSON.parse(codemap(cli, root, ["brief", "--file", abs, "--format", "json"]).stdout);
+  } catch {
+    return 0;
+  }
+  // Files the map doesn't cover by design (docs, config, the map itself) need no brief.
+  if (!card?.key) return 0;
+
+  if (card.key === "unmapped" || card.key.startsWith("overlap:")) {
+    // Once per file: Claude sees where code belongs; a retry (e.g. the user chose this place) goes through.
+    const key = `${card.key.startsWith("overlap:") ? "overlap" : "unmapped"}:${rel}`;
+    if (seen.has(key)) return 0;
+    seen.add(key);
+    writeSeen(statePath, seen);
+    deny(
+      `${card.text.trim()}\n\nNot written yet. Write it under the covers of the component it belongs to instead, or, if it starts a new area, ` +
+        "propose a component or a `covers` change to the user. Retry this path only if the user chose it.",
+    );
+    return 0;
+  }
+
+  const id = card.key;
+  if (covered(seen, id)) return 0;
+  const r = codemap(cli, root, ["brief", id]);
+  seen.add(id);
+  writeSeen(statePath, seen);
+  if (r.code !== 0 || !r.stdout.trim()) return 0;
+  deny(
+    clip(
+      `Codemap: before the first change in \`${id}\` this session, read its brief: where its code goes, what it may depend on, ` +
+        `who uses it and the rules. Nothing was written. Check your change fits the brief, then make it again.\n\n${r.stdout.trim()}`,
+      MAX_PROMPT_CHARS,
+      `run \`codemap brief ${id}\``,
+    ),
+  );
+  return 0;
+}
+
 function main() {
   const mode = process.argv[2];
   const input = readInput();
@@ -172,6 +264,7 @@ function main() {
   if (!cli) return 0;
   if (mode === "session") return session(input, root, cli);
   if (mode === "prompt") return prompt(input, root, cli);
+  if (mode === "pre") return pre(input, root, cli);
   return 0;
 }
 
