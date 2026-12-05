@@ -115,9 +115,17 @@ const GROUP_HEADER = 36;
 
 export const isWithin = (ancestor: string, id: string) => id === ancestor || id.startsWith(ancestor + "/");
 
-/** A line is planned while either end is a planned component (same rule as core's `isPlannedLine`). */
-export const isPlanned = (components: Component[], l: { from: string; to: string }) =>
-  components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned");
+/**
+ * A line is planned while either end is a planned component, or while the goal it's planned for is open on
+ * the component it starts from (same rule as core's `isPlannedLine`).
+ */
+export const isPlanned = (components: Component[], l: { from: string; to: string; goal?: string }) =>
+  components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned") ||
+  (!!l.goal && !!components.find((b) => b.id === l.from)?.goals?.some((g) => g.id === l.goal));
+
+/** Either end has open goals: a new connection between built components can be planned for one of them. */
+export const hasOpenGoals = (components: Component[], l: { from: string; to: string }) =>
+  components.some((b) => (b.id === l.from || b.id === l.to) && !!b.goals?.length);
 
 const NOTE_LABEL = 36;
 const short = (t: string) => (t.length > NOTE_LABEL ? `${t.slice(0, NOTE_LABEL - 1)}…` : t);

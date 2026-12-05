@@ -7,6 +7,7 @@ import { componentBrief, fileBrief, loadBriefInput, systemBrief } from "../src/b
 import { loadConfig } from "../src/config.js";
 import { applyGoalEdit, editGoal, goalIdFor } from "../src/edit.js";
 import { loadMap } from "../src/map.js";
+import { checkConnect, connectComponents, isPlannedLine } from "../src/connect.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const FILE = "---\ncodemap: 1\nid: orders\nlabel: Orders\n# keep me\ncovers: [\"src/orders/**\"]\n---\n\n# Orders\n\nNotes.\n";
@@ -84,5 +85,68 @@ describe("goals in a map", () => {
 
     const card = fileBrief(input, loadConfig(root), "src/orders/checkout.ts");
     expect(card?.text).toContain("- Open goals (agreed, not built yet): `orders#refunds` (Refund cancelled orders through Payments), `orders#split` (Split checkout).");
+  });
+});
+
+describe("connections planned for a goal", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "codemap-goal-lines-"));
+    cpSync(fixture, root, { recursive: true });
+    editGoal(root, "notifications", { add: { text: "Email a receipt after payment", id: "receipts" } });
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const load = () => loadMap(root, loadConfig(root).mapRoot);
+  const line = { from: "notifications", to: "payments", note: "Reads the charge to put on the receipt" };
+
+  it("lets two built components connect only for an open goal of the starting one", () => {
+    expect(checkConnect(root, line)).toMatch(/pick which of Notifications's open goals/);
+    expect(checkConnect(root, { ...line, from: "payments", to: "notifications" })).toMatch(/add a goal to Payments first/);
+    expect(checkConnect(root, { ...line, goal: "nope" })).toMatch(/no open goal nope/);
+    expect(checkConnect(root, { ...line, goal: "receipts" })).toBeUndefined();
+    connectComponents(root, { ...line, goal: "receipts" });
+    const { map, findings } = load();
+    const l = map.lines.find((x) => x.from === "notifications" && x.to === "payments")!;
+    expect(l).toMatchObject({ goal: "receipts", note: line.note });
+    expect(isPlannedLine(map, l)).toBe(true);
+    expect(findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(readFileSync(join(root, "docs/arch/notifications/notifications.md"), "utf8")).toContain("goal: receipts");
+  });
+
+  it("puts the goal's connections in its brief", () => {
+    connectComponents(root, { ...line, goal: "receipts" });
+    const input = loadBriefInput(root);
+    expect(componentBrief(input, "notifications")).toContain("- `receipts`: Email a receipt after payment (1 planned connection)");
+    expect(componentBrief(input, "notifications")).toContain("`payments` (planned for goal `notifications#receipts`)");
+    const focused = componentBrief(input, "notifications", "receipts");
+    expect(focused).toContain("Connections planned for it (approved: build each as its note says):\n- → **Payments** `payments`: Reads the charge to put on the receipt");
+    expect(focused).toContain("and remove `goal: receipts` from its lines");
+    expect(componentBrief(input, "payments")).toContain("**Notifications** `notifications` (planned for goal `notifications#receipts`): Reads the charge");
+  });
+
+  it("keeps the lines as ordinary lines when the goal is built, and drops them when it's abandoned", () => {
+    connectComponents(root, { ...line, goal: "receipts" });
+    editGoal(root, "notifications", { remove: "receipts" });
+    let l = load().map.lines.find((x) => x.from === "notifications" && x.to === "payments")!;
+    expect(l.goal).toBeUndefined();
+    expect(l.note).toBe(line.note);
+
+    editGoal(root, "notifications", { add: { text: "Text a receipt", id: "sms" } });
+    connectComponents(root, { from: "notifications", to: "orders", goal: "sms", note: "Looks up the order" });
+    editGoal(root, "notifications", { remove: "sms", lines: "drop" });
+    const { map } = load();
+    expect(map.lines.some((x) => x.from === "notifications" && x.to === "orders")).toBe(false);
+    expect(map.lines.some((x) => x.from === "notifications" && x.to === "payments")).toBe(true);
+  });
+
+  it("reports a line planned for a goal that isn't open", () => {
+    const file = join(root, "docs/arch/notifications/notifications.md");
+    connectComponents(root, { ...line, goal: "receipts" });
+    writeFileSync(file, readFileSync(file, "utf8").replace(/goals:[\s\S]*?(?=\n\w)/, ""));
+    const { map, findings } = load();
+    expect(findings.map((f) => f.message)).toContain(
+      "line to payments is planned for goal receipts, but notifications has no open goal receipts. Remove `goal:` from the line once the goal is built, or the line if it's dropped",
+    );
+    expect(map.lines.find((x) => x.from === "notifications" && x.to === "payments")?.goal).toBeUndefined();
   });
 });

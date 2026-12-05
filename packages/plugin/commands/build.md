@@ -11,9 +11,11 @@ component (an agreed change not built yet). Use `codemap` if it is on PATH, othe
 **For a goal** (`<component>#<goal>`), follow the same steps with these differences:
 - Step 1: `codemap brief <component>#<goal>` gives the brief with that goal on top. If the goal doesn't
   exist, stop and tell the user (the error lists the open goals). The component may already be built.
-- Steps 3–5: build only that goal. Other open goals in the brief are for later.
+- Steps 3–5: build only that goal. The connections the brief lists as planned for it are approved: build
+  each one as its note says. Other open goals in the brief are for later.
 - Step 6: instead of removing `status: planned`, delete the goal's entry from `goals:` in the component's
-  frontmatter (remove the `goals:` key if it was the last one), once your changes add no check errors.
+  frontmatter (remove the `goals:` key if it was the last one), and remove `goal: <id>` from the lines
+  planned for it, so they stay as ordinary lines. Do this once your changes add no check errors.
   Then run `codemap render` and report what was built.
 
 1. **Read the brief.** Run `codemap brief $ARGUMENTS`: the goal, where the code goes, nested

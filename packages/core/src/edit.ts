@@ -165,7 +165,14 @@ export function goalIdFor(text: string, taken: string[]): string {
 }
 
 /** What to do to a component's `goals` list. */
-export type GoalEdit = { add: { text: string; id?: string } } | { update: { id: string; text: string } } | { remove: string };
+/**
+ * What to do to a component's `goals` list. Removing a goal also settles the lines planned for it:
+ * `keep` (the default: it's built) leaves them as ordinary lines, `drop` (it's abandoned) removes them.
+ */
+export type GoalEdit =
+  | { add: { text: string; id?: string } }
+  | { update: { id: string; text: string } }
+  | { remove: string; lines?: "keep" | "drop" };
 
 /**
  * Apply `edit` to one component file's `goals` list, leaving the rest of the frontmatter and the notes intact.
@@ -208,6 +215,13 @@ export function applyGoalEdit(text: string, edit: GoalEdit): { text: string; id:
     const i = items.findIndex((item) => idOf(item) === id);
     if (i < 0) throw new Error(`no goal ${id}`);
     seq.items.splice(i, 1);
+    const lines = doc.get("lines", true);
+    if (isSeq(lines)) {
+      const planned = (item: unknown) => isMap(item) && item.get("goal") === id;
+      if (edit.lines === "drop") lines.items = lines.items.filter((item) => !planned(item));
+      else for (const item of lines.items) if (planned(item)) (item as YAMLMap).delete("goal");
+      if (!lines.items.length) doc.delete("lines");
+    }
   }
   if (!seq.items.length) doc.delete("goals");
   const yaml = doc.toString({ lineWidth: 0 }).trimEnd();

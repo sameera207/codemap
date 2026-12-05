@@ -71,8 +71,11 @@ export interface CodemapBridge {
   addGoal(componentId: string, text: string, id?: string): Promise<string>;
   /** Change an open goal's text. */
   updateGoal(componentId: string, goalId: string, text: string): Promise<void>;
-  /** Remove a goal from the map: it's built, or no longer wanted. */
-  removeGoal(componentId: string, goalId: string): Promise<void>;
+  /**
+   * Remove a goal from the map. Its planned connections stay as ordinary lines (`keep`: it's built) or go
+   * with it (`drop`: it's no longer wanted).
+   */
+  removeGoal(componentId: string, goalId: string, lines?: "keep" | "drop"): Promise<void>;
   /** What deleting a component would remove; nothing changes. */
   planDeleteComponent(id: string): Promise<DeletePlan>;
   /** Delete a component's map folder and lines to it; its source files stay and become unmapped. */

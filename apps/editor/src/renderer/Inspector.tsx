@@ -310,8 +310,9 @@ const ipcMessage = (e: unknown) => (e as Error).message.replace(/^Error invoking
  * Open goals: agreed changes to this component's architecture, not built yet. Each can be handed to Claude
  * (`/codemap:build <component>#<goal>`), and is removed once built so the list stays short.
  */
-function GoalsPanel({ component }: { component: Component }) {
+function GoalsPanel({ component, components, onSelect }: { component: Component; components: Component[]; onSelect(sel: Selection): void }) {
   const goals = component.goals ?? [];
+  const label = (id: string) => components.find((b) => b.id === id)?.label ?? id;
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string>();
   const [removing, setRemoving] = useState<string>();
@@ -398,7 +399,7 @@ function GoalsPanel({ component }: { component: Component }) {
       {!goals.length && !adding && (
         <div className="field-note">
           No open goals. Add one for an agreed change to this component's architecture that isn't built yet: a new port, a connection or a nested
-          component. It's removed from the map once built.
+          component. Then drag from this component to another to plan the connections it needs. A goal is removed from the map once built.
         </div>
       )}
       <ul className="goal-list">
@@ -436,17 +437,48 @@ function GoalsPanel({ component }: { component: Component }) {
               )}
             </div>
             {editingId === g.id ? form : <div className="goal-text">{g.text}</div>}
-            {removing === g.id && (
-              <div className="goal-confirm">
-                <span>Remove this goal from the map?</span>
-                <button className="button button-danger" onClick={() => void run(() => window.codemap.removeGoal(component.id, g.id))} disabled={busy}>
-                  Remove
-                </button>
-                <button className="button button-quiet" onClick={() => setRemoving(undefined)} disabled={busy}>
-                  Keep
-                </button>
-              </div>
+            {component.lines.some((l) => l.goal === g.id) && (
+              <ul className="goal-lines">
+                {component.lines
+                  .filter((l) => l.goal === g.id)
+                  .map((l) => (
+                    <li key={`${l.to}:${l.via ?? ""}`}>
+                      <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })}>
+                        → {label(l.to)}
+                        {l.via ? ` via ${l.via}` : ""}
+                      </button>
+                      {l.note && <span className="field-note"> {l.note}</span>}
+                    </li>
+                  ))}
+              </ul>
             )}
+            {removing === g.id &&
+              (() => {
+                const n = component.lines.filter((l) => l.goal === g.id).length;
+                const remove = (lines: "keep" | "drop") => void run(() => window.codemap.removeGoal(component.id, g.id, lines));
+                return (
+                  <div className="goal-confirm">
+                    <span>Remove this goal from the map?</span>
+                    {n ? (
+                      <>
+                        <button className="button" onClick={() => remove("keep")} disabled={busy} title="Its connections become ordinary lines, checked against the code">
+                          It's built: keep {n === 1 ? "its connection" : `its ${n} connections`}
+                        </button>
+                        <button className="button button-danger" onClick={() => remove("drop")} disabled={busy}>
+                          Drop it and {n === 1 ? "its connection" : `its ${n} connections`}
+                        </button>
+                      </>
+                    ) : (
+                      <button className="button button-danger" onClick={() => remove("keep")} disabled={busy}>
+                        Remove
+                      </button>
+                    )}
+                    <button className="button button-quiet" onClick={() => setRemoving(undefined)} disabled={busy}>
+                      Cancel
+                    </button>
+                  </div>
+                );
+              })()}
             {copied === g.id && (
               <div className="field-note">
                 Copied <code>/codemap:build {component.id}#{g.id}</code>: paste it into Claude Code.
@@ -576,7 +608,7 @@ function ComponentInspector({
         onMoved={(newId) => onSelect({ kind: "component", id: newId })}
       />
       {/* A planned component is built from its own goal; goals are for changes once it exists. */}
-      {!editing && (component.status !== "planned" || !!component.goals?.length) && <GoalsPanel component={component} />}
+      {!editing && (component.status !== "planned" || !!component.goals?.length) && <GoalsPanel component={component} components={analysis.map.components} onSelect={onSelect} />}
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -778,6 +810,15 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
         )}
         {isTypeOnly(observed) && <p className="hint">Types only: every reference is a type import, so there's no runtime dependency.</p>}
         {status === "declared" && <p className="hint">Declared in the map; no code references it yet.</p>}
+        {status === "planned" && line?.goal && (
+          <p className="hint">
+            Planned for goal{" "}
+            <button className="link" onClick={() => onSelect({ kind: "component", id: from })}>
+              {from}#{line.goal}
+            </button>
+            : building the goal makes it real in the code, and it stays as an ordinary line.
+          </p>
+        )}
         {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
         {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} cross={status === "cross"} onRemoved={() => onSelect({ kind: "component", id: from })} />}
         <div className="label">References ({refs.length})</div>
