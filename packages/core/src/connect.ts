@@ -1,5 +1,6 @@
 // Hand-drawn connections, each with a note on what it means: planned connections (at least one end
-// is a planned component) and connections to a component in another codebase (code here can't show those).
+// is a planned component, or the line is planned for an open goal of the component it starts from) and
+// connections to a component in another codebase (code here can't show those).
 // Other lines between built components come from the code (checks show what it actually references),
 // so they aren't drawn here.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,11 +20,17 @@ export interface LineRef {
   from: string;
   to: string;
   via?: string;
+  /** Connecting only: the open goal on `from` the new line is planned for. */
+  goal?: string;
 }
 
-/** A line is planned while either end is a planned component. */
+/** Whether `from` has an open goal `goal`. */
+const hasGoal = (map: Pick<CodeMap, "components">, from: string, goal: string | undefined) =>
+  !!goal && !!map.components.find((b) => b.id === from)?.goals?.some((g) => g.id === goal);
+
+/** A line is planned while either end is a planned component, or while the goal it's planned for is open. */
 export function isPlannedLine(map: Pick<CodeMap, "components">, line: LineRef): boolean {
-  return map.components.some((b) => (b.id === line.from || b.id === line.to) && b.status === "planned");
+  return map.components.some((b) => (b.id === line.from || b.id === line.to) && b.status === "planned") || hasGoal(map, line.from, line.goal);
 }
 
 /**
@@ -58,8 +65,13 @@ export function connectProblem(map: CodeMap, line: LineRef): string | undefined 
   if (!to) return `no component ${line.to}`;
   if (from.id === to.id) return "a component can't connect to itself";
   if (isAncestor(from.id, to.id) || isAncestor(to.id, from.id)) return "a component and a component nested in it are already related; they don't need a line";
-  if (from.status !== "planned" && to.status !== "planned" && !isCrossCodebaseLine(map, line)) {
-    return "both components are built in this repo, so their connections come from the code: checks show what it references. Connect a planned component, or a component in another codebase, instead";
+  if (line.goal && !hasGoal(map, from.id, line.goal)) {
+    return `${from.label} has no open goal ${line.goal}; a connection is planned for a goal of the component it starts from`;
+  }
+  if (from.status !== "planned" && to.status !== "planned" && !line.goal && !isCrossCodebaseLine(map, line)) {
+    return from.goals?.length
+      ? `both components are built, so a new connection between them is planned for a goal: pick which of ${from.label}'s open goals it's for`
+      : `both components are built in this repo, so their connections come from the code: checks show what it references. To plan a new one, add a goal to ${from.label} first (the line starts there), or connect a planned component, or one in another codebase`;
   }
   if (line.via) {
     const known = to.ports.some((p) => p.name === line.via) || from.ports.some((p) => p.name === line.via && p.direction === "outbound");
@@ -128,7 +140,7 @@ export function connectComponents(root: string, line: LineRef & { note: string }
   if (!note) throw new Error("say what the connection means");
   return writeComponent(root, line.from, (text) =>
     editLines(text, (lines, doc) => {
-      const node = doc.createNode(line.via ? { to: line.to, via: line.via, note } : { to: line.to, note }) as YAMLMap;
+      const node = doc.createNode({ to: line.to, ...(line.via ? { via: line.via } : {}), ...(line.goal ? { goal: line.goal } : {}), note }) as YAMLMap;
       node.flow = !!lines.flow;
       lines.items.push(node);
     }),
@@ -161,8 +173,9 @@ export function setLineNote(root: string, line: LineRef, note: string): string[]
 /** Remove a planned or cross-codebase connection. Lines between built components are left to the code and the map file. */
 export function disconnectComponents(root: string, line: LineRef): string[] {
   const map = loaded(root);
-  if (!map.lines.some((l) => sameLine(l, line))) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
-  if (!isDrawnLine(map, line)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built components in this repo");
+  const existing = map.lines.find((l) => sameLine(l, line));
+  if (!existing) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
+  if (!isDrawnLine(map, existing)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built components in this repo");
   return writeComponent(root, line.from, (text) =>
     editLines(text, (lines) => {
       const i = findItem(lines, line.to, line.via);

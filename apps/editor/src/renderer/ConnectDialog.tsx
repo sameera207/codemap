@@ -5,6 +5,8 @@ export interface ConnectSeed {
   from: string;
   to: string;
   via?: string;
+  /** The open goal on `from` the connection is planned for. */
+  goal?: string;
 }
 
 interface Props {
@@ -21,6 +23,7 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
   const [from, setFrom] = useState(seed.from);
   const [to, setTo] = useState(seed.to);
   const [via, setVia] = useState(seed.via ?? "");
+  const [goal, setGoal] = useState(seed.goal ?? "");
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState<string>();
   const [error, setError] = useState<string>();
@@ -35,17 +38,24 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     ...(source?.ports.filter((p) => p.direction === "outbound").map((p) => ({ name: p.name, on: source.label })) ?? []),
   ];
 
+  // Between two built components (in this repo) a connection is planned for one of the starting component's open goals.
+  const goals = source?.goals ?? [];
+  const needsGoal = source?.status !== "planned" && target?.status !== "planned" && (source?.codebase ?? "") === (target?.codebase ?? "");
+
   useEffect(() => noteRef.current?.focus(), []);
   useEffect(() => {
     if (via && !ports.some((p) => p.name === via)) setVia("");
+    // Reversing changes which component's goals apply; keep the only one, or make the user pick.
+    if (!goals.some((g) => g.id === goal)) setGoal(goals.length === 1 && needsGoal ? goals[0].id : "");
   }, [from, to]);
+  const line = { from, to, via: via || undefined, goal: needsGoal && goal ? goal : undefined };
   useEffect(() => {
     let live = true;
-    void window.codemap.checkConnect({ from, to, via: via || undefined }).then((p) => live && setProblem(p));
+    void window.codemap.checkConnect(line).then((p) => live && setProblem(p));
     return () => {
       live = false;
     };
-  }, [from, to, via]);
+  }, [from, to, via, goal]);
 
   const canSave = !problem && !!note.trim() && !saving;
   const save = async () => {
@@ -53,8 +63,8 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     setSaving(true);
     setError(undefined);
     try {
-      await window.codemap.connectComponents({ from, to, via: via || undefined, note });
-      onConnected({ from, to, via: via || undefined });
+      await window.codemap.connectComponents({ ...line, note });
+      onConnected(line);
     } catch (e) {
       setError(errorText(e));
       setSaving(false);
@@ -102,6 +112,19 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
               onKeyDown={(e) => e.key === "Enter" && void save()}
               disabled={saving}
             />
+            {needsGoal && goals.length > 0 && (
+              <>
+                <label htmlFor="cn-goal">For goal</label>
+                <select id="cn-goal" value={goal} onChange={(e) => setGoal(e.target.value)} disabled={saving}>
+                  <option value="">Pick one of {source?.label ?? from}'s open goals…</option>
+                  {goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      #{g.id}: {g.text.split("\n")[0]}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             {ports.length > 0 && (
               <>
                 <label htmlFor="cn-via">Through port</label>
@@ -117,7 +140,9 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
             )}
             <div className={problem ? "text-error field-note" : "field-note"}>
               {problem ??
-                (plannedEnd
+                (line.goal
+                  ? `Planned for goal #${line.goal}: it goes into ${from}'s lines with your note, and building the goal makes it real in the code.`
+                  : plannedEnd
                   ? `A planned connection: it goes into ${from}'s lines with your note, and building ${plannedEnd.label} makes it real in the code.`
                   : `A connection to another codebase: it goes into ${from}'s lines with your note. Checks here can't see it in the code (for example an HTTP call or a queue), so the note is what describes it.`)}
             </div>

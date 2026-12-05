@@ -80,7 +80,8 @@ function renderView(view: View): string {
   for (const component of tops) emit(component, "  ");
 
   const planned = new Set(view.components.filter((b) => b.status === "planned").map((b) => b.id));
-  for (const line of view.lines) out.push("  " + edge(line, planned.has(line.from) || planned.has(line.to)));
+  // Planned: an end is a planned component, or the line is planned for an open goal.
+  for (const line of view.lines) out.push("  " + edge(line, planned.has(line.from) || planned.has(line.to) || !!line.goal));
   for (const [cls, ids] of classes) {
     out.push(`  classDef ${cls} ${CLASS_DEFS[cls]}`);
     out.push(`  class ${ids.join(",")} ${cls}`);

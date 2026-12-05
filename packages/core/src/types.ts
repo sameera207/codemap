@@ -40,6 +40,8 @@ export interface Line {
   via?: string;
   /** What the connection means, e.g. "Orders asks Billing to invoice a paid order". */
   note?: string;
+  /** The open goal on `from` this line is planned for: drawn now, built with that goal. */
+  goal?: string;
 }
 
 /**

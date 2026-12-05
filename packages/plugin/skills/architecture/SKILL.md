@@ -32,6 +32,9 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
+  A line between built components can be planned for an open goal of the component it starts from
+  (`{ to: payments, goal: refunds, note: "…" }`); briefs show it as "(planned for goal …)", and it's
+  built with that goal.
 - **Codebase** (`codebase: <id>` on a top-level component; nested components inherit it): the repo the component's
   code lives in, declared in `system.md` with its git URL. A component in another codebase isn't in this
   repo: its `covers` are paths in that repo, checks here skip it, and its brief says where it's
@@ -97,9 +100,10 @@ uncommitted changes before you finish. When they report errors, fix them before 
    If other work needs a planned component that isn't built yet (e.g. Orders should call Billing),
    say so and suggest building it, rather than putting that code somewhere else.
 9. **Open goals are built on request, then removed.** If a request matches an open goal, build it as
-   that goal (`codemap brief <component>#<goal>` for its brief). Propose the lines and ports it needs
-   and wait for approval, as for a planned component. Once your changes add no check errors, delete the
-   goal from the component's `goals:` list. Don't add goals for ordinary tasks; suggest one only when
+   that goal (`codemap brief <component>#<goal>` for its brief). Its planned connections are approved:
+   build each as its note says. Propose any other lines and ports it needs and wait for approval, as for
+   a planned component. Once your changes add no check errors, delete the goal from the component's
+   `goals:` list and remove `goal: <id>` from its lines, which stay as ordinary lines. Don't add goals for ordinary tasks; suggest one only when
    agreed work would change the architecture and won't be built right away.
 
 ## When checks fail

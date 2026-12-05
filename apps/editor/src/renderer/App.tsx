@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
-import { absoluteRects, buildGraph, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, buildGraph, hasOpenGoals, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -251,15 +251,17 @@ function Editor({ state }: { state: EditorState }) {
             if (e.detail === 2) setCreating({});
             else setSelection(undefined);
           }}
-          // Connections are drawn by hand only while planning (one end is a planned component), or across
-          // codebases (code in this repo can't show those).
+          // Connections are drawn by hand only while planning (one end is a planned component, or the line is
+          // for an open goal; the dialog picks which), or across codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
             !!c.source &&
             !!c.target &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source) &&
-            (isPlanned(analysis.map.components, { from: c.source, to: c.target }) || isCross(analysis.map.components, analysis.map.codebases, { from: c.source, to: c.target }))
+            (isPlanned(analysis.map.components, { from: c.source, to: c.target }) ||
+              hasOpenGoals(analysis.map.components, { from: c.source, to: c.target }) ||
+              isCross(analysis.map.components, analysis.map.codebases, { from: c.source, to: c.target }))
           }
           onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}
