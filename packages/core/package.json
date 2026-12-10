@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p .",
+    "build": "tsc -p . && node -e \"require('node:fs').chmodSync('dist/cli.js', 0o755)\"",
     "test": "vitest run",
     "bundle": "node ../../scripts/bundle.mjs src/cli.ts bundle/codemap.mjs"
   },
