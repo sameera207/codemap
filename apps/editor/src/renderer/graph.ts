@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Component, Codebase, ObservedLine, Line } from "@codemap/core";
+import type { Analysis, Component, Codebase, Goal, ObservedLine, Line } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
 export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
@@ -122,6 +122,27 @@ export const isWithin = (ancestor: string, id: string) => id === ancestor || id.
 export const isPlanned = (components: Component[], l: { from: string; to: string; goal?: string }) =>
   components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned") ||
   (!!l.goal && !!components.find((b) => b.id === l.from)?.goals?.some((g) => g.id === l.goal));
+
+/**
+ * What a change touches (same rules as core's `changeSlices` / `changeLines`): its slices' components, the
+ * components its lines reach, and those lines (keyed `from>to>via`).
+ */
+export function changeScope(components: Component[], lines: Line[], id: string): { components: Set<string>; lines: Set<string>; slices: { ref: string; component: Component; goal?: Goal }[] } {
+  const byId = new Map(components.map((b) => [b.id, b]));
+  const isNew = (cid: string) => byId.get(cid)?.status === "planned" && byId.get(cid)?.change === id;
+  const slices = [
+    ...components.filter((b) => b.status === "planned" && b.change === id).map((b) => ({ ref: b.id, component: b })),
+    ...components.flatMap((b) => (b.goals ?? []).filter((g) => g.change === id).map((g) => ({ ref: `${b.id}#${g.id}`, component: b, goal: g }))),
+  ];
+  const own = lines.filter((l) => isNew(l.from) || isNew(l.to) || (!!l.goal && !!byId.get(l.from)?.goals?.some((g) => g.id === l.goal && g.change === id)));
+  return {
+    components: new Set([...slices.map((s) => s.component.id), ...own.flatMap((l) => [l.from, l.to])]),
+    lines: new Set(own.map(lineKey)),
+    slices,
+  };
+}
+
+export const lineKey = (l: { from: string; to: string; via?: string }) => `${l.from}>${l.to}>${l.via ?? ""}`;
 
 /** Either end has open goals: a new connection between built components can be planned for one of them. */
 export const hasOpenGoals = (components: Component[], l: { from: string; to: string }) =>

@@ -1,16 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { splitFrontmatter } from "./markdown.js";
+import { GENERATED_END, GENERATED_START, splitFrontmatter } from "./markdown.js";
 import { parseCodebases, resolveComponentCodebases } from "./codebases.js";
-import { COMPONENT_KINDS, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { COMPONENT_KINDS, type Change, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
   findings: Finding[];
 }
 
-const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "goals", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
+const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "goals", "change", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -150,6 +150,9 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
   if (fm.codemap !== 1) {
     findings.push({ check: "parse", severity: "error", file, component: id, message: "frontmatter must declare `codemap: 1`" });
   }
+  if (fm.change !== undefined && (typeof fm.change !== "string" || !GOAL_ID.test(fm.change))) {
+    findings.push({ check: "parse", severity: "error", file, component: id, message: `\`change\` must be the ID of a change in ${CHANGES_DIR}/` });
+  }
   if (fm.id !== undefined && fm.id !== id) {
     findings.push({
       check: "map",
@@ -190,6 +193,7 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
     ...(fm.status === "planned" ? { status: "planned" as const } : {}),
     ...(typeof fm.goal === "string" && fm.goal.trim() ? { goal: fm.goal.trim() } : {}),
     ...(goals.length ? { goals } : {}),
+    ...(typeof fm.change === "string" && fm.change.trim() ? { change: fm.change.trim() } : {}),
     kind: COMPONENT_KINDS.includes(kind) ? kind : "module",
     covers: Array.isArray(covers) ? covers.map(String) : [],
     ports,
@@ -215,6 +219,7 @@ function parseGoals(raw: unknown, id: string, file: string, findings: Finding[])
   for (const g of raw) {
     const gid = (g as { id?: unknown })?.id;
     const text = (g as { text?: unknown })?.text;
+    const change = (g as { change?: unknown })?.change;
     if (typeof gid !== "string" || !GOAL_ID.test(gid)) {
       bad(`each goal needs an \`id\` of lowercase words joined by hyphens (got ${JSON.stringify(gid ?? null)})`);
       continue;
@@ -227,7 +232,11 @@ function parseGoals(raw: unknown, id: string, file: string, findings: Finding[])
       bad(`goal ${gid} is listed twice`);
       continue;
     }
-    goals.push({ id: gid, text: text.trim() });
+    if (change !== undefined && change !== null && (typeof change !== "string" || !GOAL_ID.test(change))) {
+      bad(`goal ${gid}: \`change\` must be the ID of a change in ${CHANGES_DIR}/`);
+      continue;
+    }
+    goals.push({ id: gid, text: text.trim(), ...(typeof change === "string" ? { change } : {}) });
   }
   return goals;
 }
@@ -248,13 +257,83 @@ function goalLines(lines: Line[], goals: Goal[], id: string, file: string, findi
   });
 }
 
+/** Folder under the map root that holds change files; not a component. */
+export const CHANGES_DIR = "changes";
+
+/** A change file's body: the design, without its `# Title` heading and the generated block. */
+function changeBody(body: string): string {
+  const start = body.indexOf(GENERATED_START);
+  const end = body.indexOf(GENERATED_END);
+  const text = start >= 0 && end > start ? body.slice(0, start) + body.slice(end + GENERATED_END.length) : body;
+  return text.replace(/^\s*# [^\n]*\n/, "").trim();
+}
+
+/** `<mapRoot>/changes/<id>.md`: changes being designed or built. */
+function loadChanges(root: string, mapRoot: string, findings: Finding[]): Change[] {
+  const dir = join(root, mapRoot, CHANGES_DIR);
+  if (!existsSync(dir)) return [];
+  const changes: Change[] = [];
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".md")).sort()) {
+    const id = name.slice(0, -3);
+    const file = posix.join(mapRoot, CHANGES_DIR, name);
+    const bad = (message: string) => findings.push({ check: "parse", severity: "error", file, message });
+    let parsed;
+    try {
+      parsed = splitFrontmatter(readFileSync(join(root, file), "utf8"));
+    } catch (e) {
+      bad((e as Error).message);
+      continue;
+    }
+    const fm = parsed.frontmatter;
+    if (!fm) {
+      bad("change file has no frontmatter");
+      continue;
+    }
+    if (!GOAL_ID.test(id)) bad(`change file name ${name}: use lowercase words joined by hyphens, e.g. refunds.md`);
+    if (fm.id !== undefined && fm.id !== id) bad(`id ${String(fm.id)} does not match the file name ${name} (change ID = file name)`);
+    if (fm.codemap !== 1) bad("frontmatter must declare `codemap: 1`");
+    changes.push({
+      id,
+      title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : titleCase(id),
+      body: changeBody(parsed.body),
+      file,
+    });
+  }
+  return changes;
+}
+
+/** Slices name a change that exists; a planned component loses its tag once built; an empty change is finished. */
+function changeFindings(components: Component[], changes: Change[], findings: Finding[]): void {
+  const known = new Set(changes.map((c) => c.id));
+  const used = new Set<string>();
+  for (const b of components) {
+    if (b.change) {
+      used.add(b.change);
+      if (!known.has(b.change)) findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `${b.id} is part of change ${b.change}, but there's no ${CHANGES_DIR}/${b.change}.md` });
+      if (b.status !== "planned") {
+        findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `${b.id} is built: remove \`change: ${b.change}\` (a change's new components drop the tag once built)` });
+      }
+    }
+    for (const g of b.goals ?? []) {
+      if (!g.change) continue;
+      used.add(g.change);
+      if (!known.has(g.change)) findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `goal ${b.id}#${g.id} is part of change ${g.change}, but there's no ${CHANGES_DIR}/${g.change}.md` });
+    }
+  }
+  for (const c of changes) {
+    if (!used.has(c.id)) {
+      findings.push({ check: "map", severity: "warning", file: c.file, message: `change ${c.id} has no slices left: delete ${c.file} if it's built (\`codemap change done ${c.id}\`), or add its slices` });
+    }
+  }
+}
+
 /** Component folders under the map root: every folder holding `<name>/<name>.md`. */
 function componentIds(root: string, mapRoot: string): string[] {
   const ids: string[] = [];
   const walk = (rel: string) => {
     const dir = join(root, mapRoot, rel);
     for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if (!e.isDirectory() || e.name === "ports" || e.name.startsWith(".")) continue;
+      if (!e.isDirectory() || e.name === "ports" || e.name.startsWith(".") || (!rel && e.name === CHANGES_DIR)) continue;
       const id = rel ? `${rel}/${e.name}` : e.name;
       if (existsSync(join(dir, e.name, `${e.name}.md`))) ids.push(id);
       walk(id);
@@ -298,6 +377,8 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
     }
   }
   resolveComponentCodebases(components, codebases, declaredCodebase, findings);
+  const changes = loadChanges(root, mapRoot, findings);
+  changeFindings(components, changes, findings);
 
   const ports = components.flatMap((b) => b.ports);
   const portOwner = new Map<string, string>();
@@ -334,5 +415,5 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
     }
   }
 
-  return { map: { mapRoot, systemFile, systemLabel, codebases, components, lines, ports }, findings };
+  return { map: { mapRoot, systemFile, systemLabel, codebases, components, lines, ports, changes }, findings };
 }

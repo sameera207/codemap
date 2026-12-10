@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
-import { briefsInCommand, mentionedPaths, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
+import { briefsInCommand, mentionedPaths, namedChanges, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
 
 const hook = fileURLToPath(new URL("../scripts/context-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -32,10 +32,12 @@ function ask(prompt: string, sessionId: string) {
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "codemap-context-"));
   cpSync(fixture, root, { recursive: true });
+  mkdirSync(join(root, "docs/arch/changes"));
+  writeFileSync(join(root, "docs/arch/changes/invoicing.md"), "---\ncodemap: 1\nid: invoicing\ntitle: Invoice paid orders\n---\n\n# Invoice paid orders\n\n## Problem\n\nNo invoices.\n");
   mkdirSync(join(root, "docs/arch/billing"));
   writeFileSync(
     join(root, "docs/arch/billing/billing.md"),
-    '---\ncodemap: 1\nid: billing\nlabel: Billing\nstatus: planned\ngoal: Invoice paid orders\ncovers: ["src/billing/**"]\n---\n\n# Billing\n',
+    '---\ncodemap: 1\nid: billing\nlabel: Billing\nstatus: planned\ngoal: Invoice paid orders\nchange: invoicing\ncovers: ["src/billing/**"]\n---\n\n# Billing\n',
   );
 });
 afterAll(() => {
@@ -80,6 +82,21 @@ describe("context hook", () => {
     expect(ask("billing and orders", s).context.additionalContext).toContain("this work touches `orders`");
     runHook("session", { session_id: s });
     expect(ask("billing again", s).context.additionalContext).toContain("`billing`");
+  });
+
+  it("lists changes at session start, and loads a change's whole design when a prompt names it", () => {
+    const s = session("change-index");
+    used.push(s);
+    expect(runHook("session", { session_id: s }).context.additionalContext).toContain(
+      "Changes being designed or built, each spanning components: `invoicing` (Invoice paid orders).",
+    );
+    const r = ask("let's build invoicing", session("change-named"));
+    expect(r.context.additionalContext).toContain("this work touches change `invoicing`");
+    expect(r.context.additionalContext).toContain("# Change: Invoice paid orders");
+    expect(r.context.additionalContext).toContain("## Slice 1: `billing` — new component **Billing**");
+    const once = session("change-once");
+    expect(ask("the invoicing design", once).context.additionalContext).toContain("# Change: Invoice paid orders");
+    expect(ask("more on invoicing", once)).toMatchObject({ code: 0, stdout: "" });
   });
 
   it("adds nothing when the prompt names no area", () => {
@@ -176,6 +193,11 @@ describe("matching", () => {
   it("finds repo paths but not URLs", () => {
     expect(mentionedPaths("see src/orders/checkout.ts, and ./apps/editor/ too")).toEqual(["src/orders/checkout.ts", "apps/editor/"]);
     expect(mentionedPaths("https://github.com/a/b and plain words")).toEqual([]);
+  });
+  it("matches changes by ID", () => {
+    const changes = [{ id: "refunds", title: "R" }, { id: "audit-log", title: "A" }, { id: "other", title: "O" }];
+    expect(namedChanges("look at audit-log and refunds", changes).map((c: { id: string }) => c.id)).toEqual(["refunds", "audit-log"]);
+    expect(sessionIndex([{ id: "ui", label: "UI" }], changes)).toContain("`audit-log` (A)");
   });
   it("finds the briefs a shell command loads", () => {
     expect(briefsInCommand("codemap brief orders && ~/.codemap/bin/codemap brief billing/xero-adaptor")).toEqual(["orders", "billing/xero-adaptor"]);

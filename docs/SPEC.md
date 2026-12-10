@@ -117,6 +117,11 @@ description: Charges customers and keeps the ledger   # one line, shown on the c
 # status: planned                                     # agreed but not built yet (see 5.1.1)
 # goal: |                                             # the brief Claude builds a planned component from
 #   Charge customers through Stripe; Orders calls it.
+# change: refunds                                     # a planned component's change (see 5.1.4)
+# goals:                                              # open goals: agreed changes, not built yet (see 5.1.3)
+#   - id: refunds
+#     change: refunds
+#     text: Refund a cancelled order's charge
 kind: module
 covers:
   - "app/services/payments/**"
@@ -161,8 +166,8 @@ asks Billing to invoice a paid order" }`). It lives in the `lines` of the compon
 like any line. Briefs show the note, mark the line "(planned)" while either end is planned, and
 tell whoever builds the component to build each connection as its note says. Once both ends are built
 it is an ordinary line, checked against the code. Lines between two built components are never drawn
-by hand: they come from the code, and checks show what it actually references. `note` is
-allowed on any line.
+by hand: they come from the code, and checks show what it actually references, unless the line is
+planned for a goal (§5.1.3). `note` is allowed on any line.
 
 ### 5.1.2 Codebases
 
@@ -205,6 +210,65 @@ codebases:
   codebase from its parent. A codebase still used by a component can't be removed.
 
 Checking the other repos (resolving covers in each checkout, running their adapters) is future work.
+
+### 5.1.3 Goals
+
+A **goal** is an agreed change to a component that isn't built yet. It's for changes to the
+architecture (a new port, a new connection, a nested component, a change in where code goes), not for
+every task. Goals are listed under `goals:`, each with an `id` (lowercase words joined by hyphens, unique
+within the component), a `text` saying what to build, and optionally the `change` it's a slice of
+(§5.1.4). A goal is referred to as `<component>#<id>`.
+
+- `codemap brief <component>#<goal>` puts that goal on top of the component's brief;
+  `/codemap:build <component>#<goal>` builds it.
+- A goal is **removed** from the map once it's built; git keeps the record. The map only ever lists
+  open work.
+- **Goal lines.** A line between two built components can be drawn by hand when it's planned for an open
+  goal of the component it starts from: `{ to: payments, via: RefundCustomer, goal: refunds, note: "…" }`.
+  It's planned (dashed, and not expected in the code) while that goal is open. When the goal is built,
+  `goal:` is removed from the line and it becomes an ordinary line, checked against the code; when a goal
+  is dropped, its lines go with it. A line naming a goal its component doesn't have is an error.
+
+### 5.1.4 Changes
+
+A **change** is a design that spans components, agreed before it's built. It lives in `docs/arch/changes/<id>.md` (`changes` is reserved and isn't a
+component) while it's designed and built, and is deleted once its last slice is built.
+
+````markdown
+---
+codemap: 1
+id: refunds
+title: Refunds for cancelled orders
+---
+
+# Refunds for cancelled orders
+
+## Problem
+## Decisions
+## Out of scope
+## Open questions
+
+<!-- codemap:generated:start -->
+(the change's Mermaid view, then a "Slices" table)
+<!-- codemap:generated:end -->
+````
+
+- **The design** is the body: free-form markdown. The sections above are suggestions; anything another
+  workflow produces (a requirements interview, constraints, acceptance criteria) belongs here too and is
+  passed through unchanged.
+- **Slices** are the goals and planned components tagged `change: <id>`. Their lines (goal lines, and
+  lines to or from the change's new components) are the change's lines. Slices are built in dependency
+  order: a slice comes after the slices whose components it uses.
+- **The generated block** shows the change's view (its slices' components and the components its lines
+  reach; new components and its lines dashed, existing components it changes highlighted) and a slices
+  table, so a design PR can be reviewed from this one file.
+- `codemap brief --change <id>` gives the whole design, self-contained for an agent with no other
+  context: the body, the diagram, and per slice where its code goes, what it may depend on (with port
+  operations), who uses it and when it's done. `--format json` gives the same as data for scripts.
+- `codemap change new <id> --title … [--body-file …]`, `codemap change set <id> --title …`,
+  `codemap change done <id>` (refused while slices are left) and `codemap change list` manage changes.
+- **Checks:** a slice naming a change that doesn't exist is an error, as is a built component still tagged
+  with a change; a change with no slices left is a warning (finish it).
 
 ### 5.2 Kind-specific fields
 
@@ -498,9 +562,14 @@ Mockups: three directions on the design canvas
 - **Map files:** glob input, file picker, or drag from Unmapped. Live preview of matched files.
 - **Ports render as handles on component borders:** inbound on the left, outbound on the right.
 - **Planned connections:** dragging from one component's handle to another's opens "Connect components" when
-  at least one end is planned: direction (with Reverse), the port (preset when dropped on a port
-  handle) and a required "what does this connection mean?" note. Lines between built components can't be
-  drawn; they come from the code. A line's note can be edited from its inspector; planned
+  at least one end is planned, or either end has open goals: direction (with Reverse), the port (preset
+  when dropped on a port handle), the goal it's for (between built components) and a required "what does
+  this connection mean?" note. Other lines between built components can't be drawn; they come from the code.
+- **Goals:** a component's inspector lists its open goals (add, edit, pick a change, copy
+  `/codemap:build <component>#<goal>`, remove as built or dropped) and each goal's connections.
+- **Changes:** the sidebar lists changes; selecting one lights up its slices and lines on the canvas, and
+  the inspector shows its slices and design, with "Build with Codemap", "Copy brief" and, once no
+  slices are left, "Finish change". A line's note can be edited from its inspector; planned
   connections can be removed there.
 - **Visual states:** solid = declared & present; dashed = declared, not yet in code; purple dotted =
   planned connection (labelled with its port, else its note);

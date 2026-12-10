@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
-import { absoluteRects, buildGraph, hasOpenGoals, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, buildGraph, changeScope, hasOpenGoals, lineKey, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -30,7 +30,7 @@ declare global {
   }
 }
 
-export type Selection = { kind: "component"; id: string } | { kind: "line"; from: string; to: string } | { kind: "file"; file: string };
+export type Selection = { kind: "component"; id: string } | { kind: "line"; from: string; to: string } | { kind: "file"; file: string } | { kind: "change"; id: string };
 
 const nodeTypes = { component: ComponentNode };
 
@@ -43,7 +43,7 @@ function connectSeed(c: Connection): ConnectSeed {
 const LIBRARY_USE_KEY = "codemap.showLibraryUse";
 
 /** What the canvas is focused on: lines touching it stay lit, the rest dim. */
-type Focus = { component: string } | { line: { from: string; to: string } };
+type Focus = { component: string } | { line: { from: string; to: string } } | { change: string };
 
 function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolean; onToggleLibraryUse(v: boolean): void }) {
   return (
@@ -110,7 +110,11 @@ function Editor({ state }: { state: EditorState }) {
       ? { component: selection.id }
       : selection?.kind === "line"
         ? { line: { from: selection.from, to: selection.to } }
-        : undefined;
+        : selection?.kind === "change"
+          ? { change: selection.id }
+          : undefined;
+  // A selected change lights up its slices, the components its lines reach, and those lines.
+  const scope = focus && "change" in focus ? changeScope(analysis.map.components, analysis.map.lines, focus.change) : undefined;
 
   // Each line leaves and enters by the sides facing each other; recomputed as components move.
   // Lines through a named port keep the port's handle.
@@ -133,7 +137,11 @@ function Editor({ state }: { state: EditorState }) {
     const edges = routedEdges;
     if (!focus) return edges;
     const lit = (e: Edge<LineEdgeData>) =>
-      "component" in focus ? isWithin(focus.component, e.data!.from) || isWithin(focus.component, e.data!.to) : e.data!.from === focus.line.from && e.data!.to === focus.line.to;
+      "change" in focus
+        ? !!scope?.lines.has(lineKey(e.data!))
+        : "component" in focus
+          ? isWithin(focus.component, e.data!.from) || isWithin(focus.component, e.data!.to)
+          : e.data!.from === focus.line.from && e.data!.to === focus.line.to;
     return edges.map((e) =>
       lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel, zIndex: 1000 } : { ...e, className: `${e.className} dimmed`, label: undefined },
     );
@@ -144,6 +152,7 @@ function Editor({ state }: { state: EditorState }) {
     const ends = new Set<string>();
     for (const e of shownEdges) if (e.className?.includes("focused")) ends.add(e.source).add(e.target);
     if ("component" in focus) ends.add(focus.component);
+    if (scope) for (const id of scope.components) ends.add(id);
     // A group stays lit when anything inside it is.
     const lit = (id: string) => [...ends].some((x) => isWithin(id, x) || isWithin(x, id));
     return nodes.map((n) => (lit(n.id) ? n : { ...n, className: "dimmed" }));

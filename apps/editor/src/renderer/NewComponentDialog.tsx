@@ -11,6 +11,8 @@ export interface NewComponentSeed {
   covers?: string[];
   /** Start the dialog with "Planned" on. */
   planned?: boolean;
+  /** Start it as a slice of this change (planned). */
+  change?: string;
 }
 
 interface Props {
@@ -43,6 +45,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
   const [description, setDescription] = useState("");
   const [planned, setPlanned] = useState(!!seed.planned);
   const [goal, setGoal] = useState("");
+  const [change, setChange] = useState(seed.change ?? "");
   const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
   const [ownCodebase, setOwnCodebase] = useState("");
   const [idProblem, setIdProblem] = useState<string>();
@@ -85,7 +88,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
         kind,
         description,
         covers,
-        ...(planned ? { status: "planned" as const, goal } : {}),
+        ...(planned ? { status: "planned" as const, goal, ...(change ? { change } : {}) } : {}),
         ...(!parent && ownCodebase ? { codebase: ownCodebase } : {}),
       });
       onCreated(id);
@@ -198,6 +201,19 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
                   onChange={(e) => setGoal(e.target.value)}
                   disabled={saving}
                 />
+                {analysis.map.changes.length > 0 && (
+                  <>
+                    <label htmlFor="nb-change">Part of change</label>
+                    <select id="nb-change" value={change} onChange={(e) => setChange(e.target.value)} disabled={saving}>
+                      <option value="">Not part of a change</option>
+                      {analysis.map.changes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title} ({c.id})
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </>
             )}
             <label>{planned ? "Where the code will go" : "Files"}</label>

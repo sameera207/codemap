@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, stringify, YAMLMap, YAMLSeq } from "yaml";
-import { GOAL_ID, loadMap } from "./map.js";
+import { CHANGES_DIR, GOAL_ID, loadMap } from "./map.js";
+import { changeSlices } from "./change.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
@@ -21,6 +22,8 @@ export interface ComponentUpdate {
   status?: "planned" | null;
   /** Codebase ID for a top-level component; null puts it back in this repo. Nested components inherit theirs. */
   codebase?: string | null;
+  /** For a planned component: the change it's a slice of; null takes it out. */
+  change?: string | null;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -92,6 +95,10 @@ export function applyComponentUpdate(text: string, update: ComponentUpdate): str
     if (update.codebase) setKey(doc, "codebase", update.codebase, doc.has("description") ? "description" : "label");
     else doc.delete("codebase");
   }
+  if (update.change !== undefined) {
+    if (update.change) setKey(doc, "change", update.change, doc.has("status") ? "status" : doc.has("description") ? "description" : "label");
+    else doc.delete("change");
+  }
   if (update.covers !== undefined) {
     const seq = new YAMLSeq();
     for (const c of normalizeCovers(update.covers)) {
@@ -113,6 +120,7 @@ export function updateComponent(root: string, id: string, update: ComponentUpdat
   const component = loadMap(root, config.mapRoot).map.components.find((b) => b.id === id);
   if (!component) throw new Error(`no component ${id}`);
   if (update.codebase !== undefined) checkCodebaseChoice(root, component.parent, update.codebase);
+  if (update.change) checkChangeExists(root, update.change);
   const path = join(root, component.file);
   const before = readFileSync(path, "utf8");
   const after = applyComponentUpdate(before, update);
@@ -151,6 +159,81 @@ function goalScalar(goal: string): Scalar {
   return s;
 }
 
+function checkChangeExists(root: string, id: string): void {
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  if (!map.changes.some((c) => c.id === id)) throw new Error(`no change ${id}; create it first`);
+}
+
+/** Why `id` can't be used for a new change, or undefined if it can. */
+export function checkChangeId(root: string, id: string): string | undefined {
+  if (!GOAL_ID.test(id)) return "a change ID is lowercase words joined by hyphens, e.g. refunds";
+  const config = loadConfig(root);
+  if (existsSync(join(root, config.mapRoot, CHANGES_DIR, `${id}.md`))) return `change ${id} already exists`;
+  return undefined;
+}
+
+export interface NewChange {
+  id: string;
+  title: string;
+  /** The design so far, markdown; anything another workflow produced can go here. Defaults to empty sections to fill in. */
+  body?: string;
+}
+
+const CHANGE_SECTIONS = "## Problem\n\n## Decisions\n\n## Out of scope\n\n## Open questions\n";
+
+/** Create `<mapRoot>/changes/<id>.md`, then re-render. Returns the files written. */
+export function createChange(root: string, spec: NewChange): string[] {
+  const problem = checkChangeId(root, spec.id);
+  if (problem) throw new Error(problem);
+  const title = oneLine("title", spec.title);
+  if (!title) throw new Error("a change needs a title");
+  const config = loadConfig(root);
+  const file = posix.join(config.mapRoot, CHANGES_DIR, `${spec.id}.md`);
+  mkdirSync(join(root, config.mapRoot, CHANGES_DIR), { recursive: true });
+  const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
+  const body = spec.body?.trim() ? spec.body.trim() + "\n" : CHANGE_SECTIONS;
+  writeFileSync(join(root, file), `---\ncodemap: 1\nid: ${spec.id}\ntitle: ${scalar(title)}\n---\n\n# ${title}\n\n${body}`);
+  const { map } = loadMap(root, config.mapRoot);
+  return [...new Set([file, ...writeRendered(root, renderMap(root, map))])];
+}
+
+/** Rename a change. */
+export function updateChange(root: string, id: string, update: { title?: string }): string[] {
+  const config = loadConfig(root);
+  const change = loadMap(root, config.mapRoot).map.changes.find((c) => c.id === id);
+  if (!change) throw new Error(`no change ${id}`);
+  const path = join(root, change.file);
+  const before = readFileSync(path, "utf8");
+  const m = FRONTMATTER.exec(before);
+  if (!m) throw new Error("change file has no frontmatter");
+  const doc = parseDocument(m[1]);
+  if (doc.errors.length) throw new Error(doc.errors[0].message);
+  let body = before.slice(m[0].length);
+  if (update.title !== undefined) {
+    const title = oneLine("title", update.title);
+    if (!title) throw new Error("a change needs a title");
+    const old = doc.get("title");
+    setKey(doc, "title", title, "id");
+    if (typeof old === "string" && old !== title) body = body.replace(new RegExp(`^# ${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "m"), `# ${title}`);
+  }
+  const after = `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`;
+  if (after !== before) writeFileSync(path, after);
+  const { map } = loadMap(root, config.mapRoot);
+  return [...new Set([...(after !== before ? [change.file] : []), ...writeRendered(root, renderMap(root, map))])];
+}
+
+/** Delete a finished change: one with no slices left (every slice built and removed from the map). */
+export function finishChange(root: string, id: string): string[] {
+  const config = loadConfig(root);
+  const { map } = loadMap(root, config.mapRoot);
+  const change = map.changes.find((c) => c.id === id);
+  if (!change) throw new Error(`no change ${id}`);
+  const left = changeSlices(map, id);
+  if (left.length) throw new Error(`change ${id} still has ${left.length} slice${left.length === 1 ? "" : "s"} to build: ${left.map((s) => s.ref).join(", ")}`);
+  rmSync(join(root, change.file));
+  return [change.file];
+}
+
 /** A goal ID from its text: the first few words, as a slug not used by `taken`. */
 export function goalIdFor(text: string, taken: string[]): string {
   const words = text
@@ -170,8 +253,8 @@ export function goalIdFor(text: string, taken: string[]): string {
  * `keep` (the default: it's built) leaves them as ordinary lines, `drop` (it's abandoned) removes them.
  */
 export type GoalEdit =
-  | { add: { text: string; id?: string } }
-  | { update: { id: string; text: string } }
+  | { add: { text: string; id?: string; change?: string } }
+  | { update: { id: string; text?: string; change?: string | null } }
   | { remove: string; lines?: "keep" | "drop" };
 
 /**
@@ -201,15 +284,23 @@ export function applyGoalEdit(text: string, edit: GoalEdit): { text: string; id:
     if (items.some((i) => idOf(i) === id)) throw new Error(`goal ${id} already exists`);
     const item = new YAMLMap();
     item.set("id", id);
+    if (edit.add.change) item.set("change", edit.add.change);
     item.set("text", goalScalar(goalText));
     seq.items.push(item);
   } else if ("update" in edit) {
     id = edit.update.id;
-    const goalText = cleanGoal(edit.update.text);
-    if (!goalText) throw new Error("a goal needs text saying what to build");
     const item = items.find((i) => idOf(i) === id);
     if (!item) throw new Error(`no goal ${id}`);
-    item.set("text", goalScalar(goalText));
+    if (edit.update.text !== undefined) {
+      const goalText = cleanGoal(edit.update.text);
+      if (!goalText) throw new Error("a goal needs text saying what to build");
+      item.set("text", goalScalar(goalText));
+    }
+    if (edit.update.change !== undefined) {
+      if (!edit.update.change) item.delete("change");
+      else if (item.has("change")) item.set("change", edit.update.change);
+      else item.items.splice(1, 0, new Pair(new Scalar("change"), new Scalar(edit.update.change)));
+    }
   } else {
     id = edit.remove;
     const i = items.findIndex((item) => idOf(item) === id);
@@ -233,6 +324,8 @@ export function editGoal(root: string, componentId: string, edit: GoalEdit): { i
   const config = loadConfig(root);
   const component = loadMap(root, config.mapRoot).map.components.find((b) => b.id === componentId);
   if (!component) throw new Error(`no component ${componentId}`);
+  const change = "add" in edit ? edit.add.change : "update" in edit ? edit.update.change : undefined;
+  if (change) checkChangeExists(root, change);
   const path = join(root, component.file);
   const before = readFileSync(path, "utf8");
   const { text: after, id } = applyGoalEdit(before, edit);
@@ -263,6 +356,8 @@ export interface NewComponent {
   goal?: string;
   /** Codebase ID (top-level components; a nested component inherits its parent's and this must match or be left out). */
   codebase?: string;
+  /** For a planned component: the change it's a slice of. */
+  change?: string;
 }
 
 const ID_SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
@@ -275,6 +370,7 @@ export function checkNewComponentId(root: string, id: string): string | undefine
     return "ID must be lowercase letters, digits, - and _, with / between nested components";
   }
   if (segments.includes("ports")) return "`ports` is reserved for port files";
+  if (segments[0] === CHANGES_DIR) return `\`${CHANGES_DIR}\` is reserved for change files`;
   const { map } = loadMap(root, config.mapRoot);
   if (map.components.some((b) => b.id === id)) return `component ${id} already exists`;
   if (existsSync(join(root, config.mapRoot, id))) return `${config.mapRoot}/${id} already exists`;
@@ -295,6 +391,10 @@ export function createComponent(root: string, spec: NewComponent): string[] {
   const covers = normalizeCovers(spec.covers ?? []);
   const parentId = posix.dirname(spec.id) === "." ? undefined : posix.dirname(spec.id);
   if (spec.codebase) checkCodebaseChoice(root, parentId, spec.codebase);
+  if (spec.change) {
+    if (spec.status !== "planned") throw new Error("only a planned component can be part of a change");
+    checkChangeExists(root, spec.change);
+  }
 
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
   const lines = ["---", "codemap: 1", `id: ${spec.id}`, `label: ${scalar(label)}`];
@@ -302,6 +402,7 @@ export function createComponent(root: string, spec: NewComponent): string[] {
   // Nested components inherit the codebase, so only a top-level component writes it.
   if (spec.codebase && !parentId) lines.push(`codebase: ${spec.codebase}`);
   if (spec.status === "planned") lines.push("status: planned");
+  if (spec.change) lines.push(`change: ${spec.change}`);
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
   if (goal) lines.push(goal.includes("\n") ? `goal: |\n${goal.split("\n").map((l) => (l ? `  ${l}` : "")).join("\n")}` : `goal: ${scalar(goal)}`);
   lines.push(`kind: ${kind}`);

@@ -6,11 +6,12 @@ Claude Code plugin for Codemap.
   editing the map.
 - **Context hooks** (`scripts/context-hook.mjs`): give Claude, and any skill it runs (epic
   planners included), the part of the architecture the work is in, not the whole map.
-  - `SessionStart` → a one-line index of the components, each planned component's goal and each open
-    goal (`<component>#<goal>`), so a request can be matched to agreed work that isn't built yet, and how
-    to load an area.
+  - `SessionStart` → a one-line index of the components, each planned component's goal, each change
+    being designed or built, and each open goal (`<component>#<goal>`), so a request can be matched to
+    agreed work that isn't built yet, and how to load an area.
   - `UserPromptSubmit` → works out the area from the prompt (component names or IDs, file or folder
-    paths, or an open goal's ID) and adds those components' briefs (`codemap brief <component>`): goal, where the code goes,
+    paths, an open goal's ID, or a change's ID) and adds those components' briefs (a change gets
+    `codemap brief --change <id>`) (`codemap brief <component>`): goal, where the code goes,
     nested components, what it may depend on, who uses it, rules. Each component once per session (again
     after `/clear` or a compaction); at most 3 per prompt.
   - `PreToolUse` on Edit/Write/MultiEdit/NotebookEdit → the first edit in a component whose brief this
@@ -29,7 +30,8 @@ Claude Code plugin for Codemap.
   - Silent in repos without `.codemap/` or when no CLI is found.
 - **Commands**: `/codemap:check`, `/codemap:open`, `/codemap:init`, and `/codemap:build <component>`,
   which builds a planned component from its goal (or `/codemap:build <component>#<goal>`, one open goal
-  of a component, removed from the map once built): Claude proposes files, ports and lines, builds
+  of a component, removed from the map once built; or `/codemap:build <change>`, a whole change slice by
+  slice, deleted once its last slice is built): Claude proposes files, ports and lines, builds
   after approval, and marks the component built once it adds no check errors. To plan or build with
   another skill instead, give it `codemap brief <component>` (or the editor's **Copy brief**).
 

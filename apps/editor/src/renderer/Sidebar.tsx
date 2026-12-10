@@ -1,6 +1,6 @@
-import { useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import type { Analysis, Component, Codebase } from "@codemap/core";
-import { codebaseColor, isExternal } from "./graph";
+import { changeScope, codebaseColor, isExternal } from "./graph";
 import type { Selection } from "./App";
 
 interface Props {
@@ -19,8 +19,78 @@ const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking 
 
 const MAX_UNMAPPED = 300;
 
+/** Name a new change: an ID (its file name) and a title. The design is written in the change file or by Claude. */
+function NewChangeForm({ onCreated, onCancel }: { onCreated(id: string): void; onCancel(): void }) {
+  const [title, setTitle] = useState("");
+  const [id, setId] = useState("");
+  const [idEdited, setIdEdited] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const slug = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .split("-")
+      .slice(0, 4)
+      .join("-");
+  useEffect(() => {
+    if (!id) return setProblem(undefined);
+    let live = true;
+    void window.codemap.checkChangeId(id).then((p) => live && setProblem(p));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  const save = async () => {
+    if (!title.trim() || !id || problem || saving) return;
+    setSaving(true);
+    try {
+      await window.codemap.createChange({ id, title });
+      onCreated(id);
+    } catch (e) {
+      setError(errorText(e));
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="edit-form change-form" onKeyDown={(e) => (e.key === "Escape" ? onCancel() : e.key === "Enter" && void save())}>
+      <input
+        autoFocus
+        placeholder="Title, e.g. Refunds for cancelled orders"
+        value={title}
+        onChange={(e) => {
+          setTitle(e.target.value);
+          if (!idEdited) setId(slug(e.target.value));
+        }}
+        disabled={saving}
+      />
+      <input
+        placeholder="id"
+        value={id}
+        onChange={(e) => {
+          setId(e.target.value);
+          setIdEdited(true);
+        }}
+        disabled={saving}
+      />
+      <div className={problem || error ? "text-error field-note" : "field-note"}>{problem ?? error ?? "A design spanning components, before it's built."}</div>
+      <div className="edit-actions">
+        <button className="button button-small" onClick={() => void save()} disabled={!title.trim() || !id || !!problem || saving}>
+          Create
+        </button>
+        <button className="button button-quiet button-small" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved, onCodebase }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
+  const [newChange, setNewChange] = useState(false);
   const [dragging, setDragging] = useState<string>();
   // Drop target: a component ID, "" for the top level, or undefined for none.
   const [over, setOver] = useState<string>();
@@ -108,6 +178,35 @@ export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved
       <nav className="tree">{tree(undefined, 0)}</nav>
       {dragging && <div className="drop-hint tree-hint">Drop on a component to nest it there, or on “Components” for the top level.</div>}
       {moveError && <div className="text-error tree-hint">{moveError}</div>}
+      <div className="section-title section-row">
+        <span>Changes</span>
+        <button className="icon-button" onClick={() => setNewChange(true)} title="New change: a design spanning components, before it's built">
+          +
+        </button>
+      </div>
+      {newChange && (
+        <NewChangeForm
+          onCancel={() => setNewChange(false)}
+          onCreated={(id) => {
+            setNewChange(false);
+            onSelect({ kind: "change", id });
+          }}
+        />
+      )}
+      <div className="change-list">
+        {analysis.map.changes.length === 0 && !newChange && <div className="empty">No changes. Design work that spans components as a change, then build it slice by slice.</div>}
+        {analysis.map.changes.map((c) => (
+          <button
+            key={c.id}
+            className={`tree-item ${selection?.kind === "change" && selection.id === c.id ? "active" : ""}`}
+            onClick={() => onSelect({ kind: "change", id: c.id })}
+            title={c.file}
+          >
+            <span className="tree-label">{c.title}</span>
+            <span className="count">{changeScope(components, analysis.map.lines, c.id).slices.length}</span>
+          </button>
+        ))}
+      </div>
       <div className="section-title section-row">
         <span>Codebases</span>
         <button className="icon-button" onClick={() => onCodebase()} title="Add a codebase (a repo components can live in)">

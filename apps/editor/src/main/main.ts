@@ -22,6 +22,11 @@ import {
   toCover,
   updateComponent,
   editGoal,
+  changeBrief,
+  checkChangeId,
+  createChange,
+  updateChange,
+  finishChange,
   type ComponentUpdate,
   type GoalEdit,
   type NewComponent,
@@ -229,6 +234,20 @@ ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEd
   await refresh();
   return id;
 });
+ipcMain.handle("codemap:check-change-id", (_e, id: string) => checkChangeId(repoRoot(), id));
+ipcMain.handle("codemap:create-change", async (_e, spec: { id: string; title: string }) => {
+  createChange(repoRoot(), spec);
+  await refresh();
+});
+ipcMain.handle("codemap:update-change", async (_e, id: string, update: { title?: string }) => {
+  updateChange(repoRoot(), id, update);
+  await refresh();
+});
+ipcMain.handle("codemap:finish-change", async (_e, id: string) => {
+  finishChange(repoRoot(), id);
+  await refresh();
+});
+ipcMain.handle("codemap:copy-change-brief", (_e, id: string) => clipboard.writeText(changeBrief(loadBriefInput(repoRoot()), id)));
 ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => planDeleteComponent(repoRoot(), id));
 ipcMain.handle("codemap:delete-component", async (_e, id: string) => {
   deleteComponent(repoRoot(), id);

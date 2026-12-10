@@ -4,6 +4,8 @@ import { loadConfig } from "./config.js";
 import { listRepoFiles } from "./files.js";
 import { isCrossCodebaseLine, isPlannedLine } from "./connect.js";
 import { isExternalComponent } from "./codebases.js";
+import { changeLines, changeSlices, findChange } from "./change.js";
+import { renderChange } from "./render.js";
 import type { Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
 /**
@@ -45,7 +47,7 @@ function fields(fs: Record<string, PortField>): string {
 }
 
 /** `charge(customerId: string, amountCents: int) → { chargeId: string } raises X` */
-function operations(port: Port): string[] {
+export function operations(port: Port): string[] {
   return port.operations.map(
     (op) => `${op.name}(${fields(op.input)}) → { ${fields(op.output)} }${op.errors.length ? ` raises ${op.errors.join(", ")}` : ""}`,
   );
@@ -124,6 +126,14 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
   if (planned.length) {
     out.push("", `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}. Build one with \`/codemap:build <id>\`, or plan it with any other skill using \`codemap brief <id>\`.`);
   }
+  if (map.changes.length) {
+    out.push(
+      "",
+      `Changes being designed or built (each spans components): ${map.changes
+        .map((c) => `\`${c.id}\` (${c.title}; ${changeSlices(map, c.id).length} slices)`)
+        .join(", ")}. \`codemap brief --change <id>\` gives the whole design.`,
+    );
+  }
   const goals = map.components.flatMap((b) => (b.goals ?? []).map((g) => `\`${b.id}#${g.id}\``));
   if (goals.length) {
     out.push("", `Open goals (agreed changes, not built yet): ${goals.join(", ")}. Build one with \`/codemap:build <component>#<goal>\`.`);
@@ -170,6 +180,11 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
   if (component.description) out.push(`- ${component.description}`);
   if (component.dragons) out.push("- **Here be dragons**: risky and not yet understood; move carefully and ask before restructuring.");
 
+  const partOf = focus?.change ?? component.change;
+  const change = partOf ? findChange(map, partOf) : undefined;
+  if (change) {
+    out.push("", `Part of change **${change.title}** \`${change.id}\`: \`codemap brief --change ${change.id}\` gives the whole design.`);
+  }
   if (focus) {
     out.push("", `## Goal to build: \`${id}#${focus.id}\``, "", focus.text);
     const connections = goalLines(focus.id);
@@ -181,7 +196,9 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
     out.push("", focus ? "## Other open goals" : "## Open goals", "", "Agreed changes to this component, not built yet:");
     for (const g of otherGoals) {
       const n = component.lines.filter((l) => l.goal === g.id).length;
-      out.push(`- \`${g.id}\`: ${g.text.split("\n").join("\n  ")}${n ? ` (${n} planned connection${n === 1 ? "" : "s"})` : ""}`);
+      out.push(
+        `- \`${g.id}\`: ${g.text.split("\n").join("\n  ")}${n ? ` (${n} planned connection${n === 1 ? "" : "s"})` : ""}${g.change ? ` (part of change \`${g.change}\`)` : ""}`,
+      );
     }
   }
 
@@ -333,8 +350,11 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
     lines.push(`- It's **planned, not built yet**. Build it only if the user asked (e.g. \`/codemap:build ${component.id}\`).${component.goal ? ` Goal: ${oneLine(component.goal, MAP_GOAL_CHARS)}` : ""}`);
   }
   if (component.goals?.length) {
-    lines.push(`- Open goals (agreed, not built yet): ${component.goals.map((g) => `\`${component.id}#${g.id}\` (${oneLine(g.text, 80)})`).join(", ")}.`);
+    lines.push(
+      `- Open goals (agreed, not built yet): ${component.goals.map((g) => `\`${component.id}#${g.id}\` (${oneLine(g.text, 80)}${g.change ? `; change \`${g.change}\`` : ""})`).join(", ")}.`,
+    );
   }
+  if (component.change) lines.push(`- Part of change \`${component.change}\`: \`codemap brief --change ${component.change}\` gives the whole design.`);
   if (component.dragons) lines.push("- **Here be dragons**: risky and not yet understood; change carefully and ask before restructuring.");
   // Lines declared by this component or any component it sits in apply to its code.
   const deps = map.lines.filter((l) => l.from === id || isAncestor(l.from, id));
@@ -354,4 +374,166 @@ export function fileBrief(input: BriefInput, config: Config, file: string): File
   }
   lines.push(`- Full brief: \`codemap brief ${component.id}\`.`);
   return { key: component.id, text: lines.join("\n") + "\n" };
+}
+
+/** What a change's export says about one component a slice depends on, offers or is used by. */
+export interface ChangeLink {
+  component: string;
+  label: string;
+  via?: string;
+  /** Signatures of the port's operations, when it goes through a port. */
+  operations: string[];
+  note?: string;
+  /** Part of this change (not in the code yet). */
+  planned: boolean;
+  /** Where the other component's code lives. */
+  covers: string[];
+}
+
+export interface ChangeSliceExport {
+  ref: string;
+  kind: "component" | "goal";
+  component: { id: string; label: string; description?: string; kind: string; parent?: string; planned: boolean };
+  /** What to build: the goal's text, or the new component's goal. */
+  text: string;
+  /** Where its code goes. */
+  covers: string[];
+  /** Files already there (an existing component), up to a few. */
+  files: string[];
+  fileCount: number;
+  offers: { name: string; direction: string; operations: string[] }[];
+  dependsOn: ChangeLink[];
+  usedBy: ChangeLink[];
+  /** Done when: what has to be true for this slice to count as built. */
+  done: string[];
+}
+
+/** A change as structured data: everything an agent with no other context needs to build it. */
+export interface ChangeExport {
+  id: string;
+  title: string;
+  file: string;
+  /** The design, free-form markdown from the change file. */
+  body: string;
+  /** Mermaid source of the change's view. */
+  mermaid: string;
+  slices: ChangeSliceExport[];
+  rules: string[];
+}
+
+const RULES = [
+  "Build each slice inside its own component, under that component's covers. If code can't fit there, raise it before writing it elsewhere.",
+  "A component may use another only through the connections listed for it (calling the port named, where there is one). Any other dependency is proposed to the design's owner first, not added.",
+  "New components are created where their slice says, with the ports listed; existing ports keep working for the components that already use them.",
+];
+
+/** Export a change for a planner or an agent with no other context. */
+export function changeExport({ map, filesByComponent }: BriefInput, id: string): ChangeExport {
+  const change = findChange(map, id);
+  if (!change) throw new Error(`no change ${id}${map.changes.length ? `. Changes: ${map.changes.map((c) => c.id).join(", ")}` : ""}`);
+  const byId = new Map(map.components.map((b) => [b.id, b]));
+  const own = new Set(changeLines(map, id));
+  const link = (l: Line, other: string): ChangeLink => {
+    const target = byId.get(l.to);
+    const port = l.via ? (target?.ports.find((p) => p.name === l.via) ?? byId.get(l.from)?.ports.find((p) => p.name === l.via)) : undefined;
+    const o = byId.get(other);
+    return {
+      component: other,
+      label: o?.label ?? other,
+      ...(l.via ? { via: l.via } : {}),
+      operations: port ? operations(port) : [],
+      ...(l.note ? { note: l.note } : {}),
+      planned: own.has(l) || isPlannedLine(map, l),
+      covers: o?.covers ?? [],
+    };
+  };
+  const slices = changeSlices(map, id).map((s): ChangeSliceExport => {
+    const b = s.component;
+    const planned = b.status === "planned";
+    // A goal slice: the component's existing lines plus its own goal's; other goals' lines aren't built yet.
+    const deps = b.lines.filter((l) => !l.goal || (s.kind === "goal" && l.goal === s.goal!.id) || s.kind === "component");
+    const users = map.lines.filter((l) => l.to === b.id && (!l.goal || own.has(l)));
+    const files = filesByComponent[b.id] ?? [];
+    const done = [
+      s.kind === "goal" ? `The goal is built in ${b.label}, inside its covers.` : `${b.label} exists, with its code inside its covers.`,
+      // Only the connections this slice makes; the ones into it are the using slice's work.
+      ...deps.filter((l) => own.has(l)).map((l) => `${byId.get(l.from)?.label ?? l.from} uses ${byId.get(l.to)?.label ?? l.to}${l.via ? ` through ${l.via}` : ""}${l.note ? `: ${l.note}` : ""}.`),
+      "No dependency outside the connections listed (`codemap check` passes where the repo uses Codemap).",
+      s.kind === "goal"
+        ? `The goal is removed from the map (\`${s.goal!.id}\` from \`goals:\` in \`${b.file}\`, and \`goal: ${s.goal!.id}\` from its lines).`
+        : `The map marks it built (\`status: planned\` and \`change: ${id}\` removed from \`${b.file}\`).`,
+    ];
+    return {
+      ref: s.ref,
+      kind: s.kind,
+      component: { id: b.id, label: b.label, ...(b.description ? { description: b.description } : {}), kind: b.kind, ...(b.parent ? { parent: b.parent } : {}), planned },
+      text: s.kind === "goal" ? s.goal!.text : (b.goal ?? b.description ?? ""),
+      covers: b.covers,
+      files: files.slice(0, MAX_FILES_LISTED),
+      fileCount: files.length,
+      offers: b.ports.map((p) => ({ name: p.name, direction: p.direction, operations: operations(p) })),
+      dependsOn: deps.map((l) => link(l, l.to)),
+      usedBy: users.map((l) => link(l, l.from)),
+      done,
+    };
+  });
+  return {
+    id: change.id,
+    title: change.title,
+    file: change.file,
+    body: change.body,
+    mermaid: renderChange(map, change),
+    slices,
+    rules: RULES,
+  };
+}
+
+const linkText = (l: ChangeLink) =>
+  `**${l.label}** \`${l.component}\`${l.via ? ` via **${l.via}**` : ""}${l.planned ? " (new in this change)" : ""}${l.note ? `: ${l.note}` : ""}`;
+
+/** A change as markdown: the design, its diagram, then each slice with everything needed to build it. */
+export function changeBrief(input: BriefInput, id: string): string {
+  const c = changeExport(input, id);
+  const out = [`# Change: ${c.title}`, "", `- Change \`${c.id}\` · defined in \`${c.file}\``, `- ${c.slices.length} slice${c.slices.length === 1 ? "" : "s"}, in build order (what's used comes before what uses it)`];
+  // The design's own headings sit under "## Design": push each down a level (outside code blocks).
+  let fenced = false;
+  const body = c.body
+    .split("\n")
+    .map((l) => {
+      if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+      return !fenced && /^#{1,5} /.test(l) ? `#${l}` : l;
+    })
+    .join("\n");
+  if (c.body) out.push("", "## Design", "", body);
+  out.push("", "## Architecture", "", "New components and connections are dashed; existing components this change modifies are highlighted.", "", "```mermaid", c.mermaid, "```");
+  c.slices.forEach((s, i) => {
+    out.push(
+      "",
+      `## Slice ${i + 1}: \`${s.ref}\` — ${s.kind === "goal" ? `change to **${s.component.label}**` : `new component **${s.component.label}**`}`,
+      "",
+      s.text || "_No goal written yet._",
+      "",
+      `- Component \`${s.component.id}\` (${s.component.kind}${s.component.parent ? `, inside \`${s.component.parent}\`` : ""})${s.component.description ? `: ${s.component.description}` : ""}`,
+      `- Code ${s.component.planned ? "goes" : "lives"} in: ${s.covers.length ? s.covers.map((g) => `\`${g}\``).join(", ") : "not decided yet: propose covers first"}${s.fileCount ? ` (${s.fileCount} file${s.fileCount === 1 ? "" : "s"} today)` : s.component.planned ? " (nothing there yet)" : ""}`,
+    );
+    if (s.offers.length) {
+      out.push("- Offers:");
+      for (const p of s.offers) out.push(`  - **${p.name}** (${p.direction})`, ...p.operations.map((o) => `    - \`${o}\``));
+    }
+    out.push(`- May depend on${s.dependsOn.length ? ":" : ": nothing else"}`);
+    for (const l of s.dependsOn) out.push(`  - ${linkText(l)}`, ...l.operations.map((o) => `    - \`${o}\``));
+    if (s.usedBy.length) {
+      out.push("- Used by:");
+      for (const l of s.usedBy) out.push(`  - ${linkText(l)}`);
+    }
+    out.push("- Done when:", ...s.done.map((d) => `  - ${d}`));
+  });
+  out.push(
+    "",
+    "## Rules",
+    "",
+    ...c.rules.map((r) => `- ${r}`),
+    `- In a repo that uses Codemap: \`codemap brief <slice>\` gives one slice's brief, \`/codemap:build <slice>\` builds it, and the hooks enforce these boundaries. When the last slice is built, \`codemap change done ${c.id}\` removes the change.`,
+  );
+  return out.join("\n") + "\n";
 }

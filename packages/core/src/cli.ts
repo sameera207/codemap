@@ -3,7 +3,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
+import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
+import { changeSlices } from "./change.js";
+import { createChange, finishChange, updateChange } from "./edit.js";
 import { loadMap } from "./map.js";
 import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
@@ -35,6 +37,15 @@ Commands:
     --list             list components (id, label, status; goals in JSON); with --format json for scripts
     --file <path>      a short card for a file: its component, what it may depend on, who uses it
                        (or, if no component covers it, where each component's code lives); --format json
+    --change <id>      a change's whole design: its diagram and every slice, self-contained (for a
+                       planner or an agent with no other context); --format json
+  change             Changes: designs spanning components, from design until their last slice is built
+    list               list changes (id, title, slices); --format json
+    new <id> --title <title> [--body-file <file>]
+                       create docs/arch/changes/<id>.md (the body: any markdown, e.g. another workflow's output)
+    set <id> --title <title>
+                       rename it
+    done <id>          delete a change once no slices are left
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
@@ -51,7 +62,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format", "out", "file"]);
+const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -271,6 +282,22 @@ async function brief(args: Args): Promise<number> {
     else if (card) process.stdout.write(card.text);
     return 0;
   }
+  const changeId = flag(args, "change");
+  if (changeId !== undefined) {
+    try {
+      const text = flag(args, "format") === "json" ? JSON.stringify(changeExport(input, changeId), null, 2) + "\n" : changeBrief(input, changeId);
+      const out = flag(args, "out");
+      if (out) {
+        const path = isAbsolute(out) ? out : resolve(process.cwd(), out);
+        writeFileSync(path, text);
+        console.log(`wrote ${path}`);
+      } else process.stdout.write(text);
+      return 0;
+    } catch (e) {
+      console.error(`codemap: ${(e as Error).message}`);
+      return 2;
+    }
+  }
   if (args.flags.has("list")) {
     // A planned component's goal says what work it's for, so a request can be matched to it before any code exists.
     const components = input.map.components.map((b) => ({
@@ -279,6 +306,7 @@ async function brief(args: Args): Promise<number> {
       ...(b.status ? { status: b.status } : {}),
       ...(b.status === "planned" && b.goal ? { goal: b.goal } : {}),
       ...(b.goals?.length ? { goals: b.goals } : {}),
+      ...(b.change ? { change: b.change } : {}),
     }));
     if (flag(args, "format") === "json") console.log(JSON.stringify(components));
     else for (const b of components) console.log(`${b.id}\t${b.label}${b.status ? `\t${b.status}` : ""}`);
@@ -312,6 +340,52 @@ async function brief(args: Args): Promise<number> {
   return 0;
 }
 
+function change(args: Args): number {
+  const root = repoRoot(args);
+  const [sub, id] = args.positional;
+  try {
+    if (sub === "list" || sub === undefined) {
+      const { map } = loadMap(root, loadConfig(root).mapRoot);
+      const rows = map.changes.map((c) => ({ id: c.id, title: c.title, file: c.file, slices: changeSlices(map, c.id).map((s) => s.ref) }));
+      if (flag(args, "format") === "json") console.log(JSON.stringify(rows));
+      else if (!rows.length) console.log("no changes");
+      else for (const r of rows) console.log(`${r.id}\t${r.title}\t${r.slices.length} slice${r.slices.length === 1 ? "" : "s"}`);
+      return 0;
+    }
+    if (!id) {
+      console.error(`codemap: usage: codemap change ${sub} <id>`);
+      return 2;
+    }
+    let files: string[];
+    if (sub === "new") {
+      const title = flag(args, "title");
+      if (!title) {
+        console.error("codemap: --title is required");
+        return 2;
+      }
+      const bodyFile = flag(args, "body-file");
+      files = createChange(root, { id, title, ...(bodyFile ? { body: readFileSync(resolve(process.cwd(), bodyFile), "utf8") } : {}) });
+    } else if (sub === "set") {
+      const title = flag(args, "title");
+      if (title === undefined) {
+        console.error("codemap: --title is required");
+        return 2;
+      }
+      files = updateChange(root, id, { title });
+    } else if (sub === "done") {
+      files = finishChange(root, id);
+    } else {
+      console.error(`codemap: unknown change command ${sub}; use list, new, set or done`);
+      return 2;
+    }
+    for (const f of files) console.log(`${sub === "done" ? "removed" : "wrote"} ${f}`);
+    return 0;
+  } catch (e) {
+    console.error(`codemap: ${(e as Error).message}`);
+    return 2;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (args.flags.has("version")) {
@@ -327,6 +401,8 @@ async function main(argv: string[]): Promise<number> {
       return which(args);
     case "map":
       return map(args);
+    case "change":
+      return change(args);
     case "brief":
       return brief(args);
     case "adapters":

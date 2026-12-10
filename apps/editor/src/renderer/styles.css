@@ -1422,3 +1422,27 @@ ul.adapters {
   border: 0;
   pointer-events: none;
 }
+
+/* Changes */
+.change-list {
+  padding-bottom: 4px;
+}
+.change-form {
+  padding: 6px 12px 10px;
+  gap: 6px;
+}
+.change-tag {
+  font-size: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 4px;
+  padding: 0 5px;
+  line-height: 16px;
+}
+.change-body {
+  font-size: 12px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}

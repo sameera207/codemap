@@ -2,7 +2,8 @@
 // Claude Code hook: give Claude the part of the architecture it's about to work on, not all of it.
 //   session  SessionStart: a one-line index of the components, and how to load an area
 //   prompt   UserPromptSubmit: work out the area from the prompt (component names or IDs, file or folder
-//            paths) and add those components' briefs (`codemap brief <component>`), each once per session
+//            paths, a change's ID) and add those briefs (`codemap brief <component>`,
+//            `codemap brief --change <id>`), each once per session
 //   pre      PreToolUse: before the first edit in a component this session, deny it once and hand back the
 //            component's brief, so Claude reads where the code goes and its rules before writing; before
 //            writing a file no component covers, deny it once with where each component's code lives.
@@ -38,6 +39,16 @@ function listComponents(cli, root) {
   }
 }
 
+/** Changes being designed or built; none if the CLI predates them. */
+function listChanges(cli, root) {
+  try {
+    const changes = JSON.parse(codemap(cli, root, ["change", "list", "--format", "json"]).stdout);
+    return Array.isArray(changes) ? changes : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Components whose brief this session already has, so each area loads once. */
 function seenPath(sessionId) {
   return sessionId ? join(tmpdir(), `codemap-context-${String(sessionId).replace(/[^\w-]/g, "_")}.json`) : undefined;
@@ -66,7 +77,7 @@ const oneLine = (text, max) => {
 };
 
 /** The index: component IDs and names, and what each planned component is for. Areas load on demand. */
-export function sessionIndex(components) {
+export function sessionIndex(components, changes = []) {
   // Show the label only when it says more than the ID (ignoring case and punctuation).
   const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
   const name = (b) => (norm(b.label) === norm(b.id.split("/").pop()) ? `\`${b.id}\`` : `\`${b.id}\` (${b.label})`);
@@ -80,6 +91,13 @@ export function sessionIndex(components) {
     planned.length
       ? `Planned, not built yet (agreed, no code yet): ${plannedList}. If a request adds what a planned component's goal describes, ` +
         "build it in that component (`/codemap:build <component>`), not somewhere else."
+      : "",
+    changes.length
+      ? `Changes being designed or built, each spanning components: ${changes
+          .slice(0, MAX_GOALS)
+          .map((c) => `\`${c.id}\` (${oneLine(c.title, 80)})`)
+          .join(", ")}${changes.length > MAX_GOALS ? `, … ${changes.length - MAX_GOALS} more` : ""}. ` +
+        "`codemap brief --change <id>` gives a change's whole design; `/codemap:build <id>` builds it slice by slice."
       : "",
     open.length
       ? `Open goals (agreed changes to existing components, not built yet): ${openList}. If a request is one of these, ` +
@@ -97,7 +115,7 @@ function session(input, root, cli) {
   const seen = seenPath(input.session_id);
   if (seen) rmSync(seen, { force: true });
   const components = listComponents(cli, root);
-  if (components?.length) emit("SessionStart", sessionIndex(components));
+  if (components?.length) emit("SessionStart", sessionIndex(components, listChanges(cli, root)));
   return 0;
 }
 
@@ -126,6 +144,11 @@ export function namedComponents(prompt, components) {
     return parent ? names(parent).some((t) => mentions(prompt, t)) : false;
   };
   return components.filter(named);
+}
+
+/** Changes the prompt names: by ID (whole word, 4+ characters). */
+export function namedChanges(prompt, changes) {
+  return changes.filter((c) => mentions(prompt, c.id));
 }
 
 /** Repo paths in the prompt: anything with a `/` that isn't a URL, e.g. `src/orders/` or `packages/core/src/cli.ts`. */
@@ -170,15 +193,20 @@ function prompt(input, root, cli) {
   const area = outermost([...new Set([...named, ...fromPaths])]);
   const statePath = seenPath(input.session_id);
   const seen = readSeen(statePath);
-  const fresh = area.filter((id) => !seen.has(id)).slice(0, MAX_BRIEFS);
+  // A change named in the prompt brings its whole design; each change once per session, like components.
+  const changes = namedChanges(text, listChanges(cli, root))
+    .map((c) => `change:${c.id}`)
+    .filter((key) => !seen.has(key));
+  const fresh = [...changes, ...area.filter((id) => !seen.has(id))].slice(0, MAX_BRIEFS);
   if (!fresh.length) return 0;
 
-  const briefs = fresh.map((id) => ({ id, r: codemap(cli, root, ["brief", id]) })).filter(({ r }) => r.code === 0 && r.stdout.trim());
+  const run = (key) => (key.startsWith("change:") ? codemap(cli, root, ["brief", "--change", key.slice(7)]) : codemap(cli, root, ["brief", key]));
+  const briefs = fresh.map((id) => ({ id, r: run(id) })).filter(({ r }) => r.code === 0 && r.stdout.trim());
   if (!briefs.length) return 0;
   for (const { id } of briefs) seen.add(id);
   writeSeen(statePath, seen);
 
-  const ids = briefs.map(({ id }) => `\`${id}\``).join(", ");
+  const ids = briefs.map(({ id }) => (id.startsWith("change:") ? `change \`${id.slice(7)}\`` : `\`${id}\``)).join(", ");
   const intro =
     `Codemap: this work touches ${ids}. Here ${briefs.length === 1 ? "is its brief" : "are their briefs"}: where the code goes, ` +
     "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `codemap brief <component>` if the work spreads.";

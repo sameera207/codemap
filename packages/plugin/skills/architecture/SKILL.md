@@ -29,6 +29,13 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
   built yet, referenced as `<component>#<goal>`. Goals are for changes to the architecture (a new port,
   line, nested component, or where code goes), not every task. `/codemap:build <component>#<goal>`
   builds one; a goal is removed from `goals:` once built (git keeps the record).
+- **Change** (`<mapRoot>/changes/<id>.md`): a design spanning components, agreed before it's
+  built. The file holds the design as free-form markdown (problem, decisions, out of scope, open
+  questions, and anything another workflow produced, such as a requirements interview); its generated
+  block shows the change's diagram and slices. Its **slices** are the goals and planned components
+  tagged `change: <id>`, with their planned lines. `codemap brief --change <id>` is the whole design,
+  self-contained (`--format json` for scripts); `codemap change new|set|done|list` manages them.
+  A change is deleted once its last slice is built (`codemap change done <id>`).
 - **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
@@ -105,6 +112,13 @@ uncommitted changes before you finish. When they report errors, fix them before 
    a planned component. Once your changes add no check errors, delete the goal from the component's
    `goals:` list and remove `goal: <id>` from its lines, which stay as ordinary lines. Don't add goals for ordinary tasks; suggest one only when
    agreed work would change the architecture and won't be built right away.
+10. **Designing a change.** When the user designs work that spans components (before it's built),
+   record it as a change: `codemap change new <id> --title "…"` (or `--body-file` with notes or another
+   workflow's output), write the design into its body, then add its slices: planned components with
+   `change: <id>`, goals with `change: <id>` on existing components, and the connections each needs
+   (goal lines, or lines to the new components). Keep the design in the change file and the structure in
+   the slices; don't repeat one in the other. Run `codemap render` and show the user the diagram and
+   slices table it generates.
 
 ## When checks fail
 

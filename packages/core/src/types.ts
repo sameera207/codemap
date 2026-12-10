@@ -53,6 +53,22 @@ export interface Goal {
   id: string;
   /** What to build, in the user's words. */
   text: string;
+  /** The change (a design spanning components) this goal is a slice of. */
+  change?: string;
+}
+
+/**
+ * A change: a design that spans components, agreed before it's built. Its slices are the goals
+ * and planned components tagged with its ID. Lives in `<mapRoot>/changes/<id>.md` while it's being
+ * designed and built, and is deleted once its last slice is built.
+ */
+export interface Change {
+  id: string;
+  title: string;
+  /** The design, free-form markdown (problem, decisions, out of scope, anything another workflow adds), without the title and generated block. */
+  body: string;
+  /** Repo-relative path of the change file. */
+  file: string;
 }
 
 /** A component on the map: a region of code mapped to files or globs. */
@@ -68,6 +84,8 @@ export interface Component {
   goal?: string;
   /** Open goals: agreed changes to this component, not built yet. */
   goals?: Goal[];
+  /** For a planned component: the change it's a slice of. */
+  change?: string;
   kind: ComponentKind;
   /** Globs, single files and `!negations`, relative to the repo root. */
   covers: string[];
@@ -118,6 +136,8 @@ export interface CodeMap {
   components: Component[];
   lines: Line[];
   ports: Port[];
+  /** Changes being designed or built (`<mapRoot>/changes/*.md`). */
+  changes: Change[];
 }
 
 export type Severity = "error" | "warning";

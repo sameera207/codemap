@@ -5,7 +5,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewComponentSeed } from "./NewComponentDialog";
-import { codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, type LineStatus } from "./graph";
+import { changeScope, codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, type LineStatus } from "./graph";
 
 interface Props {
   onNewComponent(seed: NewComponentSeed): void;
@@ -62,7 +62,11 @@ function ComponentHeader({
   codebases,
   mapRoot,
   onMoved,
+  changes,
+  onSelect,
 }: {
+  changes: Analysis["map"]["changes"];
+  onSelect(sel: Selection): void;
   codebases: Codebase[];
   component: Component;
   files: number;
@@ -78,6 +82,7 @@ function ComponentHeader({
   const [planned, setPlanned] = useState(component.status === "planned");
   const [goal, setGoal] = useState(component.goal ?? "");
   const [codebase, setCodebase] = useState(component.codebase ?? "");
+  const [change, setChange] = useState(component.change ?? "");
   const [copied, setCopied] = useState<"build" | "brief">();
   const [moveProblem, setMoveProblem] = useState<string>();
   const moving = parent !== (component.parent ?? "");
@@ -95,6 +100,7 @@ function ComponentHeader({
     setPlanned(component.status === "planned");
     setGoal(component.goal ?? "");
     setCodebase(component.codebase ?? "");
+    setChange(component.change ?? "");
     setError(undefined);
     labelRef.current?.select();
   }, [editing]);
@@ -114,6 +120,9 @@ function ComponentHeader({
     if (description.trim() !== (component.description ?? "")) update.description = description;
     if (planned !== (component.status === "planned")) update.status = planned ? "planned" : null;
     if (goal.trim() !== (component.goal ?? "")) update.goal = goal;
+    // Only a planned component is a slice of a change; building it (unticking Planned) takes it out.
+    const nextChange = planned ? change : "";
+    if (nextChange !== (component.change ?? "")) update.change = nextChange || null;
     // Only a component at the top level picks its codebase; inside another component it takes that component's.
     if (!parent && codebase !== (component.codebase ?? "")) update.codebase = codebase || null;
     if (!Object.keys(update).length && !moving) return setEditing(false);
@@ -174,6 +183,12 @@ function ComponentHeader({
                 onChange={(e) => setGoal(e.target.value)}
                 disabled={saving}
               />
+              {planned && changes.length > 0 && (
+                <>
+                  <label htmlFor="component-change">Part of change</label>
+                  <ChangeSelect id="component-change" value={change} onChange={setChange} changes={changes} disabled={saving} />
+                </>
+              )}
             </>
           )}
           <label htmlFor="component-parent">Inside</label>
@@ -250,6 +265,11 @@ function ComponentHeader({
           <div className="planned-head">
             <span className="planned-badge">planned</span>
             <span className="field-note">Not built yet</span>
+            {component.change && (
+              <button className="link change-tag" onClick={() => onSelect({ kind: "change", id: component.change! })} title="Part of this change">
+                {changeTitle(changes, component.change)}
+              </button>
+            )}
           </div>
           {component.goal ? <div className="goal-text">{component.goal}</div> : <div className="empty-desc">No goal yet. Click Edit to describe what to build.</div>}
           <div className="edit-actions">
@@ -303,6 +323,8 @@ function ComponentHeader({
   );
 }
 
+const changeTitle = (changes: Analysis["map"]["changes"], id: string) => changes.find((c) => c.id === id)?.title ?? id;
+
 /** Electron prefixes IPC errors with the channel; keep just the message. */
 const ipcMessage = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -310,8 +332,9 @@ const ipcMessage = (e: unknown) => (e as Error).message.replace(/^Error invoking
  * Open goals: agreed changes to this component's architecture, not built yet. Each can be handed to Claude
  * (`/codemap:build <component>#<goal>`), and is removed once built so the list stays short.
  */
-function GoalsPanel({ component, components, onSelect }: { component: Component; components: Component[]; onSelect(sel: Selection): void }) {
+function GoalsPanel({ component, components, changes, onSelect }: { component: Component; components: Component[]; changes: Analysis["map"]["changes"]; onSelect(sel: Selection): void }) {
   const goals = component.goals ?? [];
+  const [change, setChange] = useState("");
   const label = (id: string) => components.find((b) => b.id === id)?.label ?? id;
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string>();
@@ -345,7 +368,12 @@ function GoalsPanel({ component, components, onSelect }: { component: Component;
   };
   const save = () =>
     draft.trim() &&
-    void run(() => (editingId ? window.codemap.updateGoal(component.id, editingId, draft) : window.codemap.addGoal(component.id, draft)));
+    void run(async () => {
+      if (!editingId) return window.codemap.addGoal(component.id, draft, change || undefined);
+      const goal = goals.find((g) => g.id === editingId);
+      if (draft !== goal?.text) await window.codemap.updateGoal(component.id, editingId, draft);
+      if (change !== (goal?.change ?? "")) await window.codemap.setGoalChange(component.id, editingId, change || null);
+    });
   const cancel = () => {
     setAdding(false);
     setEditingId(undefined);
@@ -369,6 +397,7 @@ function GoalsPanel({ component, components, onSelect }: { component: Component;
         onChange={(e) => setDraft(e.target.value)}
         disabled={busy}
       />
+      {changes.length > 0 && <ChangeSelect value={change} onChange={setChange} changes={changes} disabled={busy} />}
       <div className="edit-actions">
         <button className="button" onClick={save} disabled={busy || !draft.trim()}>
           {busy ? "Saving…" : editingId ? "Save" : "Add goal"}
@@ -389,6 +418,7 @@ function GoalsPanel({ component, components, onSelect }: { component: Component;
             className="link"
             onClick={() => {
               setDraft("");
+              setChange("");
               setAdding(true);
             }}
           >
@@ -407,6 +437,11 @@ function GoalsPanel({ component, components, onSelect }: { component: Component;
           <li key={g.id} className="goal-item">
             <div className="goal-item-head">
               <code>#{g.id}</code>
+              {g.change && (
+                <button className="link change-tag" onClick={() => onSelect({ kind: "change", id: g.change! })} title="Part of this change">
+                  {changeTitle(changes, g.change)}
+                </button>
+              )}
               {editingId !== g.id && (
                 <span className="goal-actions">
                   <button
@@ -424,6 +459,7 @@ function GoalsPanel({ component, components, onSelect }: { component: Component;
                     className="link"
                     onClick={() => {
                       setDraft(g.text);
+                      setChange(g.change ?? "");
                       setAdding(false);
                       setEditingId(g.id);
                     }}
@@ -606,9 +642,11 @@ function ComponentInspector({
         codebases={analysis.map.codebases}
         mapRoot={analysis.config.mapRoot}
         onMoved={(newId) => onSelect({ kind: "component", id: newId })}
+        changes={analysis.map.changes}
+        onSelect={onSelect}
       />
       {/* A planned component is built from its own goal; goals are for changes once it exists. */}
-      {!editing && (component.status !== "planned" || !!component.goals?.length) && <GoalsPanel component={component} components={analysis.map.components} onSelect={onSelect} />}
+      {!editing && (component.status !== "planned" || !!component.goals?.length) && <GoalsPanel component={component} components={analysis.map.components} changes={analysis.map.changes} onSelect={onSelect} />}
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -958,12 +996,157 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
   );
 }
 
+/** Pick which change something is a slice of: none, or one of the map's changes. */
+function ChangeSelect({ id, value, onChange, changes, disabled }: { id?: string; value: string; onChange(v: string): void; changes: Analysis["map"]["changes"]; disabled?: boolean }) {
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">Not part of a change</option>
+      {changes.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.title} ({c.id})
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** A change: its design, its slices (lit up on the canvas), and handing it to Claude. */
+function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: string; onSelect(sel: Selection): void }) {
+  const change = analysis.map.changes.find((c) => c.id === id);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(change?.title ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [copied, setCopied] = useState<"build" | "brief">();
+  if (!change) return <div className="tab-body empty">This change is finished: its file is deleted, and git keeps the record.</div>;
+  const { slices } = changeScope(analysis.map.components, analysis.map.lines, id);
+  const findings = analysis.findings.filter((f) => f.file === change.file);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      setEditing(false);
+    } catch (e) {
+      setError(ipcMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async (what: "build" | "brief") => {
+    if (what === "build") await window.codemap.copyText(`/codemap:build ${id}`);
+    else await window.codemap.copyChangeBrief(id);
+    setCopied(what);
+    setTimeout(() => setCopied(undefined), 2500);
+  };
+
+  return (
+    <>
+      <header className="inspector-head">
+        {editing ? (
+          <div className="edit-form" onKeyDown={(e) => e.key === "Escape" && setEditing(false)}>
+            <label htmlFor="ch-title">Title</label>
+            <input id="ch-title" value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} autoFocus />
+            <div className="edit-actions">
+              <button className="button" disabled={busy || !title.trim()} onClick={() => void run(() => window.codemap.updateChange(id, { title }))}>
+                Save
+              </button>
+              <button className="button button-quiet" onClick={() => setEditing(false)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="inspector-title-row">
+              <div className="inspector-title">{change.title}</div>
+              <button
+                className="button button-quiet"
+                onClick={() => {
+                  setTitle(change.title);
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </button>
+            </div>
+            <div className="inspector-sub">
+              Change <code>{id}</code> ·{" "}
+              <button className="link" onClick={() => window.codemap.revealFile(change.file)}>
+                {change.file}
+              </button>
+            </div>
+          </>
+        )}
+        {error && <div className="text-error">{error}</div>}
+      </header>
+      <div className="tab-body">
+        <div className="edit-actions">
+          <button className="button" disabled={!slices.length} onClick={() => void copy("build")} title="Copies /codemap:build: Claude builds every slice in order, after you approve its plan">
+            Build with Codemap
+          </button>
+          <button className="button button-quiet" onClick={() => void copy("brief")} title="Copies the whole design, self-contained: for a planner or an agent with no other context">
+            Copy brief
+          </button>
+          {!slices.length && (
+            <button className="button button-quiet" disabled={busy} onClick={() => void run(() => window.codemap.finishChange(id))} title="Delete the change file: every slice is built">
+              Finish change
+            </button>
+          )}
+        </div>
+        {copied && (
+          <div className="field-note">
+            {copied === "build" ? (
+              <>
+                Copied <code>/codemap:build {id}</code>: paste it into Claude Code.
+              </>
+            ) : (
+              <>
+                Copied the brief. Or run <code>codemap brief --change {id}</code> (<code>--format json</code> for scripts).
+              </>
+            )}
+          </div>
+        )}
+        <div className="label">Slices ({slices.length})</div>
+        {!slices.length && (
+          <div className="field-note">
+            None yet. Add goals to existing components or create planned components, and pick this change for them. Or ask Claude to design it with
+            you. Once every slice is built, finish the change.
+          </div>
+        )}
+        <ul className="goal-list">
+          {slices.map((s) => (
+            <li key={s.ref} className="goal-item">
+              <div className="goal-item-head">
+                <button className="link" onClick={() => onSelect({ kind: "component", id: s.component.id })}>
+                  <code>{s.ref}</code>
+                </button>
+                <span className="field-note">{s.goal ? `change to ${s.component.label}` : `new component`}</span>
+              </div>
+              <div className="goal-text">{s.goal ? s.goal.text : (s.component.goal ?? s.component.description ?? "")}</div>
+            </li>
+          ))}
+        </ul>
+        <div className="label">Design</div>
+        {change.body ? <div className="goal-text change-body">{change.body}</div> : <div className="field-note">Nothing written yet. Write the design in {change.file}.</div>}
+        {findings.length > 0 && (
+          <>
+            <div className="label">Problems ({findings.length})</div>
+            <FindingList findings={findings} onSelect={onSelect} />
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewComponent, onDelete }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
+      {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
       {selection?.kind === "file" && (
         <>
           <header className="inspector-head">
