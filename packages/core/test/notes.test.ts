@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { changeBrief, changeExport, loadBriefInput } from "../src/brief.js";
 import { loadConfig } from "../src/config.js";
-import { createChange, editNote, updateChange } from "../src/edit.js";
+import { designSnapshot, designSummary } from "../src/change.js";
+import { connectComponents } from "../src/connect.js";
+import { createChange, createComponent, editGoal, editNote, updateChange } from "../src/edit.js";
 import { loadMap } from "../src/map.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -119,5 +121,107 @@ describe("codemap open --change", () => {
     expect(JSON.parse(readFileSync(join(root, ".codemap/pending/focus.json"), "utf8"))).toEqual({ change: "refunds" });
     expect(run("open", "--change", "nope").stderr).toContain("no change nope. Changes: refunds");
     expect(existsSync(join(root, ".codemap/pending/editor.json"))).toBe(true);
+  });
+});
+
+describe("waiting for the engineer's design", () => {
+  const pending = (f: string) => join(root, ".codemap/pending", f);
+  const until = async (test: () => boolean, ms = 10_000) => {
+    const start = Date.now();
+    while (!test()) {
+      if (Date.now() - start > ms) throw new Error("timed out");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+  /** Run `codemap open --change refunds --wait` against a fake editor process; resolves to its output. */
+  const waitFor = (editorPid: number) => {
+    mkdirSync(join(root, ".codemap/pending"), { recursive: true });
+    writeFileSync(pending("editor.json"), JSON.stringify({ pid: editorPid }));
+    const child = spawn(process.execPath, [cli, "open", "--change", "refunds", "--wait", "--repo", root], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    return { done: new Promise<{ code: number | null; out: string }>((r) => child.on("close", (code) => r({ code, out }))) };
+  };
+
+  it("summarises what the engineer changed in the design", () => {
+    const q = editNote(root, "refunds", { add: { kind: "question", text: "Partial refunds?" } }).id!;
+    editNote(root, "refunds", { add: { kind: "question", text: "Who starts a refund?" } });
+    const before = designSnapshot(load().map, "refunds");
+    createComponent(root, { id: "refunds", label: "Refunds", status: "planned", change: "refunds", goal: "Refund a cancelled order", covers: ["src/refunds/**"] });
+    editGoal(root, "orders", { add: { id: "refund-on-cancel", text: "Start a refund on cancel", change: "refunds" } });
+    connectComponents(root, { from: "orders", to: "refunds", goal: "refund-on-cancel", note: "asks for a refund" });
+    editNote(root, "refunds", { answer: q, text: "Out of scope" });
+    const text = designSummary("refunds", before, designSnapshot(load().map, "refunds"), "done");
+    expect(text).toContain("Design of change refunds: the engineer clicked Done.");
+    expect(text).toContain("Goals: 2\n  + refunds (new component): Refund a cancelled order\n  + orders#refund-on-cancel (goal): Start a refund on cancel");
+    expect(text).toContain("Connections: 1\n  + Orders → Refunds: asks for a refund");
+    expect(text).toContain("Answered:\n  Partial refunds? → Out of scope");
+    expect(text).toContain("Still open:\n  ? Who starts a refund?");
+    expect(text).toContain("Review it: codemap brief --change refunds");
+    const same = designSnapshot(load().map, "refunds");
+    expect(designSummary("refunds", same, same, "closed")).toContain("Nothing in the design changed");
+  });
+
+  it("waits until the engineer clicks Done, then prints the summary", async () => {
+    const { done } = waitFor(process.pid);
+    await until(() => existsSync(pending("waiting.json")));
+    expect(JSON.parse(readFileSync(pending("waiting.json"), "utf8"))).toMatchObject({ change: "refunds", pid: expect.any(Number) });
+    expect(JSON.parse(readFileSync(pending("focus.json"), "utf8"))).toEqual({ change: "refunds" });
+    editGoal(root, "orders", { add: { id: "refund-on-cancel", text: "Start a refund on cancel", change: "refunds" } });
+    writeFileSync(pending("done.json"), JSON.stringify({ change: "refunds" }));
+    const r = await done;
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("the engineer clicked Done");
+    expect(r.out).toContain("+ orders#refund-on-cancel (goal)");
+    expect(existsSync(pending("waiting.json"))).toBe(false);
+    expect(existsSync(pending("done.json"))).toBe(false);
+  });
+
+  it("ends the wait when the editor closes", async () => {
+    const editor = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+    const { done } = waitFor(editor.pid!);
+    await until(() => existsSync(pending("waiting.json")));
+    await new Promise((r) => setTimeout(r, 700));
+    editor.kill();
+    const r = await done;
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("the engineer closed the editor");
+    expect(r.out).toContain("Nothing in the design changed");
+  });
+
+  it("keeps the round if the wait is stopped, so `change summary` can report it after Done", async () => {
+    const child = spawn(process.execPath, [cli, "open", "--change", "refunds", "--wait", "--repo", root], { stdio: "ignore" });
+    mkdirSync(join(root, ".codemap/pending"), { recursive: true });
+    writeFileSync(pending("editor.json"), JSON.stringify({ pid: process.pid }));
+    await until(() => existsSync(pending("waiting.json")));
+    const exited = new Promise((r) => child.on("close", r));
+    child.kill("SIGTERM"); // what a timeout does
+    await exited;
+    const waiting = JSON.parse(readFileSync(pending("waiting.json"), "utf8"));
+    expect(waiting).toMatchObject({ change: "refunds", pid: child.pid, before: { goals: [], lines: [] } });
+    // The engineer finishes, clicks Done, and types "continue".
+    editGoal(root, "orders", { add: { id: "refund-on-cancel", text: "Start a refund on cancel", change: "refunds" } });
+    writeFileSync(pending("done.json"), JSON.stringify({ change: "refunds" }));
+    const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args, "--repo", root], { encoding: "utf8" });
+    const r = run("change", "summary", "refunds");
+    expect(r.stdout).toContain("Design of change refunds: the engineer clicked Done.");
+    expect(r.stdout).toContain("+ orders#refund-on-cancel (goal)");
+    expect(existsSync(pending("waiting.json"))).toBe(false);
+    expect(existsSync(pending("done.json"))).toBe(false);
+    expect(run("change", "summary", "refunds").stdout).toContain("No wait for change refunds on record");
+  });
+
+  it("reports a stopped round when they continue without clicking Done", () => {
+    mkdirSync(join(root, ".codemap/pending"), { recursive: true });
+    writeFileSync(pending("waiting.json"), JSON.stringify({ change: "refunds", pid: 999999, before: designSnapshot(load().map, "refunds") }));
+    const r = spawnSync(process.execPath, [cli, "change", "summary", "refunds", "--repo", root], { encoding: "utf8" });
+    expect(r.stdout).toContain("the engineer asked to continue (the wait had stopped)");
+  });
+
+  it("needs a change to wait for", () => {
+    const r = spawnSync(process.execPath, [cli, "open", "--wait", "--repo", root], { encoding: "utf8" });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("--wait needs --change <id>");
   });
 });

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
-import { changeGoals } from "./change.js";
+import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
 import { createChange, editNote, finishChange, updateChange, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
-import { CONFIG_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
+import { CONFIG_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
@@ -55,11 +55,15 @@ Commands:
     note <id> resolve|reopen|remove <note>
     note <id> clear --kind <kind>
                        remove every note of a kind (e.g. the last review, before reviewing again)
+    summary <id>       what changed in its design since Claude started waiting on it (after a wait that
+                       was stopped, e.g. timed out); clears the wait
     done <id>          delete a change once no goals are left
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo (or bring it forward if it's open)
     --change <id>      open on a change, with its notes and goals
+    --wait             with --change: keep running until the engineer clicks Done or closes the
+                       editor, then print what changed in the design (for Claude to review)
   update             Install the latest Codemap release if it's newer (CLI, editor, plugin)
     --check            only report the installed and latest versions
 
@@ -256,9 +260,14 @@ function editorCommand(root: string): { cmd: string; args: string[] } | undefine
   return undefined;
 }
 
-function open(args: Args): number {
+async function open(args: Args): Promise<number> {
   const root = repoRoot(args);
   const changeId = flag(args, "change");
+  const wait = args.flags.has("wait");
+  if (wait && !changeId) {
+    console.error("codemap: --wait needs --change <id>");
+    return 2;
+  }
   if (changeId) {
     const { map } = loadMap(root, loadConfig(root).mapRoot);
     if (!map.changes.some((c) => c.id === changeId)) {
@@ -266,11 +275,21 @@ function open(args: Args): number {
       return 2;
     }
   }
+  const before = wait ? designSnapshot(loadMap(root, loadConfig(root).mapRoot).map, changeId!) : undefined;
+  if (wait) {
+    rmSync(join(root, EDITOR_DONE_FILE), { force: true });
+    // The starting snapshot is kept with it, so `codemap change summary` can still report the round if
+    // this process is stopped (Claude Code can time out a long wait).
+    writePending(root, EDITOR_WAITING_FILE, { change: changeId, pid: process.pid, startedAt: Date.now(), before });
+  }
   // An editor already open on this repo picks up a focus request instead of a second window starting.
   if (editorRunning(root)) {
     writePending(root, EDITOR_FOCUS_FILE, { change: changeId ?? null });
-    console.log(`brought the editor forward for ${root}${changeId ? ` on change ${changeId}` : ""}`);
-    return 0;
+    if (!wait) {
+      console.log(`brought the editor forward for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+      return 0;
+    }
+    return waitForDesign(root, changeId!, before!);
   }
   const editor = editorCommand(root);
   if (!editor) {
@@ -281,7 +300,60 @@ function open(args: Args): number {
   }
   const child = spawn(editor.cmd, [...editor.args, ...(changeId ? ["--change", changeId] : [])], { detached: true, stdio: "ignore" });
   child.unref();
-  console.log(`opened editor for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+  if (!wait) {
+    console.log(`opened editor for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+    return 0;
+  }
+  return waitForDesign(root, changeId!, before!);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long a newly started editor has to show up (write its pid file) before the wait gives up. */
+const EDITOR_START_MS = 60_000;
+
+/**
+ * Wait until the engineer clicks Done on this change (the editor writes the done file) or the editor
+ * closes, then print what changed in the design. The waiting file tells the editor to show Done.
+ */
+async function waitForDesign(root: string, changeId: string, before: DesignSnapshot): Promise<number> {
+  const cleanup = () => rmSync(join(root, EDITOR_WAITING_FILE), { force: true });
+  // Stopped from outside (e.g. a timeout): keep the waiting file. The editor sees this process is gone
+  // and tells the engineer to click Done and type "continue"; `codemap change summary` picks it up from there.
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(sig, () => process.exit(130));
+  console.log(
+    `waiting for the design of change ${changeId}: click Done in the editor, or close it.\n` +
+      `If this wait stops first (long waits can time out), finish the design, click Done, and type "continue" in Claude Code;\n` +
+      `then run \`codemap change summary ${changeId}\` for what changed.`,
+  );
+  let ended: "done" | "closed" | undefined;
+  let seen = false;
+  const started = Date.now();
+  while (!ended) {
+    await sleep(500);
+    const done = join(root, EDITOR_DONE_FILE);
+    if (existsSync(done)) {
+      let change: unknown;
+      try {
+        change = (JSON.parse(readFileSync(done, "utf8")) as { change?: unknown }).change;
+      } catch {
+        // half-written: read it next time
+        continue;
+      }
+      rmSync(done, { force: true });
+      if (change === changeId) ended = "done";
+      continue;
+    }
+    if (editorRunning(root)) seen = true;
+    else if (seen) ended = "closed";
+    else if (Date.now() - started > EDITOR_START_MS) {
+      cleanup();
+      console.error("codemap: the editor didn't start; design in chat instead");
+      return 2;
+    }
+  }
+  cleanup();
+  const after = designSnapshot(loadMap(root, loadConfig(root).mapRoot).map, changeId);
+  console.log(designSummary(changeId, before, after, ended));
   return 0;
 }
 
@@ -382,6 +454,37 @@ async function brief(args: Args): Promise<number> {
   return 0;
 }
 
+/**
+ * `codemap change summary <id>`: what changed in the design since the wait for it started, for when that
+ * wait was stopped before the engineer finished. Clears the handshake files for the change.
+ */
+function changeSummary(root: string, id: string): number {
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  if (!map.changes.some((c) => c.id === id)) {
+    console.error(`codemap: no change ${id}`);
+    return 2;
+  }
+  const read = (file: string) => {
+    try {
+      return JSON.parse(readFileSync(join(root, file), "utf8")) as { change?: string; before?: DesignSnapshot };
+    } catch {
+      return undefined;
+    }
+  };
+  const waiting = read(EDITOR_WAITING_FILE);
+  const done = read(EDITOR_DONE_FILE);
+  const after = designSnapshot(map, id);
+  if (waiting?.change !== id || !waiting.before) {
+    console.log(`No wait for change ${id} on record, so there's nothing to compare with. Review the design as it is: codemap brief --change ${id}`);
+    return 0;
+  }
+  const ended = done?.change === id ? "done" : "continued";
+  rmSync(join(root, EDITOR_WAITING_FILE), { force: true });
+  if (done?.change === id) rmSync(join(root, EDITOR_DONE_FILE), { force: true });
+  console.log(designSummary(id, waiting.before, after, ended));
+  return 0;
+}
+
 /** `codemap change note <id> add|answer|resolve|reopen|remove|clear …` */
 function changeNote(root: string, id: string, args: Args): number {
   const [, , action, note] = args.positional;
@@ -453,10 +556,12 @@ function change(args: Args): number {
       files = updateChange(root, id, { ...(title !== undefined ? { title } : {}), ...(source !== undefined ? { source } : {}) });
     } else if (sub === "note") {
       return changeNote(root, id, args);
+    } else if (sub === "summary") {
+      return changeSummary(root, id);
     } else if (sub === "done") {
       files = finishChange(root, id);
     } else {
-      console.error(`codemap: unknown change command ${sub}; use list, new, set, note or done`);
+      console.error(`codemap: unknown change command ${sub}; use list, new, set, note, summary or done`);
       return 2;
     }
     for (const f of files) console.log(`${sub === "done" ? "removed" : "wrote"} ${f}`);
