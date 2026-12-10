@@ -1,10 +1,10 @@
 export * from "./types.js";
 export { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
-export { changeGoals, changeLines, findChange, notesMarkdown, type ChangeGoal } from "./change.js";
+export { changeGoals, changeLines, designSnapshot, designSummary, findChange, notesMarkdown, type ChangeGoal, type DesignEnd, type DesignSnapshot } from "./change.js";
 export { checkConnect, connectComponents, connectProblem, disconnectComponents, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
-export { CONFIG_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
+export { CONFIG_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
 export { applyGoalEdit, applyNoteEdit, checkChangeId, createChange, editGoal, editNote, finishChange, goalIdFor, updateChange, type GoalEdit, type NewChange, type NoteEdit } from "./edit.js";
 export { checkMoveComponent, checkNewComponentId, createComponent, deleteComponent, moveComponent, movedId, planDeleteComponent, type DeletePlan, normalizeCovers, previewCovers, toCover, updateComponent, type ComponentUpdate, type CoverPreview, type NewComponent } from "./edit.js";
 export { changedFiles, listRepoFiles, toPosix } from "./files.js";

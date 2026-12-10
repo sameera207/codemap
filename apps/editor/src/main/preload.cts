@@ -25,6 +25,7 @@ const bridge: CodemapBridge = {
   updateChange: (id, update) => ipcRenderer.invoke("codemap:update-change", id, update),
   finishChange: (id) => ipcRenderer.invoke("codemap:finish-change", id),
   editNote: (changeId, edit) => ipcRenderer.invoke("codemap:edit-note", changeId, edit),
+  designDone: (changeId) => ipcRenderer.invoke("codemap:design-done", changeId),
   copyChangeBrief: (id) => ipcRenderer.invoke("codemap:copy-change-brief", id),
   updateGoal: (componentId, goalId, text) => ipcRenderer.invoke("codemap:edit-goal", componentId, { update: { id: goalId, text } }),
   removeGoal: (componentId, goalId, lines) => ipcRenderer.invoke("codemap:edit-goal", componentId, { remove: goalId, lines }),

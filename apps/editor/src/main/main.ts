@@ -36,8 +36,10 @@ import {
   type CodebaseSpec,
   editNote,
   type NoteEdit,
+  EDITOR_DONE_FILE,
   EDITOR_FOCUS_FILE,
   EDITOR_PID_FILE,
+  EDITOR_WAITING_FILE,
   listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
 import type { CoverResult, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
@@ -93,6 +95,43 @@ function takeFocusRequest(root: string): void {
   }
   rmSync(path, { force: true });
   focusOn(change);
+}
+
+const alive = (pid: unknown) => {
+  if (typeof pid !== "number") return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The change Claude is waiting on (`codemap open --change <id> --wait`), if any: the editor shows Done for
+ * it. `stalled`: the waiting process is gone (Claude Code timed it out, say), so the engineer has to type
+ * "continue" in Claude Code after Done.
+ */
+function readWaiting(root: string): EditorState["waiting"] {
+  try {
+    const w = JSON.parse(readFileSync(join(root, EDITOR_WAITING_FILE), "utf8")) as { change?: unknown; pid?: unknown };
+    return typeof w.change === "string" ? { change: w.change, stalled: !alive(w.pid) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let waitPoll: NodeJS.Timeout | undefined;
+
+function updateWaiting(root: string): void {
+  if (!state || state.root !== root) return;
+  const waiting = readWaiting(root);
+  // A wait can stop without touching any file: check on it while one is on record.
+  clearInterval(waitPoll);
+  waitPoll = waiting && !waiting.stalled ? setInterval(() => updateWaiting(root), 3000) : undefined;
+  if (waiting?.change === state.waiting?.change && waiting?.stalled === state.waiting?.stalled) return;
+  state = { ...state, waiting };
+  send();
 }
 
 /** Tell `codemap open` this repo has an editor, so it reuses this one. */
@@ -159,7 +198,7 @@ async function refresh(): Promise<void> {
   const root = state.root;
   try {
     const analysis = await analyze(root);
-    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}) };
+    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -187,7 +226,8 @@ function watchRepo(root: string): void {
     if (file && IGNORED.test(file.toString())) return;
     const name = file?.toString().split("\\").join("/");
     if (name === EDITOR_FOCUS_FILE) return takeFocusRequest(root);
-    if (name === EDITOR_PID_FILE) return;
+    if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE) return;
+    if (name === EDITOR_WAITING_FILE) return updateWaiting(root);
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
   });
@@ -206,6 +246,7 @@ function openRepo(dir: string): boolean {
   rememberMap(root);
   win?.setTitle(`Codemap — ${root}`);
   watchRepo(root);
+  updateWaiting(root);
   void refresh();
   return true;
 }
@@ -303,6 +344,12 @@ ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEd
   return id;
 });
 ipcMain.handle("codemap:check-change-id", (_e, id: string) => checkChangeId(repoRoot(), id));
+// Done: hand the design back to the Claude session waiting on it.
+ipcMain.handle("codemap:design-done", (_e, changeId: string) => {
+  const root = repoRoot();
+  mkdirSync(dirname(join(root, EDITOR_DONE_FILE)), { recursive: true });
+  writeFileSync(join(root, EDITOR_DONE_FILE), JSON.stringify({ change: changeId }));
+});
 ipcMain.handle("codemap:edit-note", async (_e, changeId: string, edit: NoteEdit) => {
   editNote(repoRoot(), changeId, edit);
   await refresh();

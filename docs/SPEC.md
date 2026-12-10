@@ -300,8 +300,18 @@ title: Refunds for cancelled orders
 - **Who designs.** While planning, Claude sorts the components the work touches into *inside* (no map
   change), *reshaped* (a goal) and *new* (a planned component). If anything is reshaped or new, it gives
   the engineer facts and questions, not a design, and offers to open the editor on a new change
-  (`codemap open --change <id>`). The engineer designs; Claude reviews against the spec and the map and
-  leaves `review` notes. Claude drafts a design only when asked (see D20).
+  (`codemap open --change <id> --wait`, run in the background). The engineer designs and clicks **Done**
+  (or closes the editor); the wait ends and prints what changed in the design. Claude reviews against
+  the spec and the map; with findings, it leaves `review` notes and opens the editor again, and once the
+  design is settled it returns to the planning workflow it came from. Claude drafts a design only when
+  asked (see D20).
+- **The wait** is a handshake through `.codemap/pending/` (gitignored): `waiting.json` (`{ change }`)
+  while `open --wait` runs, so the editor shows Done for that change; `done.json` (`{ change }`) from the
+  Done button ends it, as does the editor's process exiting. `waiting.json` also holds the waiting
+  process's pid and the design as it was when the wait started. If that process is stopped (Claude Code
+  can time out a long wait), the file stays: the editor sees the pid is gone and tells the engineer to
+  click Done and type "continue" in Claude Code, and `codemap change summary <id>` then reports the
+  round from the saved snapshot and clears the handshake.
 - `/codemap:build <ref> [<ref>…]` builds the goals a slice names, together, with one plan. Given a change
   ID, it lists the change's goals and asks which to build; it never picks an order itself.
 - `codemap change new <id> --title … [--body-file …] [--source …]`, `codemap change set <id> [--title …] [--source …]`,
@@ -609,7 +619,8 @@ Mockups: three directions on the design canvas
   `/codemap:build <component>#<goal>`, remove as built or dropped) and each goal's connections.
 - **Changes:** the sidebar lists changes; selecting one lights up its goals and lines on the canvas, and
   the inspector shows where it came from, its notes ("Before you design": context and questions, each
-  question answerable in place; "Review": Claude's findings, ticked off when dealt with), its goals (each
+  question answerable in place; "Review": Claude's findings, ticked off when dealt with; "Done, back to
+  Claude" while a Claude session waits on it), its goals (each
   with what it needs and a "Build" that copies `/codemap:build <ref>`) and design, with "Copy brief" (for the planner) and, once no goals are left,
   "Finish change". A line's note can be edited from its inspector; planned
   connections can be removed there.

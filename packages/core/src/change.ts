@@ -75,3 +75,83 @@ export function notesMarkdown(notes: ChangeNote[]): string[] {
   }
   return out.slice(0, -1);
 }
+
+/** A change's design at one moment: what `codemap open --wait` compares to say what the engineer did. */
+export interface DesignSnapshot {
+  goals: { ref: string; kind: "component" | "goal"; text: string }[];
+  lines: { key: string; text: string }[];
+  notes: ChangeNote[];
+}
+
+export function designSnapshot(map: Pick<CodeMap, "components" | "lines" | "changes">, id: string): DesignSnapshot {
+  const label = (cid: string) => map.components.find((b) => b.id === cid)?.label ?? cid;
+  return {
+    goals: changeGoals(map, id).map((g) => ({
+      ref: g.ref,
+      kind: g.kind,
+      text: g.kind === "goal" ? g.goal!.text : (g.component.goal ?? g.component.description ?? ""),
+    })),
+    lines: changeLines(map, id).map((l) => ({
+      key: `${l.from}>${l.to}>${l.via ?? ""}`,
+      text: `${label(l.from)} → ${label(l.to)}${l.via ? ` via ${l.via}` : ""}${l.note ? `: ${l.note}` : ""}`,
+    })),
+    notes: findChange(map, id)?.notes ?? [],
+  };
+}
+
+const oneLine = (t: string) => t.replace(/\s*\n\s*/g, " ");
+
+/**
+ * What changed in a change's design between two snapshots, as text for Claude: goals and connections added
+ * or removed, questions answered, review notes dealt with, and what's still open.
+ */
+/** How a design round ended: Done clicked, the editor closed, or the engineer said to continue in chat. */
+export type DesignEnd = "done" | "closed" | "continued";
+
+const ENDED: Record<DesignEnd, string> = {
+  done: "the engineer clicked Done",
+  closed: "the engineer closed the editor",
+  continued: "the engineer asked to continue (the wait had stopped)",
+};
+
+export function designSummary(id: string, before: DesignSnapshot, after: DesignSnapshot, ended: DesignEnd): string {
+  const out = [`Design of change ${id}: ${ENDED[ended]}.`];
+  const had = new Set(before.goals.map((g) => g.ref));
+  const has = new Set(after.goals.map((g) => g.ref));
+  const added = after.goals.filter((g) => !had.has(g.ref));
+  const removed = before.goals.filter((g) => !has.has(g.ref));
+  const edited = after.goals.filter((g) => had.has(g.ref) && before.goals.find((b) => b.ref === g.ref)!.text !== g.text);
+  out.push("", `Goals: ${after.goals.length}${added.length || removed.length || edited.length ? "" : " (no change)"}`);
+  for (const g of added) out.push(`  + ${g.ref} (${g.kind === "goal" ? "goal" : "new component"})${g.text ? `: ${oneLine(g.text)}` : ""}`);
+  for (const g of edited) out.push(`  ~ ${g.ref}: ${oneLine(g.text)}`);
+  for (const g of removed) out.push(`  - ${g.ref}`);
+  const hadLines = new Set(before.lines.map((l) => l.key));
+  const hasLines = new Set(after.lines.map((l) => l.key));
+  const newLines = after.lines.filter((l) => !hadLines.has(l.key));
+  const goneLines = before.lines.filter((l) => !hasLines.has(l.key));
+  out.push(`Connections: ${after.lines.length}${newLines.length || goneLines.length ? "" : " (no change)"}`);
+  for (const l of newLines) out.push(`  + ${oneLine(l.text)}`);
+  for (const l of goneLines) out.push(`  - ${oneLine(l.text)}`);
+  const was = new Map(before.notes.map((n) => [n.id, n]));
+  const questions = after.notes.filter((n) => n.kind === "question");
+  const answered = questions.filter((n) => n.answer && n.answer !== was.get(n.id)?.answer);
+  const open = questions.filter((n) => !n.resolved);
+  if (answered.length) {
+    out.push("Answered:");
+    for (const n of answered) out.push(`  ${oneLine(n.text)} → ${oneLine(n.answer!)}`);
+  }
+  if (open.length) {
+    out.push("Still open:");
+    for (const n of open) out.push(`  ? ${oneLine(n.text)}`);
+  }
+  const review = after.notes.filter((n) => n.kind === "review");
+  if (review.length) {
+    const dealt = review.filter((n) => n.resolved && !was.get(n.id)?.resolved).length;
+    out.push(`Review notes: ${review.filter((n) => !n.resolved).length} open, ${dealt} ticked off this round`);
+  }
+  if (!added.length && !removed.length && !edited.length && !newLines.length && !goneLines.length && !answered.length) {
+    out.push("", "Nothing in the design changed. Ask whether they're finished before reviewing.");
+  }
+  out.push("", `Review it: codemap brief --change ${id}`);
+  return out.join("\n");
+}

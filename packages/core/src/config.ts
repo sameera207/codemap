@@ -9,6 +9,10 @@ export const CONFIG_FILE = `${STATE_DIR}/config.yaml`;
 export const EDITOR_PID_FILE = `${STATE_DIR}/pending/editor.json`;
 /** Written by `codemap open --change <id>` for a running editor to pick up (`{ change }`), then deleted. Gitignored. */
 export const EDITOR_FOCUS_FILE = `${STATE_DIR}/pending/focus.json`;
+/** Written by `codemap open --change <id> --wait` while it waits (`{ change }`): the editor shows Done for that change. Gitignored. */
+export const EDITOR_WAITING_FILE = `${STATE_DIR}/pending/waiting.json`;
+/** Written by the editor's Done button (`{ change }`): ends the wait. Gitignored. */
+export const EDITOR_DONE_FILE = `${STATE_DIR}/pending/done.json`;
 
 /** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {

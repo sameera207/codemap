@@ -65,7 +65,7 @@ Use `codemap` if it is on PATH, otherwise `~/.codemap/bin/codemap`.
 | `codemap map` | Dump the full map, ownership and observed references as JSON |
 | `codemap brief [component]` | Markdown for planning: a map of every component, or one component's goal, location, ports, dependencies and rules |
 | `codemap change note <id> add --kind context\|question\|review --text "…" [--about a,b]` | Leave a note on a change for the engineer to see in the editor |
-| `codemap open --change <id>` | Open the editor on a change (or bring an open editor to it) |
+| `codemap open --change <id> [--wait]` | Open the editor on a change (or bring an open editor to it); `--wait` runs until the engineer clicks Done or closes it, then prints what changed |
 
 You get the architecture by area, not all at once. A session starts with just an index of the
 components. When a prompt names a component or points at a file or folder, that component's brief is added (once
@@ -142,15 +142,29 @@ uncommitted changes before you finish. When they report errors, fix them before 
    - Record what you found as notes, so they see it beside the canvas:
      `codemap change note <id> add --kind context --text "…" --about <component>` for each fact or
      constraint, `--kind question` for each open question. Notes state facts; they never suggest a shape.
-   - Run `codemap open --change <id>`. If it fails (no editor, a remote or cloud session), say so and let
-     them design in chat instead: they describe it, you write it to the map.
-   - When they say they're done, read `codemap brief --change <id>` (their edits are already in the
-     files), including answers to the questions. Review the design against **the spec** (does every
-     requirement have a home? are the answers reflected?) and **the map** (connections that skip a port,
-     breaking changes to shared ports, cycles, a library depending on a module, code planned inside a
-     dragon). Replace the last review with this one: `codemap change note <id> clear --kind review`,
-     then one `--kind review` note per finding, with `--about`. Tell them in a short summary too.
-     Don't fix the design yourself unless they ask; review again after they change it.
+   - Run `codemap open --change <id> --wait` **in the background** (Bash with `run_in_background`), and
+     tell them: design it in the editor, then click **Done, back to Claude** or close the editor; **if I
+     don't pick it up after that (long waits can time out), type "continue" here.** End your turn there.
+     You're woken when the command finishes; its output says what they changed. If it can't open the
+     editor (no editor, a remote or cloud session), say so and let them design in chat instead: they
+     describe it, you write it to the map.
+   - **If the wait stops without a summary** (it was killed or timed out: no "Design of change …" in its
+     output), tell them the editor is still theirs: finish, click Done, and type "continue". When they
+     say "continue" or "done" in chat and no wait has reported, run `codemap change summary <id>`: it
+     prints the same summary from the snapshot taken when the wait started. Then review as below.
+   - **Review.** Read `codemap brief --change <id>` (their edits are already in the files), including
+     answers to the questions. Review the design against **the spec** (does every requirement have a
+     home? are the answers reflected?) and **the map** (connections that skip a port, breaking changes to
+     shared ports, cycles, a library depending on a module, code planned inside a dragon). If the wait
+     said nothing changed, ask whether they're finished before reviewing.
+   - **If there are findings:** replace the last review with this one
+     (`codemap change note <id> clear --kind review`, then one `--kind review` note per finding, with
+     `--about`), give a short summary, and run `codemap open --change <id> --wait` in the background
+     again: the editor comes back on the change with the Review section filled in. Don't fix the design
+     yourself unless they ask. Repeat until a review finds nothing they want to change.
+   - **When it's settled:** clear the review notes, say the design is settled, and **go back to the
+     workflow that was running** (the epic planner's slicing step, OpenSpec's `tasks.md`, or the plan
+     in chat), giving it `codemap brief --change <id>` as the architecture to slice against.
    - **Drafting** (option 2, or when asked): write the planned components with `change: <id>`, goals
      with `change: <id>` on existing components, and the lines each needs. Where there's a real choice,
      describe two options and let them pick, rather than presenting one as settled.

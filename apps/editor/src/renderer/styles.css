@@ -1498,3 +1498,21 @@ ul.adapters {
   background: var(--panel-2);
   white-space: pre-wrap;
 }
+/* Shown while a Claude session waits on this change's design (`codemap open --change <id> --wait`). */
+.handback {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 13px;
+}
+.handback .button {
+  justify-self: start;
+}
+.handback-stalled {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}

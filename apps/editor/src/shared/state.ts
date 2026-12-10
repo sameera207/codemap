@@ -13,6 +13,11 @@ export interface EditorState {
   error?: string;
   /** What to show, asked for by `codemap open [--change <id>]`; `at` tells a new request from an old one. */
   focus?: { change?: string; at: number };
+  /**
+   * The change a Claude session is waiting on (`codemap open --change <id> --wait`): show Done for it.
+   * `stalled`: the wait has stopped (e.g. timed out), so after Done the engineer types "continue" in Claude Code.
+   */
+  waiting?: { change: string; stalled: boolean };
 }
 
 export interface ComponentEdit {
@@ -83,6 +88,8 @@ export interface CodemapBridge {
   createChange(spec: { id: string; title: string }): Promise<void>;
   /** Rename a change, or set (empty: remove) where its design came from. */
   updateChange(id: string, update: { title?: string; source?: string }): Promise<void>;
+  /** Hand the design of a change back to the Claude session waiting on it. */
+  designDone(changeId: string): Promise<void>;
   /** Add, answer, resolve, reopen or remove a note on a change. */
   editNote(changeId: string, edit: NoteEdit): Promise<void>;
   /** Delete a change once no goals are left. */

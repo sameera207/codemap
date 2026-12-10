@@ -136,6 +136,12 @@ through, and a finished-looking diagram invites approval. The design step exists
 think. Claude is most useful, and least biasing, preparing the facts and reviewing for gaps and rule
 breaks.
 **Rejected:** Claude drafting by default and opening the editor on the draft.
+**Handing back:** Claude runs `codemap open --change <id> --wait` in the background, so it's woken when
+the engineer clicks Done or closes the editor, and reopens the editor for each review round. Typing
+"done" in chat still works; nothing depends on remembering to. Long waits can be timed out by Claude
+Code, so a stopped wait loses nothing: the starting snapshot stays in `.codemap/pending/waiting.json`,
+the editor tells the engineer to click Done and type "continue", and `codemap change summary` reports
+the round.
 
 ---
 

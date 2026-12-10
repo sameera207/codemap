@@ -1096,7 +1096,13 @@ function NoteItem({ changeId, note, label, onSelect }: { changeId: string; note:
 }
 
 /** A change: its design, its goals (lit up on the canvas) with what each needs, and handing it to a planner. */
-function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: string; onSelect(sel: Selection): void }) {
+function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analysis; id: string; waiting?: { stalled: boolean }; onSelect(sel: Selection): void }) {
+  const [handedBack, setHandedBack] = useState(false);
+  // Each wait (a new review round) gets a fresh Done.
+  const waitingNow = !!waiting && !waiting.stalled;
+  useEffect(() => {
+    if (waitingNow) setHandedBack(false);
+  }, [waitingNow]);
   const change = analysis.map.changes.find((c) => c.id === id);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(change?.title ?? "");
@@ -1178,8 +1184,26 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
         {error && <div className="text-error">{error}</div>}
       </header>
       <div className="tab-body">
+        {waiting && (
+          <div className={`handback${waiting.stalled ? " handback-stalled" : ""}`}>
+            {waiting.stalled ? (
+              <div>
+                <b>Claude stopped waiting</b> (long waits in Claude Code can time out). Your work is safe: finish the design, click Done, then type{" "}
+                <b>continue</b> in Claude Code and it will pick up from here.
+              </div>
+            ) : (
+              <div>
+                <b>Claude is waiting for your design.</b> Draw it on the canvas, answer the questions below, then hand it back. Closing the editor
+                hands it back too. If Claude doesn't pick it up, type <b>continue</b> in Claude Code.
+              </div>
+            )}
+            <button className="button" disabled={handedBack} onClick={() => void window.codemap.designDone(id).then(() => setHandedBack(true))}>
+              {handedBack ? (waiting.stalled ? "Done. Now type “continue” in Claude Code" : "Handed back to Claude") : "Done, back to Claude"}
+            </button>
+          </div>
+        )}
         <div className="edit-actions">
-          <button className="button" onClick={() => void copy({ brief: true })} title="Copies the whole design, self-contained: every goal with what it needs, for your planner to slice">
+          <button className="button button-quiet" onClick={() => void copy({ brief: true })} title="Copies the whole design, self-contained: every goal with what it needs, for your planner to slice">
             Copy brief
           </button>
           {!goals.length && (
@@ -1275,7 +1299,7 @@ export function Inspector({ state, analysis, selection, onSelect, editing, setEd
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
-      {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
+      {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (
         <>
           <header className="inspector-head">

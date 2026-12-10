@@ -56,7 +56,9 @@ flowchart LR
 2. **If anything is reshaped or new, you design it.** Claude doesn't propose a design, so you think it
    through without being anchored. It opens the editor on a new **change** with its notes beside the
    canvas: facts from the map (locked ports, risky areas) and questions the spec leaves open.
-3. **Claude reviews your design** against the spec and the map, and adds what it finds to the editor.
+3. **Claude reviews your design** when you click **Done** in the editor (or close it), against the spec
+   and the map. If it finds anything, the editor comes back with its review notes; otherwise Claude
+   carries on with your planning flow.
 4. **Your planner slices the work.** Codemap records the architecture, not the build order. Your planner
    reads `codemap brief --change <id>`, and each slice is built with `/codemap:build <goal>…` while the
    checks keep the code in bounds.
