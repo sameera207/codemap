@@ -35,8 +35,10 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
   block shows the change's diagram and goals. Its **goals** are the open goals and planned components
   tagged `change: <id>`, with their planned lines; each lists the change's other goals it needs. A change
   records architecture only: how the work is sliced and ordered is the planner's job (an epic planner,
-  a spec tool, or the user), not Codemap's. `codemap brief --change <id>` is the whole design,
-  self-contained (`--format json` for scripts); `codemap change new|set|done|list` manages them.
+  a spec tool, or the user), not Codemap's. Its `source:` links the spec, epic or proposal it came from;
+  its `notes:` hold what you found while planning (`context`, `question`) and your review of the design
+  (`review`), shown to the engineer in the editor. `codemap brief --change <id>` is the whole design,
+  self-contained (`--format json` for scripts); `codemap change new|set|note|done|list` manages them.
   A change is deleted once its last goal is built (`codemap change done <id>`).
 - **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
@@ -62,6 +64,8 @@ Use `codemap` if it is on PATH, otherwise `~/.codemap/bin/codemap`.
 | `codemap render` | Regenerate the Mermaid blocks after any edit to `docs/arch/**` |
 | `codemap map` | Dump the full map, ownership and observed references as JSON |
 | `codemap brief [component]` | Markdown for planning: a map of every component, or one component's goal, location, ports, dependencies and rules |
+| `codemap change note <id> add --kind context\|question\|review --text "…" [--about a,b]` | Leave a note on a change for the engineer to see in the editor |
+| `codemap open --change <id>` | Open the editor on a change (or bring an open editor to it) |
 
 You get the architecture by area, not all at once. A session starts with just an index of the
 components. When a prompt names a component or points at a file or folder, that component's brief is added (once
@@ -114,15 +118,46 @@ uncommitted changes before you finish. When they report errors, fix them before 
    a planned component. Once your changes add no check errors, delete the goal from the component's
    `goals:` list and remove `goal: <id>` from its lines, which stay as ordinary lines. Don't add goals for ordinary tasks; suggest one only when
    agreed work would change the architecture and won't be built right away.
-10. **Designing a change.** When the user designs work that spans components (before it's built),
-   record it as a change: `codemap change new <id> --title "…"` (or `--body-file` with notes or another
-   workflow's output), write the design into its body, then add its goals: planned components with
-   `change: <id>`, goals with `change: <id>` on existing components, and the connections each needs
-   (goal lines, or lines to the new components). Keep the design in the change file and the structure in
-   the goals; don't repeat one in the other. Run `codemap render` and show the user the diagram and
-   goals table it generates. Don't slice the work or set a build order: hand
-   `codemap brief --change <id>` (`--format json` for a tool) to whatever plans the work, and build the
-   goals each of its slices names.
+10. **Check the architecture impact while planning.** Whenever a plan, epic, spec or proposal is taking
+   shape (in chat, an epic planner, OpenSpec or any other tool), before anyone slices it into tasks:
+   list the components it touches, load their briefs, and sort each into one bucket:
+   - **inside**: behaviour changes within its boundaries. No map change.
+   - **reshaped**: a new or changed port, a new line, a `covers` change or a nested component. A goal.
+   - **new**: something no component does today. A planned component.
+   Also note code that would land where no component covers it. If everything is *inside*, say so in one
+   line and carry on. Otherwise, once per piece of work, tell the user what you found as **facts and
+   questions only**: which components it touches and how, constraints from the map (locked ports and
+   who uses them, dragons, lines that don't exist yet), and what the spec leaves open. **Don't propose a
+   design**: no new components, goals or lines of your own. The engineer should think it through
+   unprompted. Then offer:
+   1. **Design it in the editor** (recommended): you'll review it when they're done;
+   2. **Draft it for me**: you propose a design for them to adjust;
+   3. **Skip**: carry on planning with briefs only.
+   A breaking change to a port other components use is the exception to skipping: it shouldn't be sliced
+   until a change records it. You can't know for sure a port change is breaking until its file is
+   edited; say "likely breaking" and why.
+11. **The engineer designs; you prepare and review.** When they choose to design:
+   - Create the change with the spec as its body and a link back to it:
+     `codemap change new <id> --title "…" --body-file <spec> --source <url or path>`.
+   - Record what you found as notes, so they see it beside the canvas:
+     `codemap change note <id> add --kind context --text "…" --about <component>` for each fact or
+     constraint, `--kind question` for each open question. Notes state facts; they never suggest a shape.
+   - Run `codemap open --change <id>`. If it fails (no editor, a remote or cloud session), say so and let
+     them design in chat instead: they describe it, you write it to the map.
+   - When they say they're done, read `codemap brief --change <id>` (their edits are already in the
+     files), including answers to the questions. Review the design against **the spec** (does every
+     requirement have a home? are the answers reflected?) and **the map** (connections that skip a port,
+     breaking changes to shared ports, cycles, a library depending on a module, code planned inside a
+     dragon). Replace the last review with this one: `codemap change note <id> clear --kind review`,
+     then one `--kind review` note per finding, with `--about`. Tell them in a short summary too.
+     Don't fix the design yourself unless they ask; review again after they change it.
+   - **Drafting** (option 2, or when asked): write the planned components with `change: <id>`, goals
+     with `change: <id>` on existing components, and the lines each needs. Where there's a real choice,
+     describe two options and let them pick, rather than presenting one as settled.
+   Keep the design in the change file and the structure in the goals; don't repeat one in the other.
+   Run `codemap render` after map edits. Don't slice the work or set a build order: once the design is
+   settled, hand `codemap brief --change <id>` (`--format json` for a tool) to whatever plans the work,
+   and build the goals each of its slices names.
 
 ## When checks fail
 

@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, CodebaseSpec, CoverPreview, DeletePlan, LineRef } from "@codemap/core";
+import type { Analysis, ComponentKind, CodebaseSpec, CoverPreview, DeletePlan, LineRef, NoteEdit } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -11,6 +11,8 @@ export interface EditorState {
   ranAt: number;
   running: boolean;
   error?: string;
+  /** What to show, asked for by `codemap open [--change <id>]`; `at` tells a new request from an old one. */
+  focus?: { change?: string; at: number };
 }
 
 export interface ComponentEdit {
@@ -79,8 +81,10 @@ export interface CodemapBridge {
   checkChangeId(id: string): Promise<string | undefined>;
   /** Create a change: a design spanning components, before it's built. */
   createChange(spec: { id: string; title: string }): Promise<void>;
-  /** Rename a change. */
-  updateChange(id: string, update: { title?: string }): Promise<void>;
+  /** Rename a change, or set (empty: remove) where its design came from. */
+  updateChange(id: string, update: { title?: string; source?: string }): Promise<void>;
+  /** Add, answer, resolve, reopen or remove a note on a change. */
+  editNote(changeId: string, edit: NoteEdit): Promise<void>;
   /** Delete a change once no goals are left. */
   finishChange(id: string): Promise<void>;
   /** Copy `codemap brief --change <id>`: the whole design, self-contained. */

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain ESM script without types
-import { briefsInCommand, mentionedPaths, namedChanges, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
+import { briefsInCommand, isPlanning, mentionedPaths, namedChanges, namedComponents, sessionIndex } from "../scripts/context-hook.mjs";
 
 const hook = fileURLToPath(new URL("../scripts/context-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -97,6 +97,22 @@ describe("context hook", () => {
     const once = session("change-once");
     expect(ask("the invoicing design", once).context.additionalContext).toContain("# Change: Invoice paid orders");
     expect(ask("more on invoicing", once)).toMatchObject({ code: 0, stdout: "" });
+  });
+
+  it("reminds Claude once per session to check the architecture impact when a prompt is planning", () => {
+    const s = session("planning");
+    const first = ask("let's plan the epic for partial shipments", s).context.additionalContext;
+    expect(first).toContain("this looks like planning");
+    expect(first).toContain("facts and questions only");
+    expect(ask("now write the spec for it", s)).toMatchObject({ code: 0, stdout: "" });
+    // With a named area, the reminder comes ahead of its brief.
+    const both = ask("plan the orders refund epic", session("planning-area")).context.additionalContext;
+    expect(both.indexOf("this looks like planning")).toBeLessThan(both.indexOf("this work touches `orders`"));
+  });
+
+  it("tells planning prompts from doing the work", () => {
+    for (const p of ["plan the refunds epic", "write a proposal for exports", "help me break this down into tickets", "draft the spec", "let's design how refunds work"]) expect(isPlanning(p), p).toBe(true);
+    for (const p of ["fix the failing test", "rename the variable", "the design token for red is wrong", "bump versions"]) expect(isPlanning(p), p).toBe(false);
   });
 
   it("adds nothing when the prompt names no area", () => {

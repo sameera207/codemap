@@ -125,6 +125,18 @@ inside the boundaries while it's built.
 **Rejected:** Slices as Codemap's own build plan, ordered so what's used is built first, with
 `/codemap:build <change>` building them all. That made Codemap a second planner.
 
+### D20. The engineer designs a change; Claude prepares and reviews
+**Decision:** When planning finds work that reshapes or adds components, Claude gives the engineer
+facts and questions (as `context` and `question` notes on a new change), not a design, and opens the
+editor on it (`codemap open --change <id>`). The engineer designs; Claude reviews the design against the
+spec and the map and leaves `review` notes. Notes show in the editor beside the canvas. Claude drafts a
+design only when asked, and then offers options where there's a real choice.
+**Why:** A design Claude drew first anchors the engineer: they review its shape instead of thinking it
+through, and a finished-looking diagram invites approval. The design step exists to make the engineer
+think. Claude is most useful, and least biasing, preparing the facts and reviewing for gaps and rule
+breaks.
+**Rejected:** Claude drafting by default and opening the editor on the draft.
+
 ---
 
 ## Open questions

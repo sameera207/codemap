@@ -7,7 +7,7 @@ import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
 import { renderMap, writeRendered } from "./render.js";
-import { COMPONENT_KINDS, type ComponentKind, type Line } from "./types.js";
+import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type ChangeNoteKind, type ComponentKind, type Line } from "./types.js";
 
 /** Fields of a component the editor can change. Component IDs are folder paths and are not renamed here. */
 export interface ComponentUpdate {
@@ -177,6 +177,8 @@ export interface NewChange {
   title: string;
   /** The design so far, markdown; anything another workflow produced can go here. Defaults to empty sections to fill in. */
   body?: string;
+  /** Where the design came from: a spec, epic or proposal (URL or repo path). */
+  source?: string;
 }
 
 const CHANGE_SECTIONS = "## Problem\n\n## Decisions\n\n## Out of scope\n\n## Open questions\n";
@@ -192,13 +194,14 @@ export function createChange(root: string, spec: NewChange): string[] {
   mkdirSync(join(root, config.mapRoot, CHANGES_DIR), { recursive: true });
   const scalar = (v: string) => stringify(v, { lineWidth: 0 }).trimEnd();
   const body = spec.body?.trim() ? spec.body.trim() + "\n" : CHANGE_SECTIONS;
-  writeFileSync(join(root, file), `---\ncodemap: 1\nid: ${spec.id}\ntitle: ${scalar(title)}\n---\n\n# ${title}\n\n${body}`);
+  const source = spec.source?.trim() ? `source: ${scalar(oneLine("source", spec.source))}\n` : "";
+  writeFileSync(join(root, file), `---\ncodemap: 1\nid: ${spec.id}\ntitle: ${scalar(title)}\n${source}---\n\n# ${title}\n\n${body}`);
   const { map } = loadMap(root, config.mapRoot);
   return [...new Set([file, ...writeRendered(root, renderMap(root, map))])];
 }
 
-/** Rename a change. */
-export function updateChange(root: string, id: string, update: { title?: string }): string[] {
+/** Rename a change, or set (empty: remove) where its design came from. */
+export function updateChange(root: string, id: string, update: { title?: string; source?: string }): string[] {
   const config = loadConfig(root);
   const change = loadMap(root, config.mapRoot).map.changes.find((c) => c.id === id);
   if (!change) throw new Error(`no change ${id}`);
@@ -216,10 +219,101 @@ export function updateChange(root: string, id: string, update: { title?: string 
     setKey(doc, "title", title, "id");
     if (typeof old === "string" && old !== title) body = body.replace(new RegExp(`^# ${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*$`, "m"), `# ${title}`);
   }
+  if (update.source !== undefined) {
+    const source = oneLine("source", update.source);
+    if (source) setKey(doc, "source", source, "title");
+    else doc.delete("source");
+  }
   const after = `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${body}`;
   if (after !== before) writeFileSync(path, after);
   const { map } = loadMap(root, config.mapRoot);
   return [...new Set([...(after !== before ? [change.file] : []), ...writeRendered(root, renderMap(root, map))])];
+}
+
+/**
+ * What to do to a change's `notes`: add one (its ID is made from the text), answer a question (an
+ * answer resolves it; an empty one reopens it), resolve or reopen one, remove one, or clear every note
+ * of a kind (e.g. the last review, before reviewing again).
+ */
+export type NoteEdit =
+  | { add: { kind: ChangeNoteKind; text: string; about?: string[] } }
+  | { answer: string; text: string }
+  | { resolve: string; resolved: boolean }
+  | { remove: string }
+  | { clear: ChangeNoteKind };
+
+/** Apply `edit` to a change file's `notes` list, leaving the rest of the file intact. */
+export function applyNoteEdit(text: string, edit: NoteEdit): { text: string; id?: string } {
+  const m = FRONTMATTER.exec(text);
+  if (!m) throw new Error("change file has no frontmatter");
+  const doc = parseDocument(m[1]);
+  if (doc.errors.length) throw new Error(doc.errors[0].message);
+  let seq = doc.get("notes", true);
+  if (seq === undefined || seq === null) {
+    seq = new YAMLSeq();
+    setKey(doc, "notes", seq as YAMLSeq, doc.has("source") ? "source" : "title");
+  }
+  if (!isSeq(seq)) throw new Error("`notes` must be a list");
+  const items = seq.items as YAMLMap[];
+  const idOf = (item: YAMLMap) => String(item.get("id"));
+  const find = (nid: string) => {
+    const item = items.find((i) => idOf(i) === nid);
+    if (!item) throw new Error(`no note ${nid}`);
+    return item;
+  };
+  let id: string | undefined;
+  if ("add" in edit) {
+    if (!CHANGE_NOTE_KINDS.includes(edit.add.kind)) throw new Error(`a note's kind is one of ${CHANGE_NOTE_KINDS.join(", ")}`);
+    const noteText = cleanGoal(edit.add.text);
+    if (!noteText) throw new Error("a note needs text");
+    id = goalIdFor(noteText, items.map(idOf));
+    const item = new YAMLMap();
+    item.set("id", id);
+    item.set("kind", edit.add.kind);
+    const about = (edit.add.about ?? []).map((a) => a.trim()).filter(Boolean);
+    if (about.length === 1) item.set("about", about[0]);
+    else if (about.length > 1) item.set("about", about);
+    item.set("text", goalScalar(noteText));
+    seq.items.push(item);
+  } else if ("answer" in edit) {
+    id = edit.answer;
+    const item = find(id);
+    if (item.get("kind") !== "question") throw new Error(`note ${id} isn't a question`);
+    const answer = cleanGoal(edit.text);
+    if (answer) {
+      item.set("answer", goalScalar(answer));
+      item.set("resolved", true);
+    } else {
+      item.delete("answer");
+      item.delete("resolved");
+    }
+  } else if ("resolve" in edit) {
+    id = edit.resolve;
+    const item = find(id);
+    if (edit.resolved) item.set("resolved", true);
+    else item.delete("resolved");
+  } else if ("remove" in edit) {
+    id = edit.remove;
+    find(id);
+    seq.items = items.filter((i) => idOf(i) !== id);
+  } else {
+    seq.items = items.filter((i) => i.get("kind") !== edit.clear);
+  }
+  if (!seq.items.length) doc.delete("notes");
+  return { text: `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${text.slice(m[0].length)}`, id };
+}
+
+/** Add, answer, resolve or remove notes on a change on disk, then re-render. */
+export function editNote(root: string, changeId: string, edit: NoteEdit): { id?: string; files: string[] } {
+  const config = loadConfig(root);
+  const change = loadMap(root, config.mapRoot).map.changes.find((c) => c.id === changeId);
+  if (!change) throw new Error(`no change ${changeId}`);
+  const path = join(root, change.file);
+  const before = readFileSync(path, "utf8");
+  const { text, id } = applyNoteEdit(before, edit);
+  if (text !== before) writeFileSync(path, text);
+  const { map } = loadMap(root, config.mapRoot);
+  return { id, files: [...new Set([...(text !== before ? [change.file] : []), ...writeRendered(root, renderMap(root, map))])] };
 }
 
 /** Delete a finished change: one with no goals left (every goal built and removed from the map). */

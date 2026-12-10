@@ -37,7 +37,7 @@ describe("changes in the map", () => {
     design();
     const { map, findings } = load();
     expect(map.changes).toEqual([
-      { id: "refunds", title: "Refunds for cancelled orders", file: "docs/arch/changes/refunds.md", body: "## Problem\n\nCustomers wait days for refunds.\n\n## Decisions\n\n- Refund through the provider." },
+      { id: "refunds", title: "Refunds for cancelled orders", notes: [], file: "docs/arch/changes/refunds.md", body: "## Problem\n\nCustomers wait days for refunds.\n\n## Decisions\n\n- Refund through the provider." },
     ]);
     expect(map.components.some((b) => b.id === "changes")).toBe(false);
     expect(findings.filter((f) => f.severity === "error" && f.check === "map")).toEqual([]);

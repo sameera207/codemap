@@ -1,6 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, Component, Codebase, Goal, ObservedLine, Line } from "@codemap/core";
+import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 
 export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
@@ -134,9 +134,10 @@ export interface ChangeScopeGoal {
 /**
  * What a change touches (same rules as core's `changeGoals` / `changeLines`): its goals' components, the
  * components its lines reach, and those lines (keyed `from>to>via`). Goals keep map order: slicing and
- * ordering the work is the planner's job.
+ * ordering the work is the planner's job. Components that open notes are about light up too, so the
+ * engineer sees what the work touches before anything is drawn.
  */
-export function changeScope(components: Component[], lines: Line[], id: string): { components: Set<string>; lines: Set<string>; goals: ChangeScopeGoal[] } {
+export function changeScope(components: Component[], lines: Line[], id: string, notes: ChangeNote[] = []): { components: Set<string>; lines: Set<string>; goals: ChangeScopeGoal[] } {
   const byId = new Map(components.map((b) => [b.id, b]));
   const isNew = (cid: string) => byId.get(cid)?.status === "planned" && byId.get(cid)?.change === id;
   const goals: ChangeScopeGoal[] = [
@@ -149,7 +150,11 @@ export function changeScope(components: Component[], lines: Line[], id: string):
     s.needs = goals.filter((t) => t !== s && targets.has(t.component.id)).map((t) => t.ref);
   }
   return {
-    components: new Set([...goals.map((s) => s.component.id), ...own.flatMap((l) => [l.from, l.to])]),
+    components: new Set([
+      ...goals.map((s) => s.component.id),
+      ...own.flatMap((l) => [l.from, l.to]),
+      ...notes.filter((n) => !n.resolved).flatMap((n) => n.about ?? []).filter((a) => byId.has(a)),
+    ]),
     lines: new Set(own.map(lineKey)),
     goals,
   };

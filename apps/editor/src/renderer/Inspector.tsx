@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import type { Analysis, Component, Codebase, Finding, PortField } from "@codemap/core";
+import type { Analysis, ChangeNote, ChangeNoteKind, Component, Codebase, Finding, PortField } from "@codemap/core";
 import type { ComponentEdit, EditorState } from "../shared/state";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
@@ -1010,6 +1010,91 @@ function ChangeSelect({ id, value, onChange, changes, disabled }: { id?: string;
   );
 }
 
+const NOTE_KIND: Record<ChangeNoteKind, string> = { context: "Context", question: "Question", review: "Review" };
+
+/** A change's notes: tick one off, answer a question, jump to the components it's about. Open ones first. */
+function NoteList({ changeId, notes, label, onSelect }: { changeId: string; notes: ChangeNote[]; label(id: string): string; onSelect(sel: Selection): void }) {
+  const sorted = [...notes].sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved));
+  return (
+    <ul className="note-list">
+      {sorted.map((n) => (
+        <NoteItem key={n.id} changeId={changeId} note={n} label={label} onSelect={onSelect} />
+      ))}
+    </ul>
+  );
+}
+
+function NoteItem({ changeId, note, label, onSelect }: { changeId: string; note: ChangeNote; label(id: string): string; onSelect(sel: Selection): void }) {
+  const [answering, setAnswering] = useState(false);
+  const [answer, setAnswer] = useState(note.answer ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const run = async (edit: Parameters<typeof window.codemap.editNote>[1]) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await window.codemap.editNote(changeId, edit);
+      setAnswering(false);
+    } catch (e) {
+      setError(ipcMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const question = note.kind === "question";
+  return (
+    <li className={`note-item note-${note.kind}${note.resolved ? " note-resolved" : ""}`}>
+      <div className="note-head">
+        {!question && (
+          <input
+            type="checkbox"
+            id={`note-${changeId}-${note.id}`}
+            checked={!!note.resolved}
+            disabled={busy}
+            onChange={(e) => void run({ resolve: note.id, resolved: e.target.checked })}
+            title={note.resolved ? "Reopen" : "Mark as dealt with"}
+          />
+        )}
+        <span className="note-kind">{NOTE_KIND[note.kind]}</span>
+        {note.about?.map((a) => (
+          <button key={a} className="link note-about" onClick={() => onSelect({ kind: "component", id: a })}>
+            {label(a)}
+          </button>
+        ))}
+      </div>
+      <label className="note-text" htmlFor={question ? undefined : `note-${changeId}-${note.id}`}>
+        {note.text}
+      </label>
+      {question &&
+        (answering ? (
+          <div className="edit-form" onKeyDown={(e) => e.key === "Escape" && setAnswering(false)}>
+            <textarea id={`answer-${changeId}-${note.id}`} value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={busy} autoFocus rows={2} />
+            <div className="edit-actions">
+              <button className="button" disabled={busy} onClick={() => void run({ answer: note.id, text: answer })}>
+                {answer.trim() ? "Save answer" : "Clear answer"}
+              </button>
+              <button className="button button-quiet" disabled={busy} onClick={() => setAnswering(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : note.answer ? (
+          <div className="note-answer">
+            {note.answer}{" "}
+            <button className="link" onClick={() => setAnswering(true)}>
+              Edit
+            </button>
+          </div>
+        ) : (
+          <button className="link" onClick={() => setAnswering(true)}>
+            Answer
+          </button>
+        ))}
+      {error && <div className="text-error">{error}</div>}
+    </li>
+  );
+}
+
 /** A change: its design, its goals (lit up on the canvas) with what each needs, and handing it to a planner. */
 function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: string; onSelect(sel: Selection): void }) {
   const change = analysis.map.changes.find((c) => c.id === id);
@@ -1021,6 +1106,9 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
   const [copied, setCopied] = useState<{ brief: true } | { build: string }>();
   if (!change) return <div className="tab-body empty">This change is finished: its file is deleted, and git keeps the record.</div>;
   const { goals } = changeScope(analysis.map.components, analysis.map.lines, id);
+  const prep = change.notes.filter((n) => n.kind !== "review");
+  const review = change.notes.filter((n) => n.kind === "review");
+  const label = (cid: string) => analysis.map.components.find((b) => b.id === cid)?.label ?? cid;
   const findings = analysis.findings.filter((f) => f.file === change.file);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -1077,6 +1165,14 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
                 {change.file}
               </button>
             </div>
+            {change.source && (
+              <div className="inspector-sub">
+                From{" "}
+                <button className="link" title="Copy where this design came from" onClick={() => void window.codemap.copyText(change.source!)}>
+                  {change.source}
+                </button>
+              </div>
+            )}
           </>
         )}
         {error && <div className="text-error">{error}</div>}
@@ -1104,6 +1200,17 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
               </>
             )}
           </div>
+        )}
+        {prep.length > 0 && (
+          <>
+            <div className="label">Before you design</div>
+            <div className="field-note">
+              {goals.length
+                ? "What Claude found while planning: facts to respect and questions to settle."
+                : "What Claude found while planning. Draw the design on the canvas: planned components, goals on existing ones and their connections, each picked for this change. Then ask Claude to review it."}
+            </div>
+            <NoteList changeId={id} notes={prep} label={label} onSelect={onSelect} />
+          </>
         )}
         <div className="label">Goals ({goals.length})</div>
         <div className="field-note">The architecture this change needs. How the work is sliced and in what order is up to your planner.</div>
@@ -1140,6 +1247,15 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
             </li>
           ))}
         </ul>
+        {review.length > 0 && (
+          <>
+            <div className="label">
+              Review ({review.filter((n) => !n.resolved).length} open)
+            </div>
+            <div className="field-note">Claude's review of your design. Fix it on the canvas or dismiss it, then tick it off.</div>
+            <NoteList changeId={id} notes={review} label={label} onSelect={onSelect} />
+          </>
+        )}
         <div className="label">Design</div>
         {change.body ? <div className="goal-text change-body">{change.body}</div> : <div className="field-note">Nothing written yet. Write the design in {change.file}.</div>}
         {findings.length > 0 && (
