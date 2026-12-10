@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon (macos-14 was retired)
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
