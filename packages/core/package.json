@@ -1,6 +1,6 @@
 {
   "name": "@codemap/core",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Map model, file format, renderer and checks (the deterministic boundary checker).",
   "type": "module",
   "main": "dist/index.js",
