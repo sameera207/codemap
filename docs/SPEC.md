@@ -216,7 +216,7 @@ Checking the other repos (resolving covers in each checkout, running their adapt
 A **goal** is an agreed change to a component that isn't built yet. It's for changes to the
 architecture (a new port, a new connection, a nested component, a change in where code goes), not for
 every task. Goals are listed under `goals:`, each with an `id` (lowercase words joined by hyphens, unique
-within the component), a `text` saying what to build, and optionally the `change` it's a slice of
+within the component), a `text` saying what to build, and optionally the `change` it's part of
 (§5.1.4). A goal is referred to as `<component>#<id>`.
 
 - `codemap brief <component>#<goal>` puts that goal on top of the component's brief;
@@ -232,7 +232,12 @@ within the component), a `text` saying what to build, and optionally the `change
 ### 5.1.4 Changes
 
 A **change** is a design that spans components, agreed before it's built. It lives in `docs/arch/changes/<id>.md` (`changes` is reserved and isn't a
-component) while it's designed and built, and is deleted once its last slice is built.
+component) while it's designed and built, and is deleted once its last goal is built.
+
+A change records **architecture only**: what the system will look like once it's built. How the work is
+sliced into tickets or PRs, and in what order, is the planner's job (an epic planner, a spec tool such as
+OpenSpec, or the user), not Codemap's. Codemap gives the planner the facts it needs (what each goal needs
+from the others) and builds whatever goals a slice names (see D19).
 
 ````markdown
 ---
@@ -249,26 +254,31 @@ title: Refunds for cancelled orders
 ## Open questions
 
 <!-- codemap:generated:start -->
-(the change's Mermaid view, then a "Slices" table)
+(the change's Mermaid view, then a "Goals" table)
 <!-- codemap:generated:end -->
 ````
 
 - **The design** is the body: free-form markdown. The sections above are suggestions; anything another
   workflow produces (a requirements interview, constraints, acceptance criteria) belongs here too and is
   passed through unchanged.
-- **Slices** are the goals and planned components tagged `change: <id>`. Their lines (goal lines, and
-  lines to or from the change's new components) are the change's lines. Slices are built in dependency
-  order: a slice comes after the slices whose components it uses.
-- **The generated block** shows the change's view (its slices' components and the components its lines
-  reach; new components and its lines dashed, existing components it changes highlighted) and a slices
-  table, so a design PR can be reviewed from this one file.
-- `codemap brief --change <id>` gives the whole design, self-contained for an agent with no other
-  context: the body, the diagram, and per slice where its code goes, what it may depend on (with port
-  operations), who uses it and when it's done. `--format json` gives the same as data for scripts.
+- **The change's goals** are the open goals and planned components tagged `change: <id>`, listed in map
+  order (new components first). Their lines (goal lines, and lines to or from the change's new components)
+  are the change's lines. Each goal **needs** the change's other goals whose components it uses through
+  those lines. That's a fact for the planner, not a build order: Codemap doesn't order or group them.
+- **The generated block** shows the change's view (its goals' components and the components its lines
+  reach; new components and its lines dashed, existing components it changes highlighted) and a goals
+  table (goal, what, where its code goes, connections, needs), so a design PR can be reviewed from this one
+  file.
+- `codemap brief --change <id>` gives the whole design, self-contained for a planner or an agent with no
+  other context: the body, the diagram, and per goal what it needs and what needs it, where its code goes,
+  what it may depend on (with port operations), who uses it and when it's done. `--format json` gives the
+  same as data (`goals[]`, each with `needs` and `neededBy`) for tools.
+- `/codemap:build <ref> [<ref>…]` builds the goals a slice names, together, with one plan. Given a change
+  ID, it lists the change's goals and asks which to build; it never picks an order itself.
 - `codemap change new <id> --title … [--body-file …]`, `codemap change set <id> --title …`,
-  `codemap change done <id>` (refused while slices are left) and `codemap change list` manage changes.
-- **Checks:** a slice naming a change that doesn't exist is an error, as is a built component still tagged
-  with a change; a change with no slices left is a warning (finish it).
+  `codemap change done <id>` (refused while goals are left) and `codemap change list` manage changes.
+- **Checks:** a goal naming a change that doesn't exist is an error, as is a built component still tagged
+  with a change; a change with no goals left is a warning (finish it).
 
 ### 5.2 Kind-specific fields
 
@@ -567,9 +577,10 @@ Mockups: three directions on the design canvas
   this connection mean?" note. Other lines between built components can't be drawn; they come from the code.
 - **Goals:** a component's inspector lists its open goals (add, edit, pick a change, copy
   `/codemap:build <component>#<goal>`, remove as built or dropped) and each goal's connections.
-- **Changes:** the sidebar lists changes; selecting one lights up its slices and lines on the canvas, and
-  the inspector shows its slices and design, with "Build with Codemap", "Copy brief" and, once no
-  slices are left, "Finish change". A line's note can be edited from its inspector; planned
+- **Changes:** the sidebar lists changes; selecting one lights up its goals and lines on the canvas, and
+  the inspector shows its goals (each with what it needs and a "Build" that copies
+  `/codemap:build <ref>`) and design, with "Copy brief" (for the planner) and, once no goals are left,
+  "Finish change". A line's note can be edited from its inspector; planned
   connections can be removed there.
 - **Visual states:** solid = declared & present; dashed = declared, not yet in code; purple dotted =
   planned connection (labelled with its port, else its note);

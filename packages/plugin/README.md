@@ -30,8 +30,8 @@ Claude Code plugin for Codemap.
   - Silent in repos without `.codemap/` or when no CLI is found.
 - **Commands**: `/codemap:check`, `/codemap:open`, `/codemap:init`, and `/codemap:build <component>`,
   which builds a planned component from its goal (or `/codemap:build <component>#<goal>`, one open goal
-  of a component, removed from the map once built; or `/codemap:build <change>`, a whole change slice by
-  slice, deleted once its last slice is built): Claude proposes files, ports and lines, builds
+  of a component, removed from the map once built; several refs build together as one slice your planner
+  chose; Codemap doesn't slice or order a change's goals): Claude proposes files, ports and lines, builds
   after approval, and marks the component built once it adds no check errors. To plan or build with
   another skill instead, give it `codemap brief <component>` (or the editor's **Copy brief**).
 

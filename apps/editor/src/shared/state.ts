@@ -22,7 +22,7 @@ export interface ComponentEdit {
   status?: "planned" | null;
   /** Codebase ID for a top-level component, or null for this repo. */
   codebase?: string | null;
-  /** For a planned component: the change it's a slice of, or null to take it out. */
+  /** For a planned component: the change it's part of, or null to take it out. */
   change?: string | null;
 }
 
@@ -36,7 +36,7 @@ export interface NewComponentSpec {
   goal?: string;
   /** Codebase ID; nested components inherit their parent's. */
   codebase?: string;
-  /** For a planned component: the change it's a slice of. */
+  /** For a planned component: the change it's part of. */
   change?: string;
 }
 
@@ -71,9 +71,9 @@ export interface CodemapBridge {
   /** Change a component's label, description and/or covers; rejects with the error message on failure. */
   updateComponent(id: string, update: ComponentEdit): Promise<void>;
   createComponent(spec: NewComponentSpec): Promise<void>;
-  /** Add an open goal to a component, optionally as a slice of a change; resolves to its ID (made from the text). */
+  /** Add an open goal to a component, optionally as part of a change; resolves to its ID (made from the text). */
   addGoal(componentId: string, text: string, change?: string): Promise<string>;
-  /** Make a goal a slice of a change, or (null) take it out of one. */
+  /** Make a goal part of a change, or (null) take it out of one. */
   setGoalChange(componentId: string, goalId: string, change: string | null): Promise<void>;
   /** Why `id` can't be used for a new change, or undefined if it can. */
   checkChangeId(id: string): Promise<string | undefined>;
@@ -81,7 +81,7 @@ export interface CodemapBridge {
   createChange(spec: { id: string; title: string }): Promise<void>;
   /** Rename a change. */
   updateChange(id: string, update: { title?: string }): Promise<void>;
-  /** Delete a change once no slices are left. */
+  /** Delete a change once no goals are left. */
   finishChange(id: string): Promise<void>;
   /** Copy `codemap brief --change <id>`: the whole design, self-contained. */
   copyChangeBrief(id: string): Promise<void>;

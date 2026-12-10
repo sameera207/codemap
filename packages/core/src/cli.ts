@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
-import { changeSlices } from "./change.js";
+import { changeGoals } from "./change.js";
 import { createChange, finishChange, updateChange } from "./edit.js";
 import { loadMap } from "./map.js";
 import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
@@ -37,15 +37,16 @@ Commands:
     --list             list components (id, label, status; goals in JSON); with --format json for scripts
     --file <path>      a short card for a file: its component, what it may depend on, who uses it
                        (or, if no component covers it, where each component's code lives); --format json
-    --change <id>      a change's whole design: its diagram and every slice, self-contained (for a
-                       planner or an agent with no other context); --format json
-  change             Changes: designs spanning components, from design until their last slice is built
-    list               list changes (id, title, slices); --format json
+    --change <id>      a change's whole design: its diagram and every goal with what it needs,
+                       self-contained (for a planner to slice, or an agent with no other context);
+                       --format json
+  change             Changes: designs spanning components, from design until their last goal is built
+    list               list changes (id, title, goals); --format json
     new <id> --title <title> [--body-file <file>]
                        create docs/arch/changes/<id>.md (the body: any markdown, e.g. another workflow's output)
     set <id> --title <title>
                        rename it
-    done <id>          delete a change once no slices are left
+    done <id>          delete a change once no goals are left
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo
@@ -346,10 +347,10 @@ function change(args: Args): number {
   try {
     if (sub === "list" || sub === undefined) {
       const { map } = loadMap(root, loadConfig(root).mapRoot);
-      const rows = map.changes.map((c) => ({ id: c.id, title: c.title, file: c.file, slices: changeSlices(map, c.id).map((s) => s.ref) }));
+      const rows = map.changes.map((c) => ({ id: c.id, title: c.title, file: c.file, goals: changeGoals(map, c.id).map((s) => s.ref) }));
       if (flag(args, "format") === "json") console.log(JSON.stringify(rows));
       else if (!rows.length) console.log("no changes");
-      else for (const r of rows) console.log(`${r.id}\t${r.title}\t${r.slices.length} slice${r.slices.length === 1 ? "" : "s"}`);
+      else for (const r of rows) console.log(`${r.id}\t${r.title}\t${r.goals.length} goal${r.goals.length === 1 ? "" : "s"}`);
       return 0;
     }
     if (!id) {

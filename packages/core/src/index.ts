@@ -1,6 +1,6 @@
 export * from "./types.js";
-export { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeExport, type ChangeLink, type ChangeSliceExport, type FileBrief } from "./brief.js";
-export { changeLines, changeSlices, findChange, type Slice } from "./change.js";
+export { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
+export { changeGoals, changeLines, findChange, type ChangeGoal } from "./change.js";
 export { checkConnect, connectComponents, connectProblem, disconnectComponents, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
@@ -11,6 +11,6 @@ export { changedFiles, listRepoFiles, toPosix } from "./files.js";
 export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, splitFrontmatter } from "./markdown.js";
 export { isAncestor, matcher, related, resolveOwnership, type Ownership } from "./ownership.js";
 export { Adapter, AdapterError, adapterCacheDir, resolveAdapter, type ResolvedAdapter } from "./adapters.js";
-export { mermaidFindings, renderChange, renderChangeSlices, renderComponent, renderMap, renderSystem, writeRendered, type RenderedFile } from "./render.js";
+export { mermaidFindings, renderChange, renderChangeGoals, renderComponent, renderMap, renderSystem, writeRendered, type RenderedFile } from "./render.js";
 export { analyze, whichComponent, type Analysis, type AnalyzeOptions, type ObservedLine, type AdapterStatus } from "./analyze.js";
 export { VERSION } from "./version.js";

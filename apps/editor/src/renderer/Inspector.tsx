@@ -120,7 +120,7 @@ function ComponentHeader({
     if (description.trim() !== (component.description ?? "")) update.description = description;
     if (planned !== (component.status === "planned")) update.status = planned ? "planned" : null;
     if (goal.trim() !== (component.goal ?? "")) update.goal = goal;
-    // Only a planned component is a slice of a change; building it (unticking Planned) takes it out.
+    // Only a planned component is part of a change; building it (unticking Planned) takes it out.
     const nextChange = planned ? change : "";
     if (nextChange !== (component.change ?? "")) update.change = nextChange || null;
     // Only a component at the top level picks its codebase; inside another component it takes that component's.
@@ -996,7 +996,7 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
   );
 }
 
-/** Pick which change something is a slice of: none, or one of the map's changes. */
+/** Pick which change something is part of: none, or one of the map's changes. */
 function ChangeSelect({ id, value, onChange, changes, disabled }: { id?: string; value: string; onChange(v: string): void; changes: Analysis["map"]["changes"]; disabled?: boolean }) {
   return (
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
@@ -1010,16 +1010,17 @@ function ChangeSelect({ id, value, onChange, changes, disabled }: { id?: string;
   );
 }
 
-/** A change: its design, its slices (lit up on the canvas), and handing it to Claude. */
+/** A change: its design, its goals (lit up on the canvas) with what each needs, and handing it to a planner. */
 function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: string; onSelect(sel: Selection): void }) {
   const change = analysis.map.changes.find((c) => c.id === id);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(change?.title ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [copied, setCopied] = useState<"build" | "brief">();
+  // What was copied last: the brief, or `/codemap:build <ref>` for one goal.
+  const [copied, setCopied] = useState<{ brief: true } | { build: string }>();
   if (!change) return <div className="tab-body empty">This change is finished: its file is deleted, and git keeps the record.</div>;
-  const { slices } = changeScope(analysis.map.components, analysis.map.lines, id);
+  const { goals } = changeScope(analysis.map.components, analysis.map.lines, id);
   const findings = analysis.findings.filter((f) => f.file === change.file);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -1033,8 +1034,8 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
       setBusy(false);
     }
   };
-  const copy = async (what: "build" | "brief") => {
-    if (what === "build") await window.codemap.copyText(`/codemap:build ${id}`);
+  const copy = async (what: { brief: true } | { build: string }) => {
+    if ("build" in what) await window.codemap.copyText(`/codemap:build ${what.build}`);
     else await window.codemap.copyChangeBrief(id);
     setCopied(what);
     setTimeout(() => setCopied(undefined), 2500);
@@ -1082,48 +1083,60 @@ function ChangeInspector({ analysis, id, onSelect }: { analysis: Analysis; id: s
       </header>
       <div className="tab-body">
         <div className="edit-actions">
-          <button className="button" disabled={!slices.length} onClick={() => void copy("build")} title="Copies /codemap:build: Claude builds every slice in order, after you approve its plan">
-            Build with Codemap
-          </button>
-          <button className="button button-quiet" onClick={() => void copy("brief")} title="Copies the whole design, self-contained: for a planner or an agent with no other context">
+          <button className="button" onClick={() => void copy({ brief: true })} title="Copies the whole design, self-contained: every goal with what it needs, for your planner to slice">
             Copy brief
           </button>
-          {!slices.length && (
-            <button className="button button-quiet" disabled={busy} onClick={() => void run(() => window.codemap.finishChange(id))} title="Delete the change file: every slice is built">
+          {!goals.length && (
+            <button className="button button-quiet" disabled={busy} onClick={() => void run(() => window.codemap.finishChange(id))} title="Delete the change file: every goal is built">
               Finish change
             </button>
           )}
         </div>
         {copied && (
           <div className="field-note">
-            {copied === "build" ? (
+            {"build" in copied ? (
               <>
-                Copied <code>/codemap:build {id}</code>: paste it into Claude Code.
+                Copied <code>/codemap:build {copied.build}</code>: paste it into Claude Code.
               </>
             ) : (
               <>
-                Copied the brief. Or run <code>codemap brief --change {id}</code> (<code>--format json</code> for scripts).
+                Copied the brief for your planner. Or run <code>codemap brief --change {id}</code> (<code>--format json</code> for tools).
               </>
             )}
           </div>
         )}
-        <div className="label">Slices ({slices.length})</div>
-        {!slices.length && (
+        <div className="label">Goals ({goals.length})</div>
+        <div className="field-note">The architecture this change needs. How the work is sliced and in what order is up to your planner.</div>
+        {!goals.length && (
           <div className="field-note">
             None yet. Add goals to existing components or create planned components, and pick this change for them. Or ask Claude to design it with
-            you. Once every slice is built, finish the change.
+            you. Once every goal is built, finish the change.
           </div>
         )}
         <ul className="goal-list">
-          {slices.map((s) => (
+          {goals.map((s) => (
             <li key={s.ref} className="goal-item">
               <div className="goal-item-head">
                 <button className="link" onClick={() => onSelect({ kind: "component", id: s.component.id })}>
                   <code>{s.ref}</code>
                 </button>
                 <span className="field-note">{s.goal ? `change to ${s.component.label}` : `new component`}</span>
+                <button className="link" onClick={() => void copy({ build: s.ref })} title={`Copies /codemap:build ${s.ref}: Claude builds this goal after you approve its plan`}>
+                  Build
+                </button>
               </div>
               <div className="goal-text">{s.goal ? s.goal.text : (s.component.goal ?? s.component.description ?? "")}</div>
+              {s.needs.length > 0 && (
+                <div className="field-note">
+                  Needs{" "}
+                  {s.needs.map((r, i) => (
+                    <span key={r}>
+                      {i > 0 && ", "}
+                      <code>{r}</code>
+                    </span>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>

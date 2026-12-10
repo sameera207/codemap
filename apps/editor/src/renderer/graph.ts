@@ -123,22 +123,35 @@ export const isPlanned = (components: Component[], l: { from: string; to: string
   components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned") ||
   (!!l.goal && !!components.find((b) => b.id === l.from)?.goals?.some((g) => g.id === l.goal));
 
+export interface ChangeScopeGoal {
+  ref: string;
+  component: Component;
+  goal?: Goal;
+  /** The change's other goals this one uses (refs): a fact for the planner, not a build order. */
+  needs: string[];
+}
+
 /**
- * What a change touches (same rules as core's `changeSlices` / `changeLines`): its slices' components, the
- * components its lines reach, and those lines (keyed `from>to>via`).
+ * What a change touches (same rules as core's `changeGoals` / `changeLines`): its goals' components, the
+ * components its lines reach, and those lines (keyed `from>to>via`). Goals keep map order: slicing and
+ * ordering the work is the planner's job.
  */
-export function changeScope(components: Component[], lines: Line[], id: string): { components: Set<string>; lines: Set<string>; slices: { ref: string; component: Component; goal?: Goal }[] } {
+export function changeScope(components: Component[], lines: Line[], id: string): { components: Set<string>; lines: Set<string>; goals: ChangeScopeGoal[] } {
   const byId = new Map(components.map((b) => [b.id, b]));
   const isNew = (cid: string) => byId.get(cid)?.status === "planned" && byId.get(cid)?.change === id;
-  const slices = [
-    ...components.filter((b) => b.status === "planned" && b.change === id).map((b) => ({ ref: b.id, component: b })),
-    ...components.flatMap((b) => (b.goals ?? []).filter((g) => g.change === id).map((g) => ({ ref: `${b.id}#${g.id}`, component: b, goal: g }))),
+  const goals: ChangeScopeGoal[] = [
+    ...components.filter((b) => b.status === "planned" && b.change === id).map((b) => ({ ref: b.id, component: b, needs: [] })),
+    ...components.flatMap((b) => (b.goals ?? []).filter((g) => g.change === id).map((g) => ({ ref: `${b.id}#${g.id}`, component: b, goal: g, needs: [] }))),
   ];
   const own = lines.filter((l) => isNew(l.from) || isNew(l.to) || (!!l.goal && !!byId.get(l.from)?.goals?.some((g) => g.id === l.goal && g.change === id)));
+  for (const s of goals) {
+    const targets = new Set(own.filter((l) => l.from === s.component.id && (!s.goal || l.goal === s.goal.id)).map((l) => l.to));
+    s.needs = goals.filter((t) => t !== s && targets.has(t.component.id)).map((t) => t.ref);
+  }
   return {
-    components: new Set([...slices.map((s) => s.component.id), ...own.flatMap((l) => [l.from, l.to])]),
+    components: new Set([...goals.map((s) => s.component.id), ...own.flatMap((l) => [l.from, l.to])]),
     lines: new Set(own.map(lineKey)),
-    slices,
+    goals,
   };
 }
 

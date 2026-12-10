@@ -97,7 +97,8 @@ export function sessionIndex(components, changes = []) {
           .slice(0, MAX_GOALS)
           .map((c) => `\`${c.id}\` (${oneLine(c.title, 80)})`)
           .join(", ")}${changes.length > MAX_GOALS ? `, … ${changes.length - MAX_GOALS} more` : ""}. ` +
-        "`codemap brief --change <id>` gives a change's whole design; `/codemap:build <id>` builds it slice by slice."
+        "`codemap brief --change <id>` gives a change's whole design (its goals and what each needs); how the work is sliced is " +
+          "the planner's call, and `/codemap:build <goal> [<goal>…]` builds the goals a slice names."
       : "",
     open.length
       ? `Open goals (agreed changes to existing components, not built yet): ${openList}. If a request is one of these, ` +

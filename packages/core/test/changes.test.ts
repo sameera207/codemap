@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { changeBrief, changeExport, componentBrief, loadBriefInput, systemBrief } from "../src/brief.js";
-import { changeSlices } from "../src/change.js";
+import { changeGoals } from "../src/change.js";
 import { loadConfig } from "../src/config.js";
 import { connectComponents } from "../src/connect.js";
 import { checkNewComponentId, createChange, createComponent, editGoal, finishChange, updateComponent } from "../src/edit.js";
@@ -43,12 +43,15 @@ describe("changes in the map", () => {
     expect(findings.filter((f) => f.severity === "error" && f.check === "map")).toEqual([]);
   });
 
-  it("orders slices so what's used comes first", () => {
+  it("lists a change's goals with what each needs, without ordering them for building", () => {
     design();
-    expect(changeSlices(load().map, "refunds").map((s) => s.ref)).toEqual(["refunds", "orders#refund-on-cancel"]);
+    expect(changeGoals(load().map, "refunds").map((s) => [s.ref, s.needs])).toEqual([
+      ["refunds", []],
+      ["orders#refund-on-cancel", ["refunds"]],
+    ]);
   });
 
-  it("reports slices of a missing change, a built component still tagged, and a change with no slices", () => {
+  it("reports goals of a missing change, a built component still tagged, and a change with no goals", () => {
     createChange(root, { id: "empty", title: "Nothing yet" });
     createChange(root, { id: "refunds", title: "Refunds" });
     createComponent(root, { id: "refunds", label: "Refunds", status: "planned", change: "refunds" });
@@ -57,7 +60,7 @@ describe("changes in the map", () => {
     const messages = load().findings.map((f) => `${f.severity}: ${f.message}`);
     expect(messages).toContain("error: refunds is part of change refunds, but there's no changes/refunds.md");
     expect(messages).toContain("error: refunds is built: remove `change: refunds` (a change's new components drop the tag once built)");
-    expect(messages).toContain("warning: change empty has no slices left: delete docs/arch/changes/empty.md if it's built (`codemap change done empty`), or add its slices");
+    expect(messages).toContain("warning: change empty has no goals left: delete docs/arch/changes/empty.md if it's built (`codemap change done empty`), or add its goals");
   });
 
   it("validates new changes and reserves the changes folder", () => {
@@ -73,7 +76,7 @@ describe("changes in the map", () => {
 });
 
 describe("rendering and briefs", () => {
-  it("renders the change's diagram and slices into its file", () => {
+  it("renders the change's diagram and goals into its file", () => {
     design();
     const text = file();
     expect(text).toContain('  refunds["Refunds (planned)"]');
@@ -81,8 +84,10 @@ describe("rendering and briefs", () => {
     expect(text).toContain("  refunds -.->|ChargeCustomer| payments");
     expect(text).toContain("  orders -->|ChargeCustomer| payments");
     expect(text).toContain("  class orders changed");
-    expect(text).toContain("| 1 | `refunds` | New component **Refunds**: Refund a cancelled order | `src/refunds/**` |");
-    expect(text).toContain("| 2 | `orders#refund-on-cancel` | Change to **Orders**: Start a refund when an order is cancelled | `src/orders/**` | → Refunds: Orders asks Refunds to refund a cancelled order |");
+    expect(text).toContain("### Goals\n\n| Goal | What | Code goes in | Connections | Needs |");
+    expect(text).toContain("| `refunds` | New component **Refunds**: Refund a cancelled order | `src/refunds/**` |");
+    expect(text).toContain("| `orders#refund-on-cancel` | Change to **Orders**: Start a refund when an order is cancelled | `src/orders/**` | → Refunds: Orders asks Refunds to refund a cancelled order | `refunds` |");
+    expect(text).not.toMatch(/slice/i);
     expect(text).toContain("Customers wait days for refunds.");
   });
 
@@ -92,27 +97,31 @@ describe("rendering and briefs", () => {
     expect(brief).toMatch(/^# Change: Refunds for cancelled orders\n/);
     expect(brief).toContain("## Design\n\n### Problem\n\nCustomers wait days for refunds.");
     expect(brief).toContain("```mermaid\n%% GENERATED");
-    expect(brief).toContain("## Slice 1: `refunds` — new component **Refunds**\n\nRefund a cancelled order");
+    expect(brief).toContain("how the work is sliced and in what order is up to your planner");
+    expect(brief).toContain("## `refunds` — new component **Refunds**\n\nRefund a cancelled order");
+    expect(brief).toContain("- Needed by: `orders#refund-on-cancel`");
     expect(brief).toContain("  - **Payments** `payments` via **ChargeCustomer** (new in this change): Refunds reverses the charge\n    - `charge(");
-    expect(brief).toContain("## Slice 2: `orders#refund-on-cancel` — change to **Orders**");
+    expect(brief).toContain("## `orders#refund-on-cancel` — change to **Orders**");
+    expect(brief).toContain("- Needs: `refunds`");
+    expect(brief).not.toContain("build order");
     expect(brief).toContain("- Code lives in: `src/orders/**` (1 file today)");
     expect(brief).toContain("`codemap change done refunds` removes the change");
-    // A slice's checklist covers the connections it makes, not the ones into it.
-    const slice1 = brief.slice(brief.indexOf("## Slice 1"), brief.indexOf("## Slice 2"));
-    expect(slice1).toContain("Refunds uses Payments through ChargeCustomer");
-    expect(slice1).not.toContain("Orders uses Refunds");
+    // A goal's checklist covers the connections it makes, not the ones into it.
+    const refunds = brief.slice(brief.indexOf("## `refunds`"), brief.indexOf("## `orders#refund-on-cancel`"));
+    expect(refunds).toContain("Refunds uses Payments through ChargeCustomer");
+    expect(refunds).not.toContain("Orders uses Refunds");
   });
 
   it("exports the same design as JSON", () => {
     design();
     const x = changeExport(loadBriefInput(root), "refunds");
     expect(x).toMatchObject({ id: "refunds", file: "docs/arch/changes/refunds.md" });
-    expect(x.slices.map((s) => [s.ref, s.kind, s.component.planned])).toEqual([
-      ["refunds", "component", true],
-      ["orders#refund-on-cancel", "goal", false],
+    expect(x.goals.map((s) => [s.ref, s.kind, s.component.planned, s.needs, s.neededBy])).toEqual([
+      ["refunds", "component", true, [], ["orders#refund-on-cancel"]],
+      ["orders#refund-on-cancel", "goal", false, ["refunds"], []],
     ]);
-    expect(x.slices[1].dependsOn.find((l) => l.component === "refunds")).toMatchObject({ planned: true, note: "Orders asks Refunds to refund a cancelled order", covers: ["src/refunds/**"] });
-    expect(x.slices[0].dependsOn[0].operations[0]).toMatch(/^charge\(/);
+    expect(x.goals[1].dependsOn.find((l) => l.component === "refunds")).toMatchObject({ planned: true, note: "Orders asks Refunds to refund a cancelled order", covers: ["src/refunds/**"] });
+    expect(x.goals[0].dependsOn[0].operations[0]).toMatch(/^charge\(/);
     expect(() => changeExport(loadBriefInput(root), "nope")).toThrow("no change nope. Changes: refunds");
   });
 
@@ -121,14 +130,14 @@ describe("rendering and briefs", () => {
     const input = loadBriefInput(root);
     expect(componentBrief(input, "orders")).toContain("(part of change `refunds`)");
     expect(componentBrief(input, "orders", "refund-on-cancel")).toContain("Part of change **Refunds for cancelled orders** `refunds`: `codemap brief --change refunds`");
-    expect(systemBrief(input)).toContain("Changes being designed or built (each spans components): `refunds` (Refunds for cancelled orders; 2 slices).");
+    expect(systemBrief(input)).toContain("Changes being designed or built (each spans components): `refunds` (Refunds for cancelled orders; 2 goals).");
   });
 });
 
 describe("finishing a change", () => {
-  it("refuses while slices are left, then deletes the file", () => {
+  it("refuses while goals are left, then deletes the file", () => {
     design();
-    expect(() => finishChange(root, "refunds")).toThrow("still has 2 slices to build: refunds, orders#refund-on-cancel");
+    expect(() => finishChange(root, "refunds")).toThrow("still has 2 goals to build: refunds, orders#refund-on-cancel");
     editGoal(root, "orders", { remove: "refund-on-cancel" });
     updateComponent(root, "refunds", { status: null, change: null });
     expect(finishChange(root, "refunds")).toEqual(["docs/arch/changes/refunds.md"]);
@@ -145,8 +154,8 @@ describe("finishing a change", () => {
     expect(run("change", "set", "refunds", "--title", "Refunds v2").status).toBe(0);
     expect(file()).toContain("title: Refunds v2\n---\n\n# Refunds v2");
     expect(JSON.parse(run("change", "list", "--format", "json").stdout)).toEqual([
-      { id: "audit", title: "Audit log", file: "docs/arch/changes/audit.md", slices: [] },
-      { id: "refunds", title: "Refunds v2", file: "docs/arch/changes/refunds.md", slices: [] },
+      { id: "audit", title: "Audit log", file: "docs/arch/changes/audit.md", goals: [] },
+      { id: "refunds", title: "Refunds v2", file: "docs/arch/changes/refunds.md", goals: [] },
     ]);
     expect(run("change", "done", "refunds").stdout).toContain("removed docs/arch/changes/refunds.md");
   });

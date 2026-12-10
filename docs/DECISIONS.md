@@ -112,6 +112,19 @@ atomic format changes. Adapters use their own toolchains and registries.
 Handoff via file bridge `.codemap/pending/plan.json`. Watches files for live updates.
 **Why:** Proven pattern; the editor never needs to call Claude directly.
 
+### D19. Codemap records a change's architecture; the planner slices it
+**Decision:** A change lists its goals (new components and goals on existing components) and what each
+needs from the others. It doesn't group them into slices or set a build order. `codemap brief --change`
+(markdown or JSON) is what the team's planner reads, and `/codemap:build` builds whatever goals one of
+the planner's slices names.
+**Why:** Teams already have a planner that decides slicing, such as an epic-planning skill writing to
+Confluence, or OpenSpec. Two tools deciding the order would conflict, and slicing depends on things
+Codemap can't see (team capacity, release plans, feature flags, review size). Codemap's job is to give
+the planner the architecture: what exists, what's changing, what depends on what, and to keep the code
+inside the boundaries while it's built.
+**Rejected:** Slices as Codemap's own build plan, ordered so what's used is built first, with
+`/codemap:build <change>` building them all. That made Codemap a second planner.
+
 ---
 
 ## Open questions

@@ -93,7 +93,7 @@ describe("context hook", () => {
     const r = ask("let's build invoicing", session("change-named"));
     expect(r.context.additionalContext).toContain("this work touches change `invoicing`");
     expect(r.context.additionalContext).toContain("# Change: Invoice paid orders");
-    expect(r.context.additionalContext).toContain("## Slice 1: `billing` — new component **Billing**");
+    expect(r.context.additionalContext).toContain("## `billing` — new component **Billing**");
     const once = session("change-once");
     expect(ask("the invoicing design", once).context.additionalContext).toContain("# Change: Invoice paid orders");
     expect(ask("more on invoicing", once)).toMatchObject({ code: 0, stdout: "" });
