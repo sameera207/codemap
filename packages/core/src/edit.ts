@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, stringify, YAMLMap, YAMLSeq } from "yaml";
 import { CHANGES_DIR, GOAL_ID, loadMap } from "./map.js";
-import { changeSlices } from "./change.js";
+import { changeGoals } from "./change.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
@@ -22,7 +22,7 @@ export interface ComponentUpdate {
   status?: "planned" | null;
   /** Codebase ID for a top-level component; null puts it back in this repo. Nested components inherit theirs. */
   codebase?: string | null;
-  /** For a planned component: the change it's a slice of; null takes it out. */
+  /** For a planned component: the change it's part of; null takes it out. */
   change?: string | null;
 }
 
@@ -222,14 +222,14 @@ export function updateChange(root: string, id: string, update: { title?: string 
   return [...new Set([...(after !== before ? [change.file] : []), ...writeRendered(root, renderMap(root, map))])];
 }
 
-/** Delete a finished change: one with no slices left (every slice built and removed from the map). */
+/** Delete a finished change: one with no goals left (every goal built and removed from the map). */
 export function finishChange(root: string, id: string): string[] {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
   const change = map.changes.find((c) => c.id === id);
   if (!change) throw new Error(`no change ${id}`);
-  const left = changeSlices(map, id);
-  if (left.length) throw new Error(`change ${id} still has ${left.length} slice${left.length === 1 ? "" : "s"} to build: ${left.map((s) => s.ref).join(", ")}`);
+  const left = changeGoals(map, id);
+  if (left.length) throw new Error(`change ${id} still has ${left.length} goal${left.length === 1 ? "" : "s"} to build: ${left.map((s) => s.ref).join(", ")}`);
   rmSync(join(root, change.file));
   return [change.file];
 }
@@ -356,7 +356,7 @@ export interface NewComponent {
   goal?: string;
   /** Codebase ID (top-level components; a nested component inherits its parent's and this must match or be left out). */
   codebase?: string;
-  /** For a planned component: the change it's a slice of. */
+  /** For a planned component: the change it's part of. */
   change?: string;
 }
 

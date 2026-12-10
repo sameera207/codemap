@@ -11,7 +11,7 @@ export interface NewComponentSeed {
   covers?: string[];
   /** Start the dialog with "Planned" on. */
   planned?: boolean;
-  /** Start it as a slice of this change (planned). */
+  /** Start it as part of this change (planned). */
   change?: string;
 }
 

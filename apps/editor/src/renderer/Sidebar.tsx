@@ -194,7 +194,7 @@ export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved
         />
       )}
       <div className="change-list">
-        {analysis.map.changes.length === 0 && !newChange && <div className="empty">No changes. Design work that spans components as a change, then build it slice by slice.</div>}
+        {analysis.map.changes.length === 0 && !newChange && <div className="empty">No changes. Design work that spans components as a change; your planner slices it into work.</div>}
         {analysis.map.changes.map((c) => (
           <button
             key={c.id}
@@ -203,7 +203,7 @@ export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved
             title={c.file}
           >
             <span className="tree-label">{c.title}</span>
-            <span className="count">{changeScope(components, analysis.map.lines, c.id).slices.length}</span>
+            <span className="count">{changeScope(components, analysis.map.lines, c.id).goals.length}</span>
           </button>
         ))}
       </div>

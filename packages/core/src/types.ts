@@ -53,14 +53,15 @@ export interface Goal {
   id: string;
   /** What to build, in the user's words. */
   text: string;
-  /** The change (a design spanning components) this goal is a slice of. */
+  /** The change (a design spanning components) this goal is part of. */
   change?: string;
 }
 
 /**
- * A change: a design that spans components, agreed before it's built. Its slices are the goals
- * and planned components tagged with its ID. Lives in `<mapRoot>/changes/<id>.md` while it's being
- * designed and built, and is deleted once its last slice is built.
+ * A change: a design that spans components, agreed before it's built. Its goals are the open goals
+ * and planned components tagged with its ID. It records architecture only: how the work is sliced and
+ * ordered is up to the planner. Lives in `<mapRoot>/changes/<id>.md` while it's being designed and built,
+ * and is deleted once its last goal is built.
  */
 export interface Change {
   id: string;
@@ -84,7 +85,7 @@ export interface Component {
   goal?: string;
   /** Open goals: agreed changes to this component, not built yet. */
   goals?: Goal[];
-  /** For a planned component: the change it's a slice of. */
+  /** For a planned component: the change it's part of. */
   change?: string;
   kind: ComponentKind;
   /** Globs, single files and `!negations`, relative to the repo root. */

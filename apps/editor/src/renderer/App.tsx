@@ -113,7 +113,7 @@ function Editor({ state }: { state: EditorState }) {
         : selection?.kind === "change"
           ? { change: selection.id }
           : undefined;
-  // A selected change lights up its slices, the components its lines reach, and those lines.
+  // A selected change lights up its goals, the components its lines reach, and those lines.
   const scope = focus && "change" in focus ? changeScope(analysis.map.components, analysis.map.lines, focus.change) : undefined;
 
   // Each line leaves and enters by the sides facing each other; recomputed as components move.

@@ -1,22 +1,27 @@
 ---
-description: Build a planned Codemap component, an open goal (<component>#<goal>), or a whole change slice by slice
-argument-hint: "<component id> | <component id>#<goal> | <change id>"
+description: Build a planned Codemap component, an open goal (<component>#<goal>), or several together as one slice
+argument-hint: "<component id> | <component id>#<goal> [more…]"
 allowed-tools: ["Bash", "Read", "Glob", "Grep", "Write", "Edit"]
 ---
 
 Build `$ARGUMENTS`: a planned Codemap component; or, written `<component>#<goal>`, one open goal of a
-component (an agreed change not built yet); or a change (`codemap change list` shows them): a design
-spanning components, built slice by slice. Use `codemap` if it is on PATH, otherwise
+component (an agreed change not built yet). Use `codemap` if it is on PATH, otherwise
 `~/.codemap/bin/codemap`. Follow the architecture skill throughout.
 
-**For a change** (`$ARGUMENTS` is a change ID, not a component):
-- Run `codemap brief --change $ARGUMENTS` and read the whole design first: its decisions and what's out of
-  scope bind every slice.
-- Build its slices in the order the brief lists them (what's used comes before what uses it), each with
-  the steps below for a planned component or a goal. Propose one plan for all of them in step 3, and
-  build after a single approval unless the user wants to approve slice by slice.
-- After each slice, mark it built in the map as its "Done when" says. When no slices are left, run
-  `codemap change done $ARGUMENTS` to delete the change file, then `codemap render`.
+Codemap records the architecture; it doesn't decide how work is sliced or in what order. That's the
+user's planner (an epic planner, a spec tool, or the user). Build exactly what was named:
+
+**Several at once** (`$ARGUMENTS` names more than one): they're one slice the planner chose. Build them
+together with the steps below: read each brief, propose one plan covering all of them, and mark each
+built as its own step 6 says. Don't add goals that weren't named, even ones they need.
+
+**A change ID** (`codemap change list` shows them), not a component: don't build the change or pick an
+order. Run `codemap brief --change $ARGUMENTS`, show the user its goals with what each needs, and ask
+which to build now (or point them to their planner). Then build the goals they name.
+
+**A goal whose needs aren't built** (its brief, or the change's brief, lists "Needs: …" that are still in
+the map): say so in step 3. The user decides whether to build it anyway (e.g. behind a stub) or build
+what it needs first; don't build those on your own.
 
 **For a goal** (`<component>#<goal>`), follow the same steps with these differences:
 - Step 1: `codemap brief <component>#<goal>` gives the brief with that goal on top. If the goal doesn't
@@ -27,11 +32,11 @@ spanning components, built slice by slice. Use `codemap` if it is on PATH, other
   frontmatter (remove the `goals:` key if it was the last one), and remove `goal: <id>` from the lines
   planned for it, so they stay as ordinary lines. Do this once your changes add no check errors.
   Then run `codemap render` and report what was built.
-- If the goal is part of a change (`change:` on it) and it was the change's last slice, run
+- If the goal is part of a change (`change:` on it) and it was the change's last goal, run
   `codemap change done <change>` too.
 
 **For a planned component that's part of a change** (`change:` in its frontmatter): in step 6 remove
-`change:` along with `status: planned`, and if it was the change's last slice, run `codemap change done <change>`.
+`change:` along with `status: planned`, and if it was the change's last goal, run `codemap change done <change>`.
 
 1. **Read the brief.** Run `codemap brief $ARGUMENTS`: the goal, where the code goes, nested
    components, the ports it can use and the rules. Confirm the component is planned and has a goal; if not,

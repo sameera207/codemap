@@ -302,7 +302,7 @@ function loadChanges(root: string, mapRoot: string, findings: Finding[]): Change
   return changes;
 }
 
-/** Slices name a change that exists; a planned component loses its tag once built; an empty change is finished. */
+/** Goals name a change that exists; a planned component loses its tag once built; an empty change is finished. */
 function changeFindings(components: Component[], changes: Change[], findings: Finding[]): void {
   const known = new Set(changes.map((c) => c.id));
   const used = new Set<string>();
@@ -322,7 +322,7 @@ function changeFindings(components: Component[], changes: Change[], findings: Fi
   }
   for (const c of changes) {
     if (!used.has(c.id)) {
-      findings.push({ check: "map", severity: "warning", file: c.file, message: `change ${c.id} has no slices left: delete ${c.file} if it's built (\`codemap change done ${c.id}\`), or add its slices` });
+      findings.push({ check: "map", severity: "warning", file: c.file, message: `change ${c.id} has no goals left: delete ${c.file} if it's built (\`codemap change done ${c.id}\`), or add its goals` });
     }
   }
 }

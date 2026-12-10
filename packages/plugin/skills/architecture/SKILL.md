@@ -32,10 +32,12 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Change** (`<mapRoot>/changes/<id>.md`): a design spanning components, agreed before it's
   built. The file holds the design as free-form markdown (problem, decisions, out of scope, open
   questions, and anything another workflow produced, such as a requirements interview); its generated
-  block shows the change's diagram and slices. Its **slices** are the goals and planned components
-  tagged `change: <id>`, with their planned lines. `codemap brief --change <id>` is the whole design,
+  block shows the change's diagram and goals. Its **goals** are the open goals and planned components
+  tagged `change: <id>`, with their planned lines; each lists the change's other goals it needs. A change
+  records architecture only: how the work is sliced and ordered is the planner's job (an epic planner,
+  a spec tool, or the user), not Codemap's. `codemap brief --change <id>` is the whole design,
   self-contained (`--format json` for scripts); `codemap change new|set|done|list` manages them.
-  A change is deleted once its last slice is built (`codemap change done <id>`).
+  A change is deleted once its last goal is built (`codemap change done <id>`).
 - **Planned connection**: a line to or from a planned component, drawn while planning, with a
   `note` saying what it means (`{ to: billing, note: "Orders asks Billing to invoice a paid
   order" }`). Briefs show it as "(planned)". It's part of the plan: build it as the note says.
@@ -114,11 +116,13 @@ uncommitted changes before you finish. When they report errors, fix them before 
    agreed work would change the architecture and won't be built right away.
 10. **Designing a change.** When the user designs work that spans components (before it's built),
    record it as a change: `codemap change new <id> --title "…"` (or `--body-file` with notes or another
-   workflow's output), write the design into its body, then add its slices: planned components with
+   workflow's output), write the design into its body, then add its goals: planned components with
    `change: <id>`, goals with `change: <id>` on existing components, and the connections each needs
    (goal lines, or lines to the new components). Keep the design in the change file and the structure in
-   the slices; don't repeat one in the other. Run `codemap render` and show the user the diagram and
-   slices table it generates.
+   the goals; don't repeat one in the other. Run `codemap render` and show the user the diagram and
+   goals table it generates. Don't slice the work or set a build order: hand
+   `codemap brief --change <id>` (`--format json` for a tool) to whatever plans the work, and build the
+   goals each of its slices names.
 
 ## When checks fail
 
