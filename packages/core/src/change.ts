@@ -2,7 +2,7 @@
 // with its ID; its lines are the lines planned for those goals and the lines to or from its new components.
 // Codemap records the architecture a change needs. It doesn't decide how the work is sliced or in what order
 // it's built: that's the planner's job. It only reports what each goal needs from the others.
-import type { Change, CodeMap, Component, Goal, Line } from "./types.js";
+import type { Change, ChangeNote, ChangeNoteKind, CodeMap, Component, Goal, Line } from "./types.js";
 
 /** One part of a change's architecture: a new (planned) component, or a goal on an existing component. */
 export interface ChangeGoal {
@@ -55,4 +55,23 @@ export function changeGoals(map: Pick<CodeMap, "components" | "lines">, id: stri
     s.needs = goals.filter((t) => t !== s && targets.has(t.component.id)).map((t) => t.ref);
   }
   return goals;
+}
+
+const NOTE_HEADS: Record<ChangeNoteKind, string> = { question: "Questions", context: "Context", review: "Review" };
+
+/** A change's notes as markdown list lines, grouped by kind: open ones first in each group. */
+export function notesMarkdown(notes: ChangeNote[]): string[] {
+  const out: string[] = [];
+  for (const kind of ["question", "context", "review"] as ChangeNoteKind[]) {
+    const group = notes.filter((n) => n.kind === kind).sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved));
+    if (!group.length) continue;
+    out.push(`**${NOTE_HEADS[kind]}**`, "");
+    for (const n of group) {
+      const about = n.about?.length ? ` (${n.about.map((a) => `\`${a}\``).join(", ")})` : "";
+      out.push(`- [${n.resolved ? "x" : " "}] ${n.text.replace(/\n+/g, " ")}${about}`);
+      if (n.answer) out.push(`  - Answer: ${n.answer.replace(/\n+/g, " ")}`);
+    }
+    out.push("");
+  }
+  return out.slice(0, -1);
 }

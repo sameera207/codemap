@@ -63,9 +63,38 @@ export interface Goal {
  * ordered is up to the planner. Lives in `<mapRoot>/changes/<id>.md` while it's being designed and built,
  * and is deleted once its last goal is built.
  */
+/**
+ * What a change note is: `context` (a fact or constraint from the map the design has to respect),
+ * `question` (something the spec leaves open, for the engineer to answer), or `review` (Claude's
+ * review of the engineer's design: a gap against the spec or a problem against the map).
+ */
+export type ChangeNoteKind = "context" | "question" | "review";
+export const CHANGE_NOTE_KINDS: readonly ChangeNoteKind[] = ["context", "question", "review"];
+
+/**
+ * A note on a change, written while it's designed so the engineer sees it in the editor: facts and
+ * questions before they design, review notes after. Notes never propose a design.
+ */
+export interface ChangeNote {
+  /** Unique within the change, made from the text: lowercase words joined by hyphens. */
+  id: string;
+  kind: ChangeNoteKind;
+  text: string;
+  /** Components it's about (IDs); the editor lights them up. */
+  about?: string[];
+  /** For a question: the engineer's answer. */
+  answer?: string;
+  /** Dealt with: answered, accepted, fixed or dismissed. */
+  resolved?: boolean;
+}
+
 export interface Change {
   id: string;
   title: string;
+  /** Where the design came from: a spec, epic or proposal (URL or repo path). */
+  source?: string;
+  /** Context, questions and review notes, in the order they were added. */
+  notes: ChangeNote[];
   /** The design, free-form markdown (problem, decisions, out of scope, anything another workflow adds), without the title and generated block. */
   body: string;
   /** Repo-relative path of the change file. */

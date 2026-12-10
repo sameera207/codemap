@@ -5,6 +5,10 @@ import type { Config, AdapterRef } from "./types.js";
 
 export const STATE_DIR = ".codemap";
 export const CONFIG_FILE = `${STATE_DIR}/config.yaml`;
+/** Written by a running editor (`{ pid }`), so `codemap open` can reuse it instead of starting another. Gitignored. */
+export const EDITOR_PID_FILE = `${STATE_DIR}/pending/editor.json`;
+/** Written by `codemap open --change <id>` for a running editor to pick up (`{ change }`), then deleted. Gitignored. */
+export const EDITOR_FOCUS_FILE = `${STATE_DIR}/pending/focus.json`;
 
 /** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {

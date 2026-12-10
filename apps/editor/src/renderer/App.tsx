@@ -102,6 +102,12 @@ function Editor({ state }: { state: EditorState }) {
   }, []);
   const flow = useReactFlow();
   const [hovered, setHovered] = useState<string>();
+  // `codemap open --change <id>` (at launch, or to an editor already open) selects that change.
+  const focusAt = state.focus?.at;
+  useEffect(() => {
+    const change = state.focus?.change;
+    if (change && state.analysis?.map.changes.some((c) => c.id === change)) setSelection({ kind: "change", id: change });
+  }, [focusAt, !!state.analysis]);
 
   // Hovering a component wins over the selection, so you can peek without losing your place.
   const focus: Focus | undefined = hovered
@@ -114,7 +120,7 @@ function Editor({ state }: { state: EditorState }) {
           ? { change: selection.id }
           : undefined;
   // A selected change lights up its goals, the components its lines reach, and those lines.
-  const scope = focus && "change" in focus ? changeScope(analysis.map.components, analysis.map.lines, focus.change) : undefined;
+  const scope = focus && "change" in focus ? changeScope(analysis.map.components, analysis.map.lines, focus.change, analysis.map.changes.find((c) => c.id === focus.change)?.notes) : undefined;
 
   // Each line leaves and enters by the sides facing each other; recomputed as components move.
   // Lines through a named port keep the port's handle.

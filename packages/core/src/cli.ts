@@ -2,18 +2,18 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
 import { changeGoals } from "./change.js";
-import { createChange, finishChange, updateChange } from "./edit.js";
+import { createChange, editNote, finishChange, updateChange, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
-import { CONFIG_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
+import { CONFIG_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
 import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
 import { analyze, whichComponent, type Analysis } from "./analyze.js";
-import type { Finding } from "./types.js";
+import type { ChangeNoteKind, Finding } from "./types.js";
 import { VERSION } from "./version.js";
 
 const HELP = `codemap ${VERSION} — map your codebase
@@ -42,14 +42,24 @@ Commands:
                        --format json
   change             Changes: designs spanning components, from design until their last goal is built
     list               list changes (id, title, goals); --format json
-    new <id> --title <title> [--body-file <file>]
-                       create docs/arch/changes/<id>.md (the body: any markdown, e.g. another workflow's output)
-    set <id> --title <title>
-                       rename it
+    new <id> --title <title> [--body-file <file>] [--source <url or path>]
+                       create docs/arch/changes/<id>.md (the body: any markdown, e.g. another workflow's
+                       output; the source: the spec, epic or proposal it came from)
+    set <id> [--title <title>] [--source <url or path>]
+                       rename it, or set where it came from (empty --source removes it)
+    note <id> add --kind context|question|review --text <text> [--about <component>[,<component>]]
+                       add a note the engineer sees in the editor: a fact or constraint, a question,
+                       or a review finding; prints its ID
+    note <id> answer <note> --text <text>
+                       answer a question (resolves it; empty text reopens it)
+    note <id> resolve|reopen|remove <note>
+    note <id> clear --kind <kind>
+                       remove every note of a kind (e.g. the last review, before reviewing again)
     done <id>          delete a change once no goals are left
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
-  open               Launch the editor for this repo
+  open               Launch the editor for this repo (or bring it forward if it's open)
+    --change <id>      open on a change, with its notes and goals
   update             Install the latest Codemap release if it's newer (CLI, editor, plugin)
     --check            only report the installed and latest versions
 
@@ -63,7 +73,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file"]);
+const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -248,6 +258,20 @@ function editorCommand(root: string): { cmd: string; args: string[] } | undefine
 
 function open(args: Args): number {
   const root = repoRoot(args);
+  const changeId = flag(args, "change");
+  if (changeId) {
+    const { map } = loadMap(root, loadConfig(root).mapRoot);
+    if (!map.changes.some((c) => c.id === changeId)) {
+      console.error(`codemap: no change ${changeId}${map.changes.length ? `. Changes: ${map.changes.map((c) => c.id).join(", ")}` : ""}`);
+      return 2;
+    }
+  }
+  // An editor already open on this repo picks up a focus request instead of a second window starting.
+  if (editorRunning(root)) {
+    writePending(root, EDITOR_FOCUS_FILE, { change: changeId ?? null });
+    console.log(`brought the editor forward for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+    return 0;
+  }
   const editor = editorCommand(root);
   if (!editor) {
     console.error(
@@ -255,10 +279,27 @@ function open(args: Args): number {
     );
     return 2;
   }
-  const child = spawn(editor.cmd, editor.args, { detached: true, stdio: "ignore" });
+  const child = spawn(editor.cmd, [...editor.args, ...(changeId ? ["--change", changeId] : [])], { detached: true, stdio: "ignore" });
   child.unref();
-  console.log(`opened editor for ${root}`);
+  console.log(`opened editor for ${root}${changeId ? ` on change ${changeId}` : ""}`);
   return 0;
+}
+
+/** Whether an editor process for this repo is alive (from the pid file it writes). */
+function editorRunning(root: string): boolean {
+  try {
+    const { pid } = JSON.parse(readFileSync(join(root, EDITOR_PID_FILE), "utf8")) as { pid?: number };
+    if (typeof pid !== "number") return false;
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writePending(root: string, file: string, data: unknown): void {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(join(root, file), JSON.stringify(data));
 }
 
 /** Hand off to the updater a release installed (~/.codemap/update.mjs). */
@@ -341,6 +382,41 @@ async function brief(args: Args): Promise<number> {
   return 0;
 }
 
+/** `codemap change note <id> add|answer|resolve|reopen|remove|clear …` */
+function changeNote(root: string, id: string, args: Args): number {
+  const [, , action, note] = args.positional;
+  const text = flag(args, "text");
+  const kind = flag(args, "kind") as ChangeNoteKind | undefined;
+  let edit: NoteEdit;
+  if (action === "add") {
+    if (!kind || text === undefined) {
+      console.error("codemap: usage: codemap change note <id> add --kind context|question|review --text <text> [--about <component>[,…]]");
+      return 2;
+    }
+    const about = flag(args, "about")?.split(",").map((a) => a.trim()).filter(Boolean);
+    edit = { add: { kind, text, ...(about?.length ? { about } : {}) } };
+  } else if (action === "clear") {
+    if (!kind) {
+      console.error("codemap: usage: codemap change note <id> clear --kind <kind>");
+      return 2;
+    }
+    edit = { clear: kind };
+  } else if (action && ["answer", "resolve", "reopen", "remove"].includes(action)) {
+    if (!note || (action === "answer" && text === undefined)) {
+      console.error(`codemap: usage: codemap change note <id> ${action} <note>${action === "answer" ? " --text <text>" : ""}`);
+      return 2;
+    }
+    edit = action === "answer" ? { answer: note, text: text! } : action === "remove" ? { remove: note } : { resolve: note, resolved: action === "resolve" };
+  } else {
+    console.error("codemap: usage: codemap change note <id> add|answer|resolve|reopen|remove|clear …");
+    return 2;
+  }
+  const r = editNote(root, id, edit);
+  if (action === "add" && r.id) console.log(r.id);
+  else for (const f of r.files) console.log(`wrote ${f}`);
+  return 0;
+}
+
 function change(args: Args): number {
   const root = repoRoot(args);
   const [sub, id] = args.positional;
@@ -365,18 +441,22 @@ function change(args: Args): number {
         return 2;
       }
       const bodyFile = flag(args, "body-file");
-      files = createChange(root, { id, title, ...(bodyFile ? { body: readFileSync(resolve(process.cwd(), bodyFile), "utf8") } : {}) });
+      const source = flag(args, "source");
+      files = createChange(root, { id, title, ...(bodyFile ? { body: readFileSync(resolve(process.cwd(), bodyFile), "utf8") } : {}), ...(source ? { source } : {}) });
     } else if (sub === "set") {
       const title = flag(args, "title");
-      if (title === undefined) {
-        console.error("codemap: --title is required");
+      const source = flag(args, "source");
+      if (title === undefined && source === undefined) {
+        console.error("codemap: give --title and/or --source");
         return 2;
       }
-      files = updateChange(root, id, { title });
+      files = updateChange(root, id, { ...(title !== undefined ? { title } : {}), ...(source !== undefined ? { source } : {}) });
+    } else if (sub === "note") {
+      return changeNote(root, id, args);
     } else if (sub === "done") {
       files = finishChange(root, id);
     } else {
-      console.error(`codemap: unknown change command ${sub}; use list, new, set or done`);
+      console.error(`codemap: unknown change command ${sub}; use list, new, set, note or done`);
       return 2;
     }
     for (const f of files) console.log(`${sub === "done" ? "removed" : "wrote"} ${f}`);

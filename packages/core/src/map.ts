@@ -3,7 +3,7 @@ import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { GENERATED_END, GENERATED_START, splitFrontmatter } from "./markdown.js";
 import { parseCodebases, resolveComponentCodebases } from "./codebases.js";
-import { COMPONENT_KINDS, type Change, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type Change, type ChangeNote, type ChangeNoteKind, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
@@ -268,6 +268,44 @@ function changeBody(body: string): string {
   return text.replace(/^\s*# [^\n]*\n/, "").trim();
 }
 
+/** A change's `notes:` list; bad entries are reported and skipped. */
+function parseNotes(raw: unknown, bad: (message: string) => void): ChangeNote[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    bad("`notes` must be a list");
+    return [];
+  }
+  const notes: ChangeNote[] = [];
+  const seen = new Set<string>();
+  for (const n of raw as Record<string, unknown>[]) {
+    const nid = typeof n?.id === "string" ? n.id : "";
+    if (!GOAL_ID.test(nid)) {
+      bad(`note ${nid || "(no id)"}: \`id\` must be lowercase words joined by hyphens`);
+      continue;
+    }
+    if (seen.has(nid)) bad(`note ${nid} is listed twice`);
+    seen.add(nid);
+    if (!CHANGE_NOTE_KINDS.includes(n.kind as ChangeNoteKind)) {
+      bad(`note ${nid}: \`kind\` must be one of ${CHANGE_NOTE_KINDS.join(", ")}`);
+      continue;
+    }
+    if (typeof n.text !== "string" || !n.text.trim()) {
+      bad(`note ${nid} needs \`text\``);
+      continue;
+    }
+    const about = typeof n.about === "string" ? [n.about] : Array.isArray(n.about) ? n.about.filter((a): a is string => typeof a === "string") : [];
+    notes.push({
+      id: nid,
+      kind: n.kind as ChangeNoteKind,
+      text: n.text.trim(),
+      ...(about.length ? { about } : {}),
+      ...(typeof n.answer === "string" && n.answer.trim() ? { answer: n.answer.trim() } : {}),
+      ...(n.resolved === true ? { resolved: true } : {}),
+    });
+  }
+  return notes;
+}
+
 /** `<mapRoot>/changes/<id>.md`: changes being designed or built. */
 function loadChanges(root: string, mapRoot: string, findings: Finding[]): Change[] {
   const dir = join(root, mapRoot, CHANGES_DIR);
@@ -292,9 +330,12 @@ function loadChanges(root: string, mapRoot: string, findings: Finding[]): Change
     if (!GOAL_ID.test(id)) bad(`change file name ${name}: use lowercase words joined by hyphens, e.g. refunds.md`);
     if (fm.id !== undefined && fm.id !== id) bad(`id ${String(fm.id)} does not match the file name ${name} (change ID = file name)`);
     if (fm.codemap !== 1) bad("frontmatter must declare `codemap: 1`");
+    if (fm.source !== undefined && (typeof fm.source !== "string" || !fm.source.trim())) bad("`source` must be a URL or repo path");
     changes.push({
       id,
       title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : titleCase(id),
+      ...(typeof fm.source === "string" && fm.source.trim() ? { source: fm.source.trim() } : {}),
+      notes: parseNotes(fm.notes, bad),
       body: changeBody(parsed.body),
       file,
     });
@@ -320,7 +361,13 @@ function changeFindings(components: Component[], changes: Change[], findings: Fi
       if (!known.has(g.change)) findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `goal ${b.id}#${g.id} is part of change ${g.change}, but there's no ${CHANGES_DIR}/${g.change}.md` });
     }
   }
+  const ids = new Set(components.map((b) => b.id));
   for (const c of changes) {
+    for (const n of c.notes) {
+      for (const a of n.about ?? []) {
+        if (!ids.has(a)) findings.push({ check: "map", severity: "warning", file: c.file, message: `note ${n.id} in change ${c.id} is about ${a}, which isn't a component` });
+      }
+    }
     if (!used.has(c.id)) {
       findings.push({ check: "map", severity: "warning", file: c.file, message: `change ${c.id} has no goals left: delete ${c.file} if it's built (\`codemap change done ${c.id}\`), or add its goals` });
     }

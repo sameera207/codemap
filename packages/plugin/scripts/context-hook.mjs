@@ -3,7 +3,8 @@
 //   session  SessionStart: a one-line index of the components, and how to load an area
 //   prompt   UserPromptSubmit: work out the area from the prompt (component names or IDs, file or folder
 //            paths, a change's ID) and add those briefs (`codemap brief <component>`,
-//            `codemap brief --change <id>`), each once per session
+//            `codemap brief --change <id>`), each once per session; when the prompt is planning work (an
+//            epic, spec, proposal, plan), remind Claude once per session to check its architecture impact
 //   pre      PreToolUse: before the first edit in a component this session, deny it once and hand back the
 //            component's brief, so Claude reads where the code goes and its rules before writing; before
 //            writing a file no component covers, deny it once with where each component's code lives.
@@ -181,6 +182,22 @@ function outermost(ids) {
   return ids.filter((id) => !ids.some((o) => o !== id && id.startsWith(o + "/")));
 }
 
+const PLANNING = /\b(plan|plans|planning|epic|epics|spec|specs|specification|proposal|propose|requirements|roadmap|user stor(y|ies)|tickets?|break (it|this|that)? ?down|slice|slicing|design (a|an|the|this|it|how)|architect)\b/i;
+
+/** Whether a prompt is planning work rather than doing it: an epic, spec, proposal or plan taking shape. */
+export function isPlanning(prompt) {
+  return PLANNING.test(prompt);
+}
+
+/** Not a component ID (those never start with `~`), so it can't pass for one in the seen list. */
+const PLANNING_KEY = "~planning";
+
+const PLANNING_NOTE =
+  "Codemap: this looks like planning. Before the work is sliced into tasks, check its architecture impact " +
+  "(architecture skill, rule 10): sort each component it touches into inside / reshaped / new. If anything is reshaped or new, " +
+  "tell the user what you found as facts and questions only (no design of your own), and offer to let them design it in the editor " +
+  "(`codemap open --change <id>`), with you reviewing it after. If everything stays inside existing components, say so in a line and carry on.";
+
 function prompt(input, root, cli) {
   const text = input.prompt ?? "";
   if (!text.trim()) return 0;
@@ -194,16 +211,28 @@ function prompt(input, root, cli) {
   const area = outermost([...new Set([...named, ...fromPaths])]);
   const statePath = seenPath(input.session_id);
   const seen = readSeen(statePath);
+  // Planning reminds once per session; the reminder doesn't count as an area's brief.
+  const planning = isPlanning(text) && !seen.has(PLANNING_KEY);
   // A change named in the prompt brings its whole design; each change once per session, like components.
   const changes = namedChanges(text, listChanges(cli, root))
     .map((c) => `change:${c.id}`)
     .filter((key) => !seen.has(key));
   const fresh = [...changes, ...area.filter((id) => !seen.has(id))].slice(0, MAX_BRIEFS);
-  if (!fresh.length) return 0;
+  if (planning) seen.add(PLANNING_KEY);
+  if (!fresh.length) {
+    if (!planning) return 0;
+    writeSeen(statePath, seen);
+    emit("UserPromptSubmit", PLANNING_NOTE);
+    return 0;
+  }
 
   const run = (key) => (key.startsWith("change:") ? codemap(cli, root, ["brief", "--change", key.slice(7)]) : codemap(cli, root, ["brief", key]));
   const briefs = fresh.map((id) => ({ id, r: run(id) })).filter(({ r }) => r.code === 0 && r.stdout.trim());
-  if (!briefs.length) return 0;
+  if (planning) writeSeen(statePath, seen);
+  if (!briefs.length) {
+    if (planning) emit("UserPromptSubmit", PLANNING_NOTE);
+    return 0;
+  }
   for (const { id } of briefs) seen.add(id);
   writeSeen(statePath, seen);
 
@@ -211,7 +240,8 @@ function prompt(input, root, cli) {
   const intro =
     `Codemap: this work touches ${ids}. Here ${briefs.length === 1 ? "is its brief" : "are their briefs"}: where the code goes, ` +
     "what it may depend on, who uses it and the rules. Follow it whichever skill plans or builds the work; load other areas with `codemap brief <component>` if the work spreads.";
-  emit("UserPromptSubmit", clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `codemap brief <component>`"));
+  const body = clip(`${intro}\n\n${briefs.map(({ r }) => r.stdout.trim()).join("\n\n---\n\n")}`, MAX_PROMPT_CHARS, "run `codemap brief <component>`");
+  emit("UserPromptSubmit", planning ? `${PLANNING_NOTE}\n\n${body}` : body);
   return 0;
 }
 

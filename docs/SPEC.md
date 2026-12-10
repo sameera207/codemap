@@ -273,9 +273,39 @@ title: Refunds for cancelled orders
   other context: the body, the diagram, and per goal what it needs and what needs it, where its code goes,
   what it may depend on (with port operations), who uses it and when it's done. `--format json` gives the
   same as data (`goals[]`, each with `needs` and `neededBy`) for tools.
+- **Source and notes.** `source:` links the spec, epic or proposal the change came from. `notes:` hold
+  what Claude found while planning and its review of the design, so the engineer sees them in the editor:
+
+  ```yaml
+  source: https://wiki.example.com/epics/refunds
+  notes:
+    - id: chargecustomer-is-locked
+      kind: context            # a fact or constraint from the map
+      about: payments          # component(s) it's about; lit up in the editor
+      text: ChargeCustomer is locked and used by Orders and Billing.
+    - id: partial-refunds
+      kind: question           # something the spec leaves open
+      text: Are partial refunds in scope?
+      answer: No, full refunds only   # the engineer's answer (answering resolves it)
+      resolved: true
+    - id: orders-skips-port
+      kind: review             # Claude's review of the engineer's design
+      about: [orders, payments]
+      text: Orders calls Payments directly instead of through RefundCustomer.
+  ```
+
+  Notes state facts, questions and findings; they never propose a design. They're listed in the change's
+  brief and generated block. `codemap change note <id> add|answer|resolve|reopen|remove|clear` manages
+  them; a note about a component that doesn't exist is a warning.
+- **Who designs.** While planning, Claude sorts the components the work touches into *inside* (no map
+  change), *reshaped* (a goal) and *new* (a planned component). If anything is reshaped or new, it gives
+  the engineer facts and questions, not a design, and offers to open the editor on a new change
+  (`codemap open --change <id>`). The engineer designs; Claude reviews against the spec and the map and
+  leaves `review` notes. Claude drafts a design only when asked (see D20).
 - `/codemap:build <ref> [<ref>…]` builds the goals a slice names, together, with one plan. Given a change
   ID, it lists the change's goals and asks which to build; it never picks an order itself.
-- `codemap change new <id> --title … [--body-file …]`, `codemap change set <id> --title …`,
+- `codemap change new <id> --title … [--body-file …] [--source …]`, `codemap change set <id> [--title …] [--source …]`,
+  `codemap change note <id> …`,
   `codemap change done <id>` (refused while goals are left) and `codemap change list` manage changes.
 - **Checks:** a goal naming a change that doesn't exist is an error, as is a built component still tagged
   with a change; a change with no goals left is a warning (finish it).
@@ -578,8 +608,9 @@ Mockups: three directions on the design canvas
 - **Goals:** a component's inspector lists its open goals (add, edit, pick a change, copy
   `/codemap:build <component>#<goal>`, remove as built or dropped) and each goal's connections.
 - **Changes:** the sidebar lists changes; selecting one lights up its goals and lines on the canvas, and
-  the inspector shows its goals (each with what it needs and a "Build" that copies
-  `/codemap:build <ref>`) and design, with "Copy brief" (for the planner) and, once no goals are left,
+  the inspector shows where it came from, its notes ("Before you design": context and questions, each
+  question answerable in place; "Review": Claude's findings, ticked off when dealt with), its goals (each
+  with what it needs and a "Build" that copies `/codemap:build <ref>`) and design, with "Copy brief" (for the planner) and, once no goals are left,
   "Finish change". A line's note can be edited from its inspector; planned
   connections can be removed there.
 - **Visual states:** solid = declared & present; dashed = declared, not yet in code; purple dotted =

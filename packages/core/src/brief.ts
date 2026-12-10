@@ -4,9 +4,9 @@ import { loadConfig } from "./config.js";
 import { listRepoFiles } from "./files.js";
 import { isCrossCodebaseLine, isPlannedLine } from "./connect.js";
 import { isExternalComponent } from "./codebases.js";
-import { changeGoals, changeLines, findChange } from "./change.js";
+import { changeGoals, changeLines, findChange, notesMarkdown } from "./change.js";
 import { renderChange } from "./render.js";
-import type { Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
+import type { ChangeNote, Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
 /**
  * Briefs: the map as plain markdown for any planner, agent or person. `systemBrief` is a compact
@@ -420,6 +420,10 @@ export interface ChangeExport {
   id: string;
   title: string;
   file: string;
+  /** Where the design came from: a spec, epic or proposal. */
+  source?: string;
+  /** Context, questions (with answers) and review notes written while it was designed. */
+  notes: ChangeNote[];
   /** The design, free-form markdown from the change file. */
   body: string;
   /** Mermaid source of the change's view. */
@@ -491,6 +495,8 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
     id: change.id,
     title: change.title,
     file: change.file,
+    ...(change.source ? { source: change.source } : {}),
+    notes: change.notes,
     body: change.body,
     mermaid: renderChange(map, change),
     goals,
@@ -504,7 +510,7 @@ const linkText = (l: ChangeLink) =>
 /** A change as markdown: the design, its diagram, then each goal with everything needed to build it. */
 export function changeBrief(input: BriefInput, id: string): string {
   const c = changeExport(input, id);
-  const out = [`# Change: ${c.title}`, "", `- Change \`${c.id}\` · defined in \`${c.file}\``, `- ${c.goals.length} goal${c.goals.length === 1 ? "" : "s"}. Codemap records the architecture; how the work is sliced and in what order is up to your planner (a slice can cover several goals).`];
+  const out = [`# Change: ${c.title}`, "", `- Change \`${c.id}\` · defined in \`${c.file}\`${c.source ? ` · from ${c.source}` : ""}`, `- ${c.goals.length} goal${c.goals.length === 1 ? "" : "s"}. Codemap records the architecture; how the work is sliced and in what order is up to your planner (a slice can cover several goals).`];
   // The design's own headings sit under "## Design": push each down a level (outside code blocks).
   let fenced = false;
   const body = c.body
@@ -515,6 +521,7 @@ export function changeBrief(input: BriefInput, id: string): string {
     })
     .join("\n");
   if (c.body) out.push("", "## Design", "", body);
+  if (c.notes.length) out.push("", "## Notes", "", ...notesMarkdown(c.notes));
   out.push("", "## Architecture", "", "New components and connections are dashed; existing components this change modifies are highlighted.", "", "```mermaid", c.mermaid, "```");
   c.goals.forEach((s) => {
     out.push(

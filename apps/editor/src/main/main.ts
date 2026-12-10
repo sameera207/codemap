@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
@@ -34,6 +34,10 @@ import {
   removeCodebase,
   checkCodebaseId,
   type CodebaseSpec,
+  editNote,
+  type NoteEdit,
+  EDITOR_FOCUS_FILE,
+  EDITOR_PID_FILE,
   listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
 import type { CoverResult, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
@@ -53,6 +57,62 @@ function repoArg(): string | undefined {
   if (i >= 0 && argv[i + 1]) return resolve(argv[i + 1]);
   const eq = argv.find((a) => a.startsWith("--repo="));
   return eq ? resolve(eq.slice("--repo=".length)) : undefined;
+}
+
+/** `--change <id>`: open on that change. */
+function changeArg(): string | undefined {
+  const argv = process.argv;
+  const i = argv.indexOf("--change");
+  if (i >= 0 && argv[i + 1]) return argv[i + 1];
+  const eq = argv.find((a) => a.startsWith("--change="));
+  return eq ? eq.slice("--change=".length) : undefined;
+}
+
+/** Show a change (or just the map, for null) and bring the window forward. */
+function focusOn(change: string | null): void {
+  if (!state) return;
+  state = { ...state, focus: { change: change ?? undefined, at: Date.now() } };
+  send();
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    app.focus({ steal: true });
+  }
+}
+
+/** A focus request `codemap open --change` left for this editor: act on it once, then delete it. */
+function takeFocusRequest(root: string): void {
+  const path = join(root, EDITOR_FOCUS_FILE);
+  if (!existsSync(path)) return;
+  let change: string | null = null;
+  try {
+    change = (JSON.parse(readFileSync(path, "utf8")) as { change?: string | null }).change ?? null;
+  } catch {
+    // a half-written file: still bring the window forward
+  }
+  rmSync(path, { force: true });
+  focusOn(change);
+}
+
+/** Tell `codemap open` this repo has an editor, so it reuses this one. */
+function claimRepo(root: string): void {
+  try {
+    mkdirSync(dirname(join(root, EDITOR_PID_FILE)), { recursive: true });
+    writeFileSync(join(root, EDITOR_PID_FILE), JSON.stringify({ pid: process.pid }));
+  } catch {
+    // not worth failing an open over
+  }
+}
+
+function releaseRepo(root: string | undefined): void {
+  if (!root) return;
+  try {
+    const path = join(root, EDITOR_PID_FILE);
+    if (existsSync(path) && (JSON.parse(readFileSync(path, "utf8")) as { pid?: number }).pid === process.pid) rmSync(path);
+  } catch {
+    // leave it; a dead pid is ignored anyway
+  }
 }
 
 function readLayout(root: string): EditorState["layout"] {
@@ -99,7 +159,7 @@ async function refresh(): Promise<void> {
   const root = state.root;
   try {
     const analysis = await analyze(root);
-    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false };
+    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}) };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -125,6 +185,9 @@ function watchRepo(root: string): void {
   let timer: NodeJS.Timeout | undefined;
   watcher = watch(root, { recursive: true }, (_event, file) => {
     if (file && IGNORED.test(file.toString())) return;
+    const name = file?.toString().split("\\").join("/");
+    if (name === EDITOR_FOCUS_FILE) return takeFocusRequest(root);
+    if (name === EDITOR_PID_FILE) return;
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
   });
@@ -136,7 +199,10 @@ function openRepo(dir: string): boolean {
     dialog.showErrorBox("Not a Codemap repo", `No ${STATE_DIR}/ found in ${dir} or above. Run \`codemap init\` there first.`);
     return false;
   }
+  if (state?.root !== root) releaseRepo(state?.root);
   state = { root, coverStats: {}, layout: {}, ranAt: 0, running: false };
+  claimRepo(root);
+  rmSync(join(root, EDITOR_FOCUS_FILE), { force: true });
   rememberMap(root);
   win?.setTitle(`Codemap — ${root}`);
   watchRepo(root);
@@ -187,7 +253,9 @@ async function createWindow(): Promise<void> {
   if (process.env.CODEMAP_SCREENSHOT) win.webContents.on("console-message", (_e, _level, message) => console.log(`[renderer] ${message}`));
   await win.loadFile(join(here, "..", "renderer", "index.html"));
   const arg = repoArg();
-  if (!(arg ? openRepo(arg) : await pickRepo()) && !state) app.quit();
+  if (!(arg ? openRepo(arg) : await pickRepo()) && !state) return app.quit();
+  const change = changeArg();
+  if (change) focusOn(change);
 }
 
 ipcMain.on("codemap:ready", send);
@@ -235,11 +303,15 @@ ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEd
   return id;
 });
 ipcMain.handle("codemap:check-change-id", (_e, id: string) => checkChangeId(repoRoot(), id));
+ipcMain.handle("codemap:edit-note", async (_e, changeId: string, edit: NoteEdit) => {
+  editNote(repoRoot(), changeId, edit);
+  await refresh();
+});
 ipcMain.handle("codemap:create-change", async (_e, spec: { id: string; title: string }) => {
   createChange(repoRoot(), spec);
   await refresh();
 });
-ipcMain.handle("codemap:update-change", async (_e, id: string, update: { title?: string }) => {
+ipcMain.handle("codemap:update-change", async (_e, id: string, update: { title?: string; source?: string }) => {
   updateChange(repoRoot(), id, update);
   await refresh();
 });
@@ -302,7 +374,14 @@ app.whenReady().then(async () => {
   await createWindow();
   startAutoUpdate(() => win);
 });
+// Cmd+Q skips window-all-closed, and a kill skips both: release the repo on every way out.
+app.on("will-quit", () => releaseRepo(state?.root));
+process.on("SIGTERM", () => {
+  releaseRepo(state?.root);
+  app.quit();
+});
 app.on("window-all-closed", () => {
   watcher?.close();
+  releaseRepo(state?.root);
   app.quit();
 });
