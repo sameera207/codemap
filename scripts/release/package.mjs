@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Build the release package for this machine: `node scripts/release/package.mjs` (after `pnpm build`).
 // Writes to out/release/:
-//   codemap-<version>-<platform>.tar.gz   CLI, Node adapter, Codemap.app, plugin and updater
+//   codemap-<version>-<platform>.tar.gz   CLI, Node and Ruby adapters, Codemap.app, plugin and updater
 //   install.sh                            first-time installer (downloads the latest package with curl)
 //   latest.json                           { version, assets } so the folder works as CODEMAP_RELEASE_DIR
 import { execFileSync } from "node:child_process";
@@ -17,6 +17,8 @@ const run = (cmd, args, cwd = repo) => execFileSync(cmd, args, { cwd, stdio: "in
 
 const version = read("packages/core/package.json").version;
 const adapterVersion = read("adapters/node/package.json").version;
+// The gem's version.rb is the Ruby adapter's source of truth.
+const rubyVersion = readFileSync(join(repo, "adapters/ruby/lib/codemap/adapter/ruby/version.rb"), "utf8").match(/VERSION = "([^"]+)"/)[1];
 const pluginVersion = read("packages/plugin/.claude-plugin/plugin.json").version;
 if (pluginVersion !== version) throw new Error(`plugin.json is ${pluginVersion}, core is ${version}: run the release script to bump both`);
 
@@ -35,6 +37,13 @@ const adapter = join(pkg, "adapters", `node@${adapterVersion}`);
 mkdirSync(adapter, { recursive: true });
 copyFileSync(join(repo, "adapters/node/bundle/adapter.mjs"), join(adapter, "adapter.mjs"));
 
+// The Ruby adapter runs on the machine's Ruby (with prism 1.0+): its executable in bin/, next to lib/.
+const rubyAdapter = join(pkg, "adapters", `ruby@${rubyVersion}`);
+mkdirSync(join(rubyAdapter, "bin"), { recursive: true });
+cpSync(join(repo, "adapters/ruby/lib"), join(rubyAdapter, "lib"), { recursive: true });
+copyFileSync(join(repo, "adapters/ruby/exe/codemap-adapter-ruby"), join(rubyAdapter, "bin/codemap-adapter-ruby"));
+chmodSync(join(rubyAdapter, "bin/codemap-adapter-ruby"), 0o755);
+
 mkdirSync(join(pkg, "editor"));
 // cp -R keeps the framework symlinks inside the .app (cpSync would follow some of them).
 run("cp", ["-R", join(repo, `apps/editor/out/Codemap-${platform}/Codemap.app`), join(pkg, "editor/")]);
@@ -52,7 +61,7 @@ writeFileSync(join(plugin, ".claude-plugin/marketplace.json"), `${JSON.stringify
 copyFileSync(join(repo, "scripts/release/update.mjs"), join(pkg, "update.mjs"));
 writeFileSync(
   join(pkg, "manifest.json"),
-  `${JSON.stringify({ version, platform, adapters: { node: adapterVersion }, commit: gitSha(), builtAt: new Date().toISOString() }, null, 2)}\n`,
+  `${JSON.stringify({ version, platform, adapters: { node: adapterVersion, ruby: rubyVersion }, commit: gitSha(), builtAt: new Date().toISOString() }, null, 2)}\n`,
 );
 
 const tarball = `${name}.tar.gz`;

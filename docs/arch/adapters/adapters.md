@@ -17,9 +17,11 @@ Language adapters. Only the reference Node adapter lives in this repo.
 flowchart LR
   subgraph adapters["language Packages"]
     adapters_node["Node Package"]
+    adapters_ruby_package["ruby-package"]
   end
   contract["Language Interface"]
   adapters_node -->|AdapterContract| contract
+  adapters_ruby_package -->|AdapterContract| contract
   classDef focus stroke-width:3px
   class adapters focus
 ```

@@ -13,6 +13,7 @@ Codemap's own architecture. Edit the component files under `docs/arch/`, then ru
 flowchart LR
   subgraph adapters["language Packages"]
     adapters_node["Node Package"]
+    adapters_ruby_package["ruby-package"]
   end
   contract["Language Interface"]
   core["Core - Cli"]
@@ -22,6 +23,7 @@ flowchart LR
   end
   plugin["Claude Code Plugin"]
   adapters_node -->|AdapterContract| contract
+  adapters_ruby_package -->|AdapterContract| contract
   core -->|AdapterContract| contract
   editor -->|CoreApi| core
   plugin -->|CoreApi| core

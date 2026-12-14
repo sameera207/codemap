@@ -126,7 +126,8 @@ pnpm install:local     # install this checkout into ~/.codemap (the hooks use it
 | `packages/contract` | Language adapter schema and conformance suite |
 | `packages/plugin` | Claude Code plugin: architecture skill, hooks, commands |
 | `apps/editor` | Electron editor |
-| `adapters/node` | Reference Node adapter (Ruby, Elixir and Python adapters live in their own repos) |
+| `adapters/node` | Reference Node adapter |
+| `adapters/ruby` | Ruby/Rails adapter (Prism), shipped as the `codemap-adapter-ruby` gem and with Codemap installs |
 | `fixtures/` | Sample repos for end-to-end tests |
 
 To try the plugin from a checkout, run `/plugin marketplace add <path to your checkout>`, then
