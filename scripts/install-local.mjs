@@ -2,12 +2,13 @@
 // Install a pinned, last-known-good Codemap into ~/.codemap (or $CODEMAP_HOME):
 //   bin/codemap              the CLI the Claude Code hooks run
 //   adapters/node@<version>/    the Node adapter, in the global adapter cache (D15)
+//   adapters/ruby@<version>/    the Ruby adapter (runs on the machine's Ruby, with prism 1.0+)
 //   editor-path               where `codemap open` finds the editor checkout
 // It's a dev install (install.json source "local"): auto-update skips it.
 // Hooks run this copy, not the workspace build, so a broken edit to core can't break
 // the check that guards it. Re-run after changing core or the adapter.
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +31,14 @@ rmSync(adapterDir, { recursive: true, force: true });
 mkdirSync(adapterDir, { recursive: true });
 copyFileSync(join(repo, "adapters/node/bundle/adapter.mjs"), join(adapterDir, "adapter.mjs"));
 
+const rubyVersion = readFileSync(join(repo, "adapters/ruby/lib/codemap/adapter/ruby/version.rb"), "utf8").match(/VERSION = "([^"]+)"/)[1];
+const rubyDir = join(home, "adapters", `ruby@${rubyVersion}`);
+rmSync(rubyDir, { recursive: true, force: true });
+mkdirSync(join(rubyDir, "bin"), { recursive: true });
+cpSync(join(repo, "adapters/ruby/lib"), join(rubyDir, "lib"), { recursive: true });
+copyFileSync(join(repo, "adapters/ruby/exe/codemap-adapter-ruby"), join(rubyDir, "bin/codemap-adapter-ruby"));
+chmodSync(join(rubyDir, "bin/codemap-adapter-ruby"), 0o755);
+
 writeFileSync(join(home, "editor-path"), join(repo, "apps/editor") + "\n");
 // Marks this as a dev install: the auto-updater (plugin hook, editor) leaves it alone.
 const version = JSON.parse(readFileSync(join(repo, "packages/core/package.json"), "utf8")).version;
@@ -42,6 +51,7 @@ console.log(`
 Installed into ${home}
   CLI    ${join(bin, "codemap")}
   adapter  ${adapterDir}
+  adapter  ${rubyDir}
   editor ${join(repo, "apps/editor")}
 
 Put the CLI on your PATH (optional; the plugin hooks find it without this):

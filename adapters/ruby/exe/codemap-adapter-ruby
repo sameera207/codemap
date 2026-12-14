@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Works installed as a gem and unpacked into ~/.codemap/adapters/ruby@<version>/ (bin/ next to lib/).
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+require "codemap/adapter/ruby"
+
+exit Codemap::Adapter::Ruby::CLI.run(ARGV)

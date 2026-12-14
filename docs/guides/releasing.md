@@ -94,6 +94,7 @@ codemap-<version>-darwin-arm64/
   update.mjs                 installer/updater
   bin/codemap.mjs            CLI (one esbuild bundle)
   adapters/node@<v>/adapter.mjs
+  adapters/ruby@<v>/bin/codemap-adapter-ruby, lib/   runs on the machine's Ruby (prism 1.0+)
   editor/Codemap.app         Electron app (main bundled with esbuild, ad-hoc signed)
   plugin/                    one-plugin marketplace: .claude-plugin/marketplace.json + codemap/
 ```

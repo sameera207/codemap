@@ -231,7 +231,8 @@ function init(args: Args): number {
   const configPath = join(root, CONFIG_FILE);
   if (!existsSync(configPath)) {
     mkdirSync(join(root, STATE_DIR), { recursive: true });
-    const adapters = existsSync(join(root, "package.json")) ? ["node@^0.1"] : [];
+    // Adapters for the languages the repo shows (D15).
+    const adapters = [...(existsSync(join(root, "package.json")) ? ["node@^0.1"] : []), ...(existsSync(join(root, "Gemfile")) ? ["ruby@^0.1"] : [])];
     writeFileSync(
       configPath,
       `codemap: 1\nmap_root: docs/arch\nadapters:\n${adapters.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
