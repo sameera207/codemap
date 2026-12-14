@@ -30,7 +30,8 @@ flowchart LR
 - **Checks run as Claude works**: after every edit, and before it finishes. Claude never changes the map
   to make a check pass. It refactors, or asks you to approve the map change.
 - **The editor** (`codemap open`) shows the map as a live canvas: components, the files they cover,
-  their connections and any violations.
+  their connections and any violations. Its **Live changes** list shows files as they're written, by
+  any Claude session, with the component each one landed in.
 
 ## Planning new work
 
@@ -72,8 +73,8 @@ curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/instal
 echo 'export PATH="$HOME/.codemap/bin:$PATH"' >> ~/.zshrc
 ```
 
-This installs the CLI, the editor, the Node adapter and the Claude Code plugin into `~/.codemap`, and
-keeps them up to date. Start a new Claude Code session to load the plugin.
+This installs the CLI, the editor, the Node and Ruby adapters and the Claude Code plugin into
+`~/.codemap`, and keeps them up to date. Start a new Claude Code session to load the plugin.
 
 ## Use it in a repo
 
@@ -97,6 +98,33 @@ In Claude Code:
 Useful CLI commands: `codemap brief [component]` (what Claude reads), `codemap which <file>` (which
 component owns a file), `codemap render` (regenerate the diagrams in the map), `codemap --help` for
 the rest.
+
+## Languages
+
+Checks read your code through a language **adapter**. `codemap init` picks them from the repo and pins
+them in `.codemap/config.yaml`; a repo can use several.
+
+| Language | Picked when the repo has | What it follows |
+|---|---|---|
+| Node / TypeScript | `package.json` | imports, `require()`, dynamic `import()`, re-exports |
+| Ruby / Rails | `Gemfile` | constant references (resolved like Ruby and Zeitwerk do), Rails associations, `require` |
+
+The Ruby adapter runs on your Ruby and needs prism 1.0+ (`gem install prism` on Ruby 3.3). It comes
+with the install above, and is also a gem for projects that pin tools in their Gemfile:
+
+```ruby
+group :development do
+  gem "codemap-adapter-ruby", require: false
+end
+```
+
+```yaml
+# .codemap/config.yaml
+adapters:
+  - { name: ruby, command: "bundle exec codemap-adapter-ruby" }
+```
+
+See [adapters/ruby](adapters/ruby/README.md) for what it reports.
 
 ## Learn more
 
