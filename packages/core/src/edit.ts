@@ -475,6 +475,13 @@ export function checkNewComponentId(root: string, id: string): string | undefine
 
 /** Create `<mapRoot>/<id>/<name>.md`, then re-render the map. Returns the files written. */
 export function createComponent(root: string, spec: NewComponent): string[] {
+  const file = writeNewComponent(root, spec);
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  return [...new Set([file, ...writeRendered(root, renderMap(root, map))])];
+}
+
+/** Write a new component's file (with `lines`, if given) without re-rendering. Returns the file written. */
+function writeNewComponent(root: string, spec: NewComponent, outLines: { to: string }[] = []): string {
   const problem = checkNewComponentId(root, spec.id);
   if (problem) throw new Error(problem);
   const label = oneLine("label", spec.label);
@@ -501,14 +508,56 @@ export function createComponent(root: string, spec: NewComponent): string[] {
   if (goal) lines.push(goal.includes("\n") ? `goal: |\n${goal.split("\n").map((l) => (l ? `  ${l}` : "")).join("\n")}` : `goal: ${scalar(goal)}`);
   lines.push(`kind: ${kind}`);
   lines.push(covers.length ? "covers:" : "covers: []", ...covers.map((c) => `  - ${JSON.stringify(c)}`));
+  if (outLines.length) lines.push("lines:", ...outLines.map((l) => `  - { to: ${l.to} }`));
   lines.push("---", "", `# ${label}`, "");
 
   const config = loadConfig(root);
   const file = posix.join(config.mapRoot, spec.id, `${basename(spec.id)}.md`);
   mkdirSync(join(root, config.mapRoot, spec.id), { recursive: true });
   writeFileSync(join(root, file), lines.join("\n"));
-  const { map } = loadMap(root, config.mapRoot);
-  return [...new Set([file, ...writeRendered(root, renderMap(root, map))])];
+  return file;
+}
+
+/**
+ * A described grouping to write (D21): nested components of `parent` with their covers, and the lines between
+ * them the code needs (from `tryGrouping`, never chosen by hand). A `GroupingResult` fits as is.
+ */
+export interface GroupingToWrite {
+  parent: string;
+  groups: { id: string; label: string; description?: string; covers: string[] }[];
+  lines: { from: string; to: string }[];
+}
+
+/**
+ * Write a described grouping: one module per group, each with its lines, then re-render once. Every ID is
+ * checked before anything is written. `description` fills in the parent's description. Returns the files written.
+ */
+export function writeGrouping(root: string, grouping: GroupingToWrite, opts: { description?: string } = {}): string[] {
+  const { parent, groups } = grouping;
+  if (!groups.length) throw new Error("no nested components to write");
+  const ids = new Set<string>();
+  for (const g of groups) {
+    if (posix.dirname(g.id) !== parent) throw new Error(`${g.id} is not directly inside ${parent}`);
+    if (ids.has(g.id)) throw new Error(`${g.id} is there twice`);
+    ids.add(g.id);
+    const problem = checkNewComponentId(root, g.id);
+    if (problem) throw new Error(problem);
+    if (!g.label?.trim()) throw new Error(`${g.id} has no label`);
+    if (!g.covers.length) throw new Error(`${g.id} has no covers`);
+  }
+  for (const l of grouping.lines) {
+    if (!ids.has(l.from) || !ids.has(l.to)) throw new Error(`line ${l.from} → ${l.to} is not between the new components`);
+  }
+  const files = groups.map((g) =>
+    writeNewComponent(
+      root,
+      { id: g.id, label: g.label, kind: "module", ...(g.description ? { description: g.description } : {}), covers: g.covers },
+      grouping.lines.filter((l) => l.from === g.id).sort((a, b) => a.to.localeCompare(b.to)),
+    ),
+  );
+  if (opts.description?.trim()) files.push(...updateComponent(root, parent, { description: opts.description }));
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  return [...new Set([...files, ...writeRendered(root, renderMap(root, map))])];
 }
 
 /**

@@ -14,6 +14,14 @@ export const EDITOR_WAITING_FILE = `${STATE_DIR}/pending/waiting.json`;
 /** Written by the editor's Done button (`{ change }`): ends the wait. Gitignored. */
 export const EDITOR_DONE_FILE = `${STATE_DIR}/pending/done.json`;
 
+/**
+ * A proposal of nested components for the editor to show (`codemap open --describe <component> [--grouping <file>]`):
+ * `{ component, groups?, description?, pid?, at }`. `pid` is the `--wait` process, if any. Gitignored.
+ */
+export const EDITOR_DESCRIBE_FILE = `${STATE_DIR}/pending/describe.json`;
+/** Written by the editor when a describe proposal is written or dismissed (`{ component, outcome, groups?, lines? }`). Gitignored. */
+export const EDITOR_DESCRIBED_FILE = `${STATE_DIR}/pending/described.json`;
+
 /** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {
   let dir = resolve(start);

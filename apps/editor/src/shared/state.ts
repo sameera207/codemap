@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, CodebaseSpec, CoverPreview, DeletePlan, LineRef, NoteEdit } from "@codemap/core";
+import type { Analysis, ComponentKind, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -18,6 +18,24 @@ export interface EditorState {
    * `stalled`: the wait has stopped (e.g. timed out), so after Done the engineer types "continue" in Claude Code.
    */
   waiting?: { change: string; stalled: boolean };
+  /**
+   * A component to describe as nested components (`codemap open --describe <component>`), with Claude's proposal if
+   * it sent one. `waiting`: a Claude session waits for it to be written or dismissed; `stalled`: that wait has stopped.
+   * `at` tells a new request from an old one.
+   */
+  describe?: { component: string; groups?: GroupSpec[]; description?: string; waiting: boolean; stalled: boolean; at: number };
+}
+
+/**
+ * A nested component in the Describe dialog: its files, or (while they're as proposed) the proposal's covers.
+ * `id` is `<parent>/<name>`.
+ */
+export interface DescribeGroup {
+  id: string;
+  label: string;
+  description?: string;
+  files?: string[];
+  covers?: string[];
 }
 
 export interface ComponentEdit {
@@ -103,6 +121,14 @@ export interface CodemapBridge {
    * with it (`drop`: it's no longer wanted).
    */
   removeGoal(componentId: string, goalId: string, lines?: "keep" | "drop"): Promise<void>;
+  /** How a component's own code is organised today: references, hubs, loops, layers, entry points, tests. */
+  componentStructure(id: string): Promise<ComponentStructure>;
+  /** What these nested components would take and the lines the code needs between them; nothing changes. */
+  tryGrouping(parent: string, groups: DescribeGroup[]): Promise<GroupingResult>;
+  /** Write the nested components with the lines the code needs (checked again first); `description` fills in the parent's. */
+  writeGrouping(parent: string, groups: DescribeGroup[], description?: string): Promise<void>;
+  /** Drop a describe proposal without writing it (a waiting Claude session hears it was dismissed). */
+  dismissDescribe(component: string): Promise<void>;
   /** What deleting a component would remove; nothing changes. */
   planDeleteComponent(id: string): Promise<DeletePlan>;
   /** Delete a component's map folder and lines to it; its source files stay and become unmapped. */

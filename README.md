@@ -92,6 +92,7 @@ In Claude Code:
 | `/codemap:open [change]` | Open the editor, optionally on a change |
 | `/codemap:check` | Run the checks and explain any violations |
 | `/codemap:build <component>` | Build a planned component, a goal (`component#goal`) or several together |
+| `/codemap:describe <component>` | Propose nested components for how a component's code is organised today; review, adjust and write them in chat or in the editor's Describe dialog |
 
 Useful CLI commands: `codemap brief [component]` (what Claude reads), `codemap which <file>` (which
 component owns a file), `codemap render` (regenerate the diagrams in the map), `codemap --help` for

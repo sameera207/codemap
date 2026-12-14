@@ -5,14 +5,15 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
-import { createChange, editNote, finishChange, updateChange, type NoteEdit } from "./edit.js";
+import { createChange, editNote, finishChange, updateChange, writeGrouping, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
-import { CONFIG_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
+import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { changedFiles, toPosix } from "./files.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
 import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
 import { analyze, whichComponent, type Analysis } from "./analyze.js";
+import { componentStructure, FOLDER_VIEW_OVER, folderView, groupingBrief, groupingClean, structureBrief, tryGrouping, type GroupSpec } from "./structure.js";
 import type { ChangeNoteKind, Finding } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -40,6 +41,15 @@ Commands:
     --change <id>      a change's whole design: its diagram and every goal with what it needs,
                        self-contained (for a planner to slice, or an agent with no other context);
                        --format json
+    --internal         inside one component: how its files reference each other today, hubs, loops,
+                       entry points and tests (runs the adapters); --format json
+    --depth <n|files>  with --internal: roll files up into the folders n levels below the folder they
+                       share (by default past 60 code files, at 1), or list every file
+    --grouping <file>  with --internal: try nested components from a JSON file
+                       ([{ id, label, description?, covers }]): the files each takes, what stays,
+                       overlaps, and the lines the code needs; exit 1 unless it writes cleanly
+    --write            with --grouping: write the nested components and their lines if it's clean
+                       (--description <text> fills in the component's own description)
   change             Changes: designs spanning components, from design until their last goal is built
     list               list changes (id, title, goals); --format json
     new <id> --title <title> [--body-file <file>] [--source <url or path>]
@@ -62,8 +72,13 @@ Commands:
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo (or bring it forward if it's open)
     --change <id>      open on a change, with its notes and goals
+    --describe <component>
+                       open the Describe dialog for a component: group its files into nested
+                       components, with the lines the code needs; --grouping <file> loads a proposal
+                       (as for brief --internal), --description <text> a description for the component
     --wait             with --change: keep running until the engineer clicks Done or closes the
-                       editor, then print what changed in the design (for Claude to review)
+                       editor, then print what changed in the design (for Claude to review);
+                       with --describe: until the grouping is written or dismissed, then print what was written
   update             Install the latest Codemap release if it's newer (CLI, editor, plugin)
     --check            only report the installed and latest versions
 
@@ -77,7 +92,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about"]);
+const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -264,8 +279,15 @@ async function open(args: Args): Promise<number> {
   const root = repoRoot(args);
   const changeId = flag(args, "change");
   const wait = args.flags.has("wait");
+  if (args.flags.has("describe")) {
+    if (changeId) {
+      console.error("codemap: --describe and --change can't be used together");
+      return 2;
+    }
+    return openDescribe(args, root, wait);
+  }
   if (wait && !changeId) {
-    console.error("codemap: --wait needs --change <id>");
+    console.error("codemap: --wait needs --change <id> or --describe <component>");
     return 2;
   }
   if (changeId) {
@@ -305,6 +327,130 @@ async function open(args: Args): Promise<number> {
     return 0;
   }
   return waitForDesign(root, changeId!, before!);
+}
+
+/** Start the editor on this repo, or say it isn't installed. */
+function launchEditor(root: string, extra: string[] = []): boolean {
+  const editor = editorCommand(root);
+  if (!editor) {
+    console.error(
+      "codemap: editor not installed. Install a release (see docs/releasing.md), run `pnpm install:local` in the Codemap checkout, or set CODEMAP_EDITOR.",
+    );
+    return false;
+  }
+  spawn(editor.cmd, [...editor.args, ...extra], { detached: true, stdio: "ignore" }).unref();
+  return true;
+}
+
+/** A grouping file: `[{ id, label, description?, covers }]`, or `{ groups, description? }`. */
+function readGroupingFile(path: string): { groups: GroupSpec[]; description?: string } {
+  const parsed = JSON.parse(readFileSync(isAbsolute(path) ? path : resolve(process.cwd(), path), "utf8"));
+  const groups = Array.isArray(parsed) ? parsed : parsed?.groups;
+  if (!Array.isArray(groups)) throw new Error("expected a list of { id, label, description?, covers }");
+  return { groups, ...(typeof parsed?.description === "string" ? { description: parsed.description } : {}) };
+}
+
+/**
+ * `codemap open --describe <component> [--grouping <file>] [--description <text>] [--wait]`: hand a proposal of
+ * nested components to the editor (D18's file bridge). The engineer adjusts it there and writes or dismisses it.
+ */
+async function openDescribe(args: Args, root: string, wait: boolean): Promise<number> {
+  const ref = flag(args, "describe");
+  const { map } = loadMap(root, loadConfig(root).mapRoot);
+  const component = ref ? findComponent(map, ref) : undefined;
+  if (!component) {
+    console.error(`codemap: --describe needs a component${ref ? `; no component ${ref}` : ""}. Components: ${map.components.map((b) => b.id).join(", ")}`);
+    return 2;
+  }
+  let proposal: { groups: GroupSpec[]; description?: string } | undefined;
+  const grouping = flag(args, "grouping");
+  if (grouping) {
+    try {
+      proposal = readGroupingFile(grouping);
+    } catch (e) {
+      console.error(`codemap: can't read ${grouping}: ${(e as Error).message}`);
+      return 2;
+    }
+  }
+  const description = flag(args, "description") ?? proposal?.description;
+  rmSync(join(root, EDITOR_DESCRIBED_FILE), { force: true });
+  writePending(root, EDITOR_DESCRIBE_FILE, {
+    component: component.id,
+    ...(proposal ? { groups: proposal.groups } : {}),
+    ...(description ? { description } : {}),
+    ...(wait ? { pid: process.pid } : {}),
+    at: Date.now(),
+  });
+  // An editor already open on this repo picks the describe file up itself.
+  const running = editorRunning(root);
+  if (!running && !launchEditor(root)) {
+    rmSync(join(root, EDITOR_DESCRIBE_FILE), { force: true });
+    return 2;
+  }
+  const what = proposal ? `a proposal of ${proposal.groups.length} nested component${proposal.groups.length === 1 ? "" : "s"}` : "the Describe dialog";
+  if (!wait) {
+    console.log(`${running ? "sent" : "opened the editor with"} ${what} for ${component.id}`);
+    return 0;
+  }
+  return waitForDescribe(root, component.id);
+}
+
+interface Described {
+  component: string;
+  outcome: "written" | "dismissed";
+  groups?: { id: string; label: string; description?: string; covers: string[] }[];
+  lines?: { from: string; to: string; count?: number }[];
+  description?: string;
+}
+
+/** What the engineer did with a describe proposal, for Claude to report. */
+function describedSummary(d: Described): string {
+  if (d.outcome === "dismissed") return `The engineer dismissed the grouping for ${d.component}: nothing was written.\n`;
+  const out = [`The engineer wrote ${d.groups?.length ?? 0} nested component${d.groups?.length === 1 ? "" : "s"} in ${d.component}:`, ""];
+  for (const g of d.groups ?? []) {
+    out.push(`- **${g.label}** \`${g.id}\`${g.description ? ` — ${g.description}` : ""}`, `  covers: ${g.covers.map((c) => `\`${c}\``).join(", ")}`);
+  }
+  out.push("", "Lines (from the code):");
+  if (!d.lines?.length) out.push("- none");
+  for (const l of d.lines ?? []) out.push(`- ${l.from} → ${l.to}${l.count ? ` (${l.count} reference${l.count === 1 ? "" : "s"})` : ""}`);
+  if (d.description) out.push("", `Description of ${d.component}: ${d.description}`);
+  out.push("", "Run `codemap check` to confirm it's clean.");
+  return out.join("\n") + "\n";
+}
+
+/** Wait until the engineer writes or dismisses the grouping (the editor writes the described file) or closes the editor. */
+async function waitForDescribe(root: string, component: string): Promise<number> {
+  // Stopped from outside (e.g. a timeout): keep the proposal. The editor sees this process is gone and tells the
+  // engineer to type "continue" in Claude Code once they've written or dismissed it.
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(sig, () => process.exit(130));
+  console.log(
+    `waiting on the grouping for ${component}: write or dismiss it in the editor, or close it.\n` +
+      `If this wait stops first, finish in the editor and type "continue" in Claude Code; then run \`codemap brief ${component}\` to see what was written.`,
+  );
+  let seen = false;
+  const started = Date.now();
+  for (;;) {
+    await sleep(500);
+    const path = join(root, EDITOR_DESCRIBED_FILE);
+    if (existsSync(path)) {
+      let d: Described;
+      try {
+        d = JSON.parse(readFileSync(path, "utf8")) as Described;
+      } catch {
+        continue; // half-written: read it next time
+      }
+      if (d.component !== component) continue;
+      rmSync(path, { force: true });
+      process.stdout.write(describedSummary(d));
+      return 0;
+    }
+    if (editorRunning(root)) seen = true;
+    else if (seen || Date.now() - started > EDITOR_START_MS) {
+      rmSync(join(root, EDITOR_DESCRIBE_FILE), { force: true });
+      console.log(seen ? `The editor was closed without writing the grouping for ${component}. Nothing was written; continue in chat.` : "codemap: the editor didn't start; continue in chat");
+      return seen ? 0 : 2;
+    }
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -427,6 +573,7 @@ async function brief(args: Args): Promise<number> {
     return 0;
   }
   const ref = args.positional[0];
+  if (args.flags.has("internal")) return internalBrief(args, root, ref);
   let text: string;
   if (ref) {
     // `<component>#<goal>`: the brief for building that open goal.
@@ -451,6 +598,72 @@ async function brief(args: Args): Promise<number> {
     writeFileSync(path, text);
     console.log(`wrote ${path}`);
   } else process.stdout.write(text);
+  return 0;
+}
+
+/** `codemap brief <component> --internal [--grouping <file>]`: structure inside one component, from the code. */
+async function internalBrief(args: Args, root: string, ref: string | undefined): Promise<number> {
+  if (!ref) {
+    console.error("codemap: --internal needs a component: codemap brief <component> --internal");
+    return 2;
+  }
+  const analysis = await analyze(root);
+  const component = findComponent(analysis.map, ref);
+  if (!component) {
+    console.error(`codemap: no component ${ref}. Components: ${analysis.map.components.map((b) => b.id).join(", ")}`);
+    return 2;
+  }
+  if (!analysis.adapters.some((a) => a.describe?.commands.includes("edges"))) {
+    console.error("codemap: no adapter could report references, so there's nothing to describe. Run `codemap check` for details.");
+    return 2;
+  }
+  const json = flag(args, "format") === "json";
+  const grouping = flag(args, "grouping");
+  if (grouping) {
+    let proposal: { groups: GroupSpec[]; description?: string };
+    try {
+      proposal = readGroupingFile(grouping);
+    } catch (e) {
+      console.error(`codemap: can't read ${grouping}: ${(e as Error).message}`);
+      return 2;
+    }
+    const result = tryGrouping(analysis, component.id, proposal.groups);
+    const clean = groupingClean(result);
+    if (args.flags.has("write")) {
+      if (!clean) {
+        process.stdout.write(groupingBrief(result));
+        console.error("codemap: not written: the grouping isn't clean (see above)");
+        return 1;
+      }
+      const written = writeGrouping(root, result, { description: flag(args, "description") ?? proposal.description });
+      // A proposal waiting in the editor for this component is settled now.
+      try {
+        if ((JSON.parse(readFileSync(join(root, EDITOR_DESCRIBE_FILE), "utf8")) as { component?: string }).component === component.id) {
+          rmSync(join(root, EDITOR_DESCRIBE_FILE), { force: true });
+        }
+      } catch {
+        // no proposal waiting
+      }
+      for (const f of written) console.log(`wrote ${f}`);
+      return 0;
+    }
+    process.stdout.write(json ? JSON.stringify(result, null, 2) + "\n" : groupingBrief(result));
+    return clean ? 0 : 1;
+  }
+  const depthFlag = flag(args, "depth");
+  let depth: number | "files" | undefined;
+  if (depthFlag !== undefined) {
+    depth = depthFlag === "files" ? "files" : Number(depthFlag);
+    if (depth !== "files" && !(Number.isInteger(depth) && depth >= 1)) {
+      console.error("codemap: --depth is a whole number of folder levels (1 or more), or `files`");
+      return 2;
+    }
+  }
+  const structure = componentStructure(analysis, component.id);
+  if (json) {
+    const view = depth === undefined ? (structure.files.length > FOLDER_VIEW_OVER ? 1 : undefined) : depth === "files" ? undefined : depth;
+    process.stdout.write(JSON.stringify(view ? { ...structure, folderView: folderView(structure, view) } : structure, null, 2) + "\n");
+  } else process.stdout.write(structureBrief(structure, { depth }));
   return 0;
 }
 

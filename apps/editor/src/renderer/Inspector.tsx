@@ -10,6 +10,8 @@ import { changeScope, codebaseColor, covers, isCross, isExternal, isPlanned, isT
 interface Props {
   onNewComponent(seed: NewComponentSeed): void;
   onDelete(id: string): void;
+  /** Open the Describe dialog: group a component's files into nested components. */
+  onDescribe(id: string): void;
   editing: boolean;
   setEditing(v: boolean): void;
   state: EditorState;
@@ -597,9 +599,11 @@ function ComponentInspector({
   setEditing,
   onNewComponent,
   onDelete,
+  onDescribe,
 }: {
   onNewComponent(seed: NewComponentSeed): void;
   onDelete(id: string): void;
+  onDescribe(id: string): void;
   state: EditorState;
   analysis: Analysis;
   id: string;
@@ -715,9 +719,28 @@ function ComponentInspector({
                 </ul>
               </>
             )}
-            <button className="button button-quiet nested-button" onClick={() => onNewComponent({ parent: id })}>
-              + Nested component inside {component.label}
-            </button>
+            {state.describe?.component === id && (
+              <div className="describe-pending">
+                <span>{state.describe.groups ? "Claude proposed nested components for this component." : "Describe was asked for this component."}</span>
+                <button className="button" onClick={() => onDescribe(id)}>
+                  Review
+                </button>
+              </div>
+            )}
+            <div className="nested-actions">
+              <button className="button button-quiet nested-button" onClick={() => onNewComponent({ parent: id })}>
+                + Nested component inside {component.label}
+              </button>
+              {component.status !== "planned" && !externalName && files.length > 1 && (
+                <button
+                  className="button button-quiet nested-button"
+                  onClick={() => onDescribe(id)}
+                  title="Group the files it has today into nested components, with the lines the code needs"
+                >
+                  Describe structure…
+                </button>
+              )}
+            </div>
             <div className="label">Lines</div>
             {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
             <ul className="lines">
@@ -1293,11 +1316,11 @@ function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analys
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewComponent, onDelete }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
-      {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} />}
+      {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (

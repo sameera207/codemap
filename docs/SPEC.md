@@ -551,6 +551,14 @@ codemap approve <Port>    # bump version + update ports.lock
 codemap baseline          # freeze current violations
 codemap plan              # print/emit the pending change plan
 codemap adapters install    # install adapters listed in config
+codemap brief <c> --internal [--depth <n|files>] [--grouping <file> [--write]]
+                          # structure inside a component from its references (hubs, loops, layers,
+                          # entry points, tests), by folder past 60 code files (--depth to change);
+                          # with a grouping, what nested components would take
+                          # and the lines the code needs; --write writes it if it's clean
+codemap open --describe <c> [--grouping <file>] [--wait]
+                          # the editor's Describe dialog on a component, with a proposal if given;
+                          # --wait until the engineer writes or dismisses it, then print what was written
 ```
 
 ### 9.2 `@codemap/plugin` (Claude Code plugin)
@@ -565,7 +573,8 @@ codemap adapters install    # install adapters listed in config
   with `codemap brief <component>` as the work reaches them, never the whole map by default. The `Stop` hook also hands back changed files no component covers,
   with where each component's code lives, so they're moved into place before the work ends. Any planning skill (e.g. an epic planner) gets the
   architecture this way, and `codemap brief <component>` can be handed to it directly.
-- **Commands:** `/codemap open`, `/codemap check`, `/codemap plan`, `/codemap init`.
+- **Commands:** `/codemap open`, `/codemap check`, `/codemap plan`, `/codemap init`, `/codemap:describe
+  <component>` (proposes nested components for the structure the code already has; D21).
 - **MCP server (optional):** `which_component(file)`, `get_port(name)`, `list_lines(component)`,
   `check(files)` — lets the agent query the map instead of reading YAML.
 
