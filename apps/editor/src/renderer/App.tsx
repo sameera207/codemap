@@ -86,7 +86,7 @@ function Editor({ state }: { state: EditorState }) {
     localStorage.setItem(LIBRARY_USE_KEY, v ? "1" : "0");
     setShowLibraryUseRaw(v);
   }, []);
-  const graph = useMemo(() => buildGraph(state, { showLibraryUse }), [state.analysis, state.layout, showLibraryUse]);
+  const graph = useMemo(() => buildGraph(state, { showLibraryUse }), [state.analysis, state.layout, state.changes, showLibraryUse]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ComponentNodeData>>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
@@ -250,6 +250,7 @@ function Editor({ state }: { state: EditorState }) {
       </header>
       <Sidebar
         analysis={analysis}
+        changes={state.changes ?? []}
         selection={selection}
         onSelect={select}
         onNewComponent={() => setCreating({})}

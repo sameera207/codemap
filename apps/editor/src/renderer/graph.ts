@@ -37,6 +37,8 @@ export interface ComponentNodeData extends Record<string, unknown> {
   group: boolean;
   /** For a library: the components whose code uses it without a declared line. */
   usedBy?: string[];
+  /** Files in the Live changes list that it (or a component inside it) owns, and when the latest changed. */
+  changed?: { count: number; at: number };
 }
 
 export interface LineEdgeData extends Record<string, unknown> {
@@ -247,6 +249,10 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
 
   const usedBy = (id: string) => [...new Set(a.observed.filter((o) => isWithin(id, o.to) && isLibraryUse(lines, o)).map((o) => o.from))].sort();
   const count = (id: string, severity: string) => a.findings.filter((f) => f.component === id && f.severity === severity).length;
+  const changed = (id: string) => {
+    const mine = (state.changes ?? []).filter((c) => c.component && isWithin(id, c.component));
+    return mine.length ? { changed: { count: mine.length, at: Math.max(...mine.map((c) => c.at)) } } : {};
+  };
   // Parents must come before their children for React Flow sub-flows.
   const depth = (b: Component) => b.id.split("/").length;
   const nodes: Node<ComponentNodeData>[] = [...components]
@@ -270,6 +276,7 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
           group,
           external: isExternal(a.map.codebases, component),
           ...(component.kind === "library" ? { usedBy: usedBy(component.id) } : {}),
+          ...changed(component.id),
           // Badge top-level components only; nested ones sit inside the badged component.
           ...(component.codebase && !component.parent && isExternal(a.map.codebases, component)
             ? { codebase: { name: a.map.codebases.find((c) => c.id === component.codebase)?.name ?? component.codebase, color: codebaseColor(a.map.codebases, component.codebase)! } }

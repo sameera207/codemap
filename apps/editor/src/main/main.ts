@@ -52,11 +52,14 @@ import {
   listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
+import { ownerIndex, recordChanges, type Snapshot } from "./changes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Changes under these never affect the map or checks.
 const IGNORED = /(^|\/)(\.git|node_modules|dist|bundle|\.turbo|out)(\/|$)/;
 const DEBOUNCE_MS = 300;
+// While files keep changing (Claude building, say), re-check at most this often.
+const REFRESH_EVERY_MS = 5000;
 
 let win: BrowserWindow | undefined;
 let watcher: FSWatcher | undefined;
@@ -232,10 +235,9 @@ function readLayout(root: string): EditorState["layout"] {
   }
 }
 
-function coverStats(root: string): EditorState["coverStats"] {
+function coverStats(root: string, files: string[]): EditorState["coverStats"] {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
-  const files = listRepoFiles(root);
   return Object.fromEntries(
     map.components.map((b) => [
       b.id,
@@ -253,6 +255,29 @@ function send(): void {
 
 let running = false;
 let rerun = false;
+let lastRunAt = 0;
+let refreshTimer: NodeJS.Timeout | undefined;
+// Paths the watcher saw change since the last run (path → when), and the repo as the last run saw it.
+let touched = new Map<string, number>();
+let known: Snapshot | undefined;
+
+/** Refresh soon after the first change, then at most every REFRESH_EVERY_MS while changes keep coming. */
+function scheduleRefresh(): void {
+  if (refreshTimer) return;
+  const delay = Math.max(DEBOUNCE_MS, lastRunAt + REFRESH_EVERY_MS - Date.now());
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    void refresh();
+  }, delay);
+}
+
+/** Reset change tracking (a map was opened). */
+function resetChanges(): void {
+  clearTimeout(refreshTimer);
+  refreshTimer = undefined;
+  touched = new Map();
+  known = undefined;
+}
 
 /** Run checks and push the result; coalesces bursts of file changes into one run. */
 async function refresh(): Promise<void> {
@@ -262,12 +287,22 @@ async function refresh(): Promise<void> {
     return;
   }
   running = true;
+  lastRunAt = Date.now();
+  clearTimeout(refreshTimer);
+  refreshTimer = undefined;
+  const seen = touched;
+  touched = new Map();
   state = { ...state, running: true };
   send();
   const root = state.root;
   try {
     const analysis = await analyze(root);
-    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe };
+    const files = listRepoFiles(root);
+    const after: Snapshot = { files: new Set(files), owner: ownerIndex(analysis.filesByComponent), unmapped: new Set(analysis.unmapped), mapRoot: analysis.config.mapRoot };
+    // The first run after opening has nothing to compare against, so it records nothing.
+    const changes = known && seen.size ? recordChanges(state.changes ?? [], seen, known, after) : (state.changes ?? []);
+    known = after;
+    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -290,7 +325,6 @@ async function screenshot(path: string): Promise<void> {
 
 function watchRepo(root: string): void {
   watcher?.close();
-  let timer: NodeJS.Timeout | undefined;
   watcher = watch(root, { recursive: true }, (_event, file) => {
     if (file && IGNORED.test(file.toString())) return;
     const name = file?.toString().split("\\").join("/");
@@ -298,8 +332,8 @@ function watchRepo(root: string): void {
     if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE || name === EDITOR_DESCRIBED_FILE) return;
     if (name === EDITOR_WAITING_FILE) return updateWaiting(root);
     if (name === EDITOR_DESCRIBE_FILE) return updateDescribe(root);
-    clearTimeout(timer);
-    timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
+    if (name) touched.set(name, Date.now());
+    scheduleRefresh();
   });
 }
 
@@ -310,7 +344,8 @@ function openRepo(dir: string): boolean {
     return false;
   }
   if (state?.root !== root) releaseRepo(state?.root);
-  state = { root, coverStats: {}, layout: {}, ranAt: 0, running: false };
+  state = { root, coverStats: {}, layout: {}, ranAt: 0, running: false, changes: [] };
+  resetChanges();
   claimRepo(root);
   rmSync(join(root, EDITOR_FOCUS_FILE), { force: true });
   rememberMap(root);
@@ -372,6 +407,11 @@ async function createWindow(): Promise<void> {
 
 ipcMain.on("codemap:ready", send);
 ipcMain.handle("codemap:refresh", () => refresh());
+ipcMain.handle("codemap:clear-changes", () => {
+  if (!state) return;
+  state = { ...state, changes: [] };
+  send();
+});
 ipcMain.handle("codemap:open-repo", () => pickRepo());
 ipcMain.handle("codemap:recent-maps", () => readRecent());
 ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));

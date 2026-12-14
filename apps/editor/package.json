@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.json && vite build --logLevel warn",
     "start": "electron .",
-    "package:app": "node scripts/package-app.mjs"
+    "package:app": "node scripts/package-app.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@codemap/core": "workspace:^",
@@ -23,7 +24,8 @@
     "@vitejs/plugin-react": "^4",
     "electron": "^33",
     "vite": "^5",
-    "esbuild": "^0.24"
+    "esbuild": "^0.24",
+    "vitest": "^2"
   },
   "private": true
 }

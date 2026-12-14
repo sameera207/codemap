@@ -2,9 +2,13 @@ import { useEffect, useState, type DragEvent } from "react";
 import type { Analysis, Component, Codebase } from "@codemap/core";
 import { changeScope, codebaseColor, isExternal } from "./graph";
 import type { Selection } from "./App";
+import type { FileChange } from "../shared/state";
+import { LiveChanges } from "./LiveChanges";
 
 interface Props {
   analysis: Analysis;
+  /** The Live changes list, newest first. */
+  changes: FileChange[];
   selection: Selection | undefined;
   onSelect(sel: Selection): void;
   onNewComponent(): void;
@@ -88,7 +92,7 @@ function NewChangeForm({ onCreated, onCancel }: { onCreated(id: string): void; o
   );
 }
 
-export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved, onCodebase }: Props) {
+export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
   const [newChange, setNewChange] = useState(false);
   const [dragging, setDragging] = useState<string>();
@@ -169,6 +173,7 @@ export function Sidebar({ analysis, selection, onSelect, onNewComponent, onMoved
 
   return (
     <aside className="sidebar">
+      <LiveChanges analysis={analysis} changes={changes} selection={selection} onSelect={onSelect} />
       <div className={`section-title section-row ${over === "" ? "drop-target" : ""}`} {...dropProps("")}>
         <span>Components</span>
         <button className="icon-button" onClick={onNewComponent} title="New component">

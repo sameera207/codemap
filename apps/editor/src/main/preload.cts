@@ -9,6 +9,7 @@ const bridge: CodemapBridge = {
     return () => ipcRenderer.off("codemap:state", listener);
   },
   refresh: () => ipcRenderer.invoke("codemap:refresh"),
+  clearChanges: () => ipcRenderer.invoke("codemap:clear-changes"),
   openRepo: () => ipcRenderer.invoke("codemap:open-repo"),
   recentMaps: () => ipcRenderer.invoke("codemap:recent-maps"),
   openMap: (root) => ipcRenderer.invoke("codemap:open-map", root),
