@@ -1,6 +1,6 @@
 # Codemap
 
-**Map your codebase. Mark where the dragons are.**
+**An architecture map that Claude Code works within.**
 
 Codemap keeps an architecture map next to your code and holds Claude Code to it. The map says which
 parts of the system exist, where each one's code lives, and what each may depend on. Claude reads the
@@ -65,13 +65,10 @@ flowchart LR
 
 ## Install
 
-You need macOS on Apple Silicon, Node 20+, and the GitHub CLI signed in to an account that can read
-this repo (it's private).
+You need macOS on Apple Silicon and Node 20+ (`brew install node`).
 
 ```sh
-brew install gh node          # if you don't have them
-gh auth login
-gh release download --repo sameera207/codemap --pattern install.sh --output - | sh
+curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/install.sh | sh
 echo 'export PATH="$HOME/.codemap/bin:$PATH"' >> ~/.zshrc
 ```
 
@@ -113,6 +110,8 @@ the rest.
 Requires Node 20+ and pnpm 9.
 
 ```sh
+git clone https://github.com/sameera207/codemap.git
+cd codemap
 pnpm install
 pnpm build
 pnpm test
@@ -129,6 +128,10 @@ pnpm install:local     # install this checkout into ~/.codemap (the hooks use it
 | `adapters/node` | Reference Node adapter (Ruby, Elixir and Python adapters live in their own repos) |
 | `fixtures/` | Sample repos for end-to-end tests |
 
-To try the plugin from a checkout, run `/plugin marketplace add ~/workspace/codemap`, then
+To try the plugin from a checkout, run `/plugin marketplace add <path to your checkout>`, then
 `/plugin install codemap@codemap`. Releases are covered in the
 [releasing guide](docs/guides/releasing.md).
+
+## License
+
+[MIT](LICENSE)

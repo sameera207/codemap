@@ -13,5 +13,5 @@ types "continue" and `codemap change summary <id>` reports the round.) The edito
 and updates live as files change.
 
 If the command reports that the editor isn't installed, tell the user to install a release
-(`gh release download --repo sameera207/codemap --pattern install.sh --output - | sh`), or to run
+(`curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/install.sh | sh`), or to run
 `pnpm install:local` in their Codemap checkout.

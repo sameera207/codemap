@@ -2,7 +2,7 @@
 // Build the release package for this machine: `node scripts/release/package.mjs` (after `pnpm build`).
 // Writes to out/release/:
 //   codemap-<version>-<platform>.tar.gz   CLI, Node adapter, Codemap.app, plugin and updater
-//   install.sh                            first-time installer (downloads the latest package via gh)
+//   install.sh                            first-time installer (downloads the latest package with curl)
 //   latest.json                           { version, assets } so the folder works as CODEMAP_RELEASE_DIR
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
