@@ -12,13 +12,10 @@ Two kinds of install:
 
 ## Install on another machine
 
-Needs macOS on Apple Silicon, Node 20+, and the GitHub CLI signed in to an account that can read
-`sameera207/codemap` (it's a private repo):
+Needs macOS on Apple Silicon and Node 20+ (`brew install node`):
 
 ```sh
-brew install gh node      # if needed
-gh auth login
-gh release download --repo sameera207/codemap --pattern install.sh --output - | sh
+curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/install.sh | sh
 export PATH="$HOME/.codemap/bin:$PATH"   # add to ~/.zshrc
 ```
 
@@ -37,7 +34,8 @@ The updater is `~/.codemap/update.mjs` (source: `scripts/release/update.mjs`). T
   version is installed (by its own check or the plugin's), it offers **Restart now**.
 - **You.** `codemap update` installs the latest release now. `codemap update --check` only reports.
 
-An update downloads `codemap-<version>-darwin-arm64.tar.gz` with `gh release download`. It then swaps in
+An update reads the latest release's `latest.json` and downloads the `codemap-<version>-darwin-arm64.tar.gz`
+it names, both with curl from the public release assets. It then swaps in
 the CLI, adapter, app, plugin and updater, and refreshes the plugin with
 `claude plugin marketplace update codemap` + `claude plugin update codemap@codemap`. The new plugin
 takes effect in new sessions.
@@ -100,6 +98,6 @@ codemap-<version>-darwin-arm64/
   plugin/                    one-plugin marketplace: .claude-plugin/marketplace.json + codemap/
 ```
 
-The app is ad-hoc signed, not notarized. Files fetched with `gh` aren't quarantined, so Gatekeeper
+The app is ad-hoc signed, not notarized. Files fetched with curl aren't quarantined, so Gatekeeper
 doesn't block it. If you copy the package to a machine some other way, for example by a browser download, run
 `xattr -dr com.apple.quarantine ~/.codemap/editor/Codemap.app`.

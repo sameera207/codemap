@@ -8,8 +8,9 @@
 //   node update.mjs check [--json]             print the installed and latest versions
 //   node update.mjs status [--json]            print what's installed
 //
-// Releases come from GitHub (`gh release`, so a private repo works once `gh auth login` is done),
-// or from a folder of packages when CODEMAP_RELEASE_DIR is set (local testing; see docs/releasing.md).
+// Releases come from GitHub, downloaded with curl from the public release assets (latest.json, then
+// the package it names), or from a folder of packages when CODEMAP_RELEASE_DIR is set (local testing;
+// see docs/guides/releasing.md).
 // An install made by `pnpm install:local` (source "local") is never auto-updated.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -108,9 +109,9 @@ function run(cmd, args, opts = {}) {
   return r.stdout;
 }
 
-function gh() {
-  const bin = which("gh");
-  if (!bin) throw new Error("GitHub CLI (gh) not found. Install it (`brew install gh`) and run `gh auth login`.");
+function curl() {
+  const bin = which("curl") ?? "/usr/bin/curl";
+  if (!existsSync(bin)) throw new Error("curl not found");
   return bin;
 }
 
@@ -126,15 +127,21 @@ function latestRelease() {
     if (!asset) throw new Error(`release ${latest.version} has no package for ${PLATFORM}`);
     return { version: latest.version, fetch: () => resolve(dir, asset) };
   }
-  const tag = run(gh(), ["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"]).trim();
-  const version = tag.replace(/^v/, "");
+  const base = `https://github.com/${REPO}/releases`;
+  let latest;
+  try {
+    latest = JSON.parse(run(curl(), ["-fsSL", `${base}/latest/download/latest.json`]));
+  } catch (e) {
+    throw new Error(`could not read the latest release from ${base}: ${e.message}`);
+  }
+  if (!latest?.version) throw new Error(`the latest release's latest.json has no version`);
+  const asset = latest.assets?.[PLATFORM];
+  if (!asset) throw new Error(`release ${latest.version} has no package for ${PLATFORM}`);
   return {
-    version,
+    version: latest.version,
     fetch(into) {
-      const pattern = `codemap-${version}-${PLATFORM}.tar.gz`;
-      run(gh(), ["release", "download", tag, "--repo", REPO, "--pattern", pattern, "--dir", into, "--clobber"]);
-      const file = join(into, pattern);
-      if (!existsSync(file)) throw new Error(`release ${tag} has no ${pattern}`);
+      const file = join(into, basename(asset));
+      run(curl(), ["-fsSL", `${base}/download/v${latest.version}/${asset}`, "-o", file]);
       return file;
     },
   };
