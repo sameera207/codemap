@@ -222,6 +222,6 @@ describe("waiting for the engineer's design", () => {
   it("needs a change to wait for", () => {
     const r = spawnSync(process.execPath, [cli, "open", "--wait", "--repo", root], { encoding: "utf8" });
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("--wait needs --change <id>");
+    expect(r.stderr).toContain("--wait needs --change <id> or --describe <component>");
   });
 });

@@ -4,8 +4,8 @@ export { changeGoals, changeLines, designSnapshot, designSummary, findChange, no
 export { checkConnect, connectComponents, connectProblem, disconnectComponents, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
-export { CONFIG_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
-export { applyGoalEdit, applyNoteEdit, checkChangeId, createChange, editGoal, editNote, finishChange, goalIdFor, updateChange, type GoalEdit, type NewChange, type NoteEdit } from "./edit.js";
+export { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
+export { applyGoalEdit, applyNoteEdit, checkChangeId, createChange, editGoal, editNote, finishChange, goalIdFor, updateChange, writeGrouping, type GroupingToWrite, type GoalEdit, type NewChange, type NoteEdit } from "./edit.js";
 export { checkMoveComponent, checkNewComponentId, createComponent, deleteComponent, moveComponent, movedId, planDeleteComponent, type DeletePlan, normalizeCovers, previewCovers, toCover, updateComponent, type ComponentUpdate, type CoverPreview, type NewComponent } from "./edit.js";
 export { changedFiles, listRepoFiles, toPosix } from "./files.js";
 export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, splitFrontmatter } from "./markdown.js";
@@ -13,4 +13,5 @@ export { isAncestor, matcher, related, resolveOwnership, type Ownership } from "
 export { Adapter, AdapterError, adapterCacheDir, resolveAdapter, type ResolvedAdapter } from "./adapters.js";
 export { mermaidFindings, renderChange, renderChangeGoals, renderComponent, renderMap, renderSystem, writeRendered, type RenderedFile } from "./render.js";
 export { analyze, whichComponent, type Analysis, type AnalyzeOptions, type ObservedLine, type AdapterStatus } from "./analyze.js";
+export { commonFolder, componentStructure, coversForFiles, folderView, FOLDER_VIEW_OVER, groupingBrief, groupingClean, isTestFile, structureBrief, tryGrouping, type ComponentStructure, type FileFacts, type FileRef, type FolderNode, type FolderView, type GroupSpec, type GroupingResult } from "./structure.js";
 export { VERSION } from "./version.js";

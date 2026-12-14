@@ -64,6 +64,7 @@ Use `codemap` if it is on PATH, otherwise `~/.codemap/bin/codemap`.
 | `codemap render` | Regenerate the Mermaid blocks after any edit to `docs/arch/**` |
 | `codemap map` | Dump the full map, ownership and observed references as JSON |
 | `codemap brief [component]` | Markdown for planning: a map of every component, or one component's goal, location, ports, dependencies and rules |
+| `codemap brief <component> --internal` | How a component's files reference each other today (hubs, loops, layers, entry points, tests); `--grouping <file>` tests proposed nested components and lists the lines they need, `--write` writes them (`/codemap:describe`) |
 | `codemap change note <id> add --kind context\|question\|review --text "…" [--about a,b]` | Leave a note on a change for the engineer to see in the editor |
 | `codemap open --change <id> [--wait]` | Open the editor on a change (or bring an open editor to it); `--wait` runs until the engineer clicks Done or closes it, then prints what changed |
 

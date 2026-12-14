@@ -96,6 +96,14 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [x] Move components inside others (Edit form or sidebar drag); folder and every ID reference follow
 - [x] Planned components: `status: planned` + `goal`, created and edited in the editor, built by
       Claude with `/codemap:build <id>` (proposes files, ports and lines; marks built when clear)
+- [x] `/codemap:describe <component>` + `codemap brief <component> --internal [--grouping]`: nested
+      components for the structure a component's code already has, lines computed from its references (D21)
+- [x] Describe in the editor: **Describe structure…** on a component groups its files into nested components,
+      with the lines checked live and written from the code; `/codemap:describe` loads its proposal there
+      (`codemap open --describe <c> --grouping <file> --wait`) for the engineer to adjust and write
+- [x] Describe at scale: a collapsible folder tree in the dialog (assign a folder, open it for exceptions),
+      references between folders rolled up from files; `brief --internal` by folder past 60 code files
+      (`--depth <n|files>`)
 - [x] `codemap brief [component]` + context hooks: a component index at session start, and the briefs of the
       area a prompt is about (named components, mentioned paths), so any planning skill works in context; editor **Copy brief** alongside **Build with Codemap**; the Stop hook hands
       back changed files no component covers so Claude moves them into place

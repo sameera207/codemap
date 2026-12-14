@@ -9,7 +9,7 @@ when a change ID is given (it opens with that change selected: its notes, goals 
 `~/.codemap/bin/codemap` if `codemap` is not on PATH. If an editor is already open on this repo, it's
 brought forward instead of a second one starting. (`--wait` is for Claude's design review loop: it
 keeps running until the engineer clicks Done or closes the editor; if it's stopped first, the engineer
-types "continue" and `codemap change summary <id>` reports the round.) The editor shows the map, file ownership and checks,
+types "continue" and `codemap change summary <id>` reports the round.) (`--describe <component>` opens the Describe dialog on a component: grouping its files into nested components; `/codemap:describe` uses it to hand over its proposal.) The editor shows the map, file ownership and checks,
 and updates live as files change.
 
 If the command reports that the editor isn't installed, tell the user to install a release

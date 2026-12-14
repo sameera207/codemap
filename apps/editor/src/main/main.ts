@@ -36,12 +36,21 @@ import {
   type CodebaseSpec,
   editNote,
   type NoteEdit,
+  EDITOR_DESCRIBE_FILE,
+  EDITOR_DESCRIBED_FILE,
   EDITOR_DONE_FILE,
   EDITOR_FOCUS_FILE,
   EDITOR_PID_FILE,
   EDITOR_WAITING_FILE,
+  componentStructure,
+  coversForFiles,
+  groupingClean,
+  tryGrouping,
+  writeGrouping,
+  type Analysis,
+  type GroupSpec,
   listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
-import type { CoverResult, EditorState, RecentMap } from "../shared/state.js";
+import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -134,6 +143,66 @@ function updateWaiting(root: string): void {
   send();
 }
 
+/**
+ * A grouping waiting to be described (`codemap open --describe <component>`), if any: the editor opens the Describe
+ * dialog on it. `waiting`: a Claude session is waiting on it (`--wait`); `stalled`: that wait has stopped.
+ */
+function readDescribe(root: string): EditorState["describe"] {
+  try {
+    const d = JSON.parse(readFileSync(join(root, EDITOR_DESCRIBE_FILE), "utf8")) as { component?: unknown; groups?: unknown; description?: unknown; pid?: unknown; at?: unknown };
+    if (typeof d.component !== "string") return undefined;
+    return {
+      component: d.component,
+      ...(Array.isArray(d.groups) ? { groups: d.groups as GroupSpec[] } : {}),
+      ...(typeof d.description === "string" ? { description: d.description } : {}),
+      waiting: d.pid !== undefined,
+      stalled: d.pid !== undefined && !alive(d.pid),
+      at: typeof d.at === "number" ? d.at : 0,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+let describePoll: NodeJS.Timeout | undefined;
+
+function updateDescribe(root: string): void {
+  if (!state || state.root !== root) return;
+  const describe = readDescribe(root);
+  clearInterval(describePoll);
+  describePoll = describe?.waiting && !describe.stalled ? setInterval(() => updateDescribe(root), 3000) : undefined;
+  const before = state.describe;
+  if (JSON.stringify(describe) === JSON.stringify(before)) return;
+  state = { ...state, describe };
+  send();
+  // A new proposal: bring the window forward for it.
+  if (describe && describe.at !== before?.at && win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    app.focus({ steal: true });
+  }
+}
+
+/** Settle a describe proposal: tell a waiting Claude session what happened, and clear it. */
+function settleDescribe(root: string, outcome: Record<string, unknown> & { component: string }): void {
+  const pending = readDescribe(root);
+  if (pending?.component === outcome.component) rmSync(join(root, EDITOR_DESCRIBE_FILE), { force: true });
+  mkdirSync(dirname(join(root, EDITOR_DESCRIBED_FILE)), { recursive: true });
+  writeFileSync(join(root, EDITOR_DESCRIBED_FILE), JSON.stringify(outcome));
+  updateDescribe(root);
+}
+
+/** The dialog's groups as specs: a group keeps its proposed covers until its files change. */
+function groupSpecs(analysis: Pick<Analysis, "filesByComponent" | "unmapped">, groups: DescribeGroup[]): GroupSpec[] {
+  return groups.map((g) => ({
+    id: g.id,
+    label: g.label,
+    ...(g.description?.trim() ? { description: g.description.trim() } : {}),
+    covers: g.covers ?? coversForFiles(analysis, g.files ?? []),
+  }));
+}
+
 /** Tell `codemap open` this repo has an editor, so it reuses this one. */
 function claimRepo(root: string): void {
   try {
@@ -198,7 +267,7 @@ async function refresh(): Promise<void> {
   const root = state.root;
   try {
     const analysis = await analyze(root);
-    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting };
+    state = { root, analysis, coverStats: coverStats(root), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -226,8 +295,9 @@ function watchRepo(root: string): void {
     if (file && IGNORED.test(file.toString())) return;
     const name = file?.toString().split("\\").join("/");
     if (name === EDITOR_FOCUS_FILE) return takeFocusRequest(root);
-    if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE) return;
+    if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE || name === EDITOR_DESCRIBED_FILE) return;
     if (name === EDITOR_WAITING_FILE) return updateWaiting(root);
+    if (name === EDITOR_DESCRIBE_FILE) return updateDescribe(root);
     clearTimeout(timer);
     timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
   });
@@ -247,6 +317,7 @@ function openRepo(dir: string): boolean {
   win?.setTitle(`Codemap — ${root}`);
   watchRepo(root);
   updateWaiting(root);
+  updateDescribe(root);
   void refresh();
   return true;
 }
@@ -367,6 +438,33 @@ ipcMain.handle("codemap:finish-change", async (_e, id: string) => {
   await refresh();
 });
 ipcMain.handle("codemap:copy-change-brief", (_e, id: string) => clipboard.writeText(changeBrief(loadBriefInput(repoRoot()), id)));
+// Describe: group a component's files into nested components, with the lines its code needs (D21).
+const currentAnalysis = () => {
+  if (!state?.analysis) throw new Error("checks haven't run yet");
+  return state.analysis;
+};
+ipcMain.handle("codemap:component-structure", (_e, id: string) => componentStructure(currentAnalysis(), id));
+ipcMain.handle("codemap:try-grouping", (_e, parent: string, groups: DescribeGroup[]) => {
+  const analysis = currentAnalysis();
+  return tryGrouping(analysis, parent, groupSpecs(analysis, groups));
+});
+ipcMain.handle("codemap:write-grouping", async (_e, parent: string, groups: DescribeGroup[], description?: string) => {
+  const root = repoRoot();
+  // Fresh references, so the lines written are the ones the code needs now.
+  const analysis = await analyze(root);
+  const result = tryGrouping(analysis, parent, groupSpecs(analysis, groups));
+  if (!groupingClean(result)) throw new Error("the grouping isn't clean any more: the code changed. Check it again.");
+  writeGrouping(root, result, { description });
+  settleDescribe(root, {
+    component: parent,
+    outcome: "written",
+    groups: result.groups.map((g) => ({ id: g.id, label: g.label, ...(g.description ? { description: g.description } : {}), covers: g.covers })),
+    lines: result.lines.map((l) => ({ from: l.from, to: l.to, count: l.count })),
+    ...(description?.trim() ? { description: description.trim() } : {}),
+  });
+  await refresh();
+});
+ipcMain.handle("codemap:dismiss-describe", (_e, component: string) => settleDescribe(repoRoot(), { component, outcome: "dismissed" }));
 ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => planDeleteComponent(repoRoot(), id));
 ipcMain.handle("codemap:delete-component", async (_e, id: string) => {
   deleteComponent(repoRoot(), id);

@@ -143,6 +143,31 @@ Code, so a stopped wait loses nothing: the starting snapshot stays in `.codemap/
 the editor tells the engineer to click Done and type "continue", and `codemap change summary` reports
 the round.
 
+### D21. Claude describes a component's structure; it doesn't redesign it
+**Decision:** `/codemap:describe <component>` proposes nested components for the structure the code
+already has: covers take files where they are, lines are exactly the references between the groups
+(computed by `codemap brief <component> --internal --grouping`, so writing it keeps `codemap check`
+clean), no ports, one level per run. If the code is tangled it says so as a fact; it never suggests
+moving files or a better structure.
+**Why:** A component's inside is where Claude spends most of its time, and a flat component says little
+about it. Describing what's there is mapping, like `init`, not design, so D20's anchoring concern
+doesn't apply. Lines computed from the code (not guessed) make accepting a proposal safe.
+**Rejected:** Recommending a reorganisation (better groups, files to move). That's design, which D20
+leaves to the engineer; it can still be done through a change.
+**In the editor:** a component's **Describe structure…** opens a dialog with the same facts. The engineer
+puts files into groups (a whole folder becomes `folder/**`), and the lines are computed live with
+`tryGrouping` and checked again from fresh references just before writing, so they can't be chosen by hand.
+`/codemap:describe` hands its proposal over through D18's file bridge (`.codemap/pending/describe.json`,
+via `codemap open --describe <c> --grouping <file> --wait`). The engineer adjusts it, then writes or
+dismisses it, and the editor's answer (`described.json`) wakes the waiting session, as D20's Done does.
+Approving in chat writes the same way (`brief --internal --grouping <file> --write`) and clears the proposal.
+**At scale:** mapping a big codebase goes coarse to fine: a few broad components first, then Describe on
+each, one level at a time. So Describe works at the folder level. The dialog is a folder tree that starts
+collapsed past 40 files; picking a group for a folder gives it everything inside (written as `folder/**`),
+and opening a folder is only for exceptions. Each folder row shows its size and its references to the rows
+beside it, rolled up from its files. Past 60 code files `brief --internal` rolls up into folders too
+(`--depth <n|files>` to change it), so Claude proposes folder globs from a brief that stays short.
+
 ---
 
 ## Open questions

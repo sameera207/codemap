@@ -33,7 +33,9 @@ Claude Code plugin for Codemap.
   adds components, Claude gives the engineer facts and questions (as notes on a change, shown in the
   editor), not a design; the engineer designs it in the editor (`codemap open --change <id>`) and Claude
   reviews it, leaving review notes there too.
-- **Commands**: `/codemap:check`, `/codemap:open [change]`, `/codemap:init`, and `/codemap:build <component>`,
+- **Commands**: `/codemap:check`, `/codemap:open [change]`, `/codemap:init`, `/codemap:describe <component>` (also in the editor: **Describe structure…** on a component)
+  (nested components for the structure a component's code already has: files stay where they are, lines
+  come from the references, nothing is redesigned), and `/codemap:build <component>`,
   which builds a planned component from its goal (or `/codemap:build <component>#<goal>`, one open goal
   of a component, removed from the map once built; several refs build together as one slice your planner
   chose; Codemap doesn't slice or order a change's goals): Claude proposes files, ports and lines, builds

@@ -22,6 +22,7 @@ import { NewComponentDialog, type NewComponentSeed } from "./NewComponentDialog"
 import { Sidebar } from "./Sidebar";
 import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
+import { DescribeDialog } from "./DescribeDialog";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -96,6 +97,8 @@ function Editor({ state }: { state: EditorState }) {
   const [connecting, setConnecting] = useState<ConnectSeed>();
   // `{ codebase: undefined }` adds a new one.
   const [editingCodebase, setEditingCodebase] = useState<{ codebase?: Codebase }>();
+  // The component being described (grouped into nested components).
+  const [describing, setDescribing] = useState<string>();
   const setSelection = useCallback((sel: Selection | undefined) => {
     setSelectionRaw(sel);
     setEditing(false);
@@ -108,6 +111,16 @@ function Editor({ state }: { state: EditorState }) {
     const change = state.focus?.change;
     if (change && state.analysis?.map.changes.some((c) => c.id === change)) setSelection({ kind: "change", id: change });
   }, [focusAt, !!state.analysis]);
+
+  // `codemap open --describe <component>` (Claude's proposal, or just the dialog) opens the Describe dialog.
+  const describeAt = state.describe?.at;
+  useEffect(() => {
+    const id = state.describe?.component;
+    if (id && state.analysis?.map.components.some((b) => b.id === id)) {
+      setSelection({ kind: "component", id });
+      setDescribing(id);
+    }
+  }, [describeAt, !!state.analysis]);
 
   // Hovering a component wins over the selection, so you can peek without losing your place.
   const focus: Focus | undefined = hovered
@@ -196,7 +209,7 @@ function Editor({ state }: { state: EditorState }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing) return;
+      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing || describing) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "component") {
         e.preventDefault();
         setDeleting(selection.id);
@@ -204,7 +217,7 @@ function Editor({ state }: { state: EditorState }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing]);
+  }, [selection, creating, deleting, connecting, editing, describing]);
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -295,7 +308,7 @@ function Editor({ state }: { state: EditorState }) {
         </ReactFlow>
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
-      <Inspector onNewComponent={setCreating} onDelete={setDeleting} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
+      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
       {creating && (
         <NewComponentDialog
           analysis={analysis}
@@ -304,6 +317,18 @@ function Editor({ state }: { state: EditorState }) {
           onCreated={(id) => {
             setCreating(undefined);
             setSelection({ kind: "component", id });
+          }}
+        />
+      )}
+      {describing && (
+        <DescribeDialog
+          analysis={analysis}
+          component={describing}
+          proposal={state.describe?.component === describing ? state.describe : undefined}
+          onClose={() => setDescribing(undefined)}
+          onWritten={() => {
+            setDescribing(undefined);
+            select({ kind: "component", id: describing });
           }}
         />
       )}
