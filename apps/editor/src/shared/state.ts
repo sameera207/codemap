@@ -24,6 +24,20 @@ export interface EditorState {
    * `at` tells a new request from an old one.
    */
   describe?: { component: string; groups?: GroupSpec[]; description?: string; waiting: boolean; stalled: boolean; at: number };
+  /** Files written, created or deleted while the map was open (by Claude or anyone), newest first. */
+  changes?: FileChange[];
+}
+
+/** One file in the Live changes list. */
+export interface FileChange {
+  file: string;
+  kind: "new" | "edited" | "deleted";
+  /** When the watcher last saw it change (ms since epoch). */
+  at: number;
+  /** The deepest component that owns it. */
+  component?: string;
+  /** For a file no component owns: no component covers it, or it's part of the map itself. */
+  place?: "unmapped" | "map";
 }
 
 /**
@@ -81,6 +95,8 @@ export interface CoverResult {
 export interface CodemapBridge {
   onState(cb: (state: EditorState) => void): () => void;
   refresh(): Promise<void>;
+  /** Empty the Live changes list. */
+  clearChanges(): Promise<void>;
   /** Pick a folder with `.codemap/` and open its map in this window. */
   openRepo(): Promise<void>;
   /** Maps opened recently, newest first (ones that no longer exist are dropped). */

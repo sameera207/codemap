@@ -1671,3 +1671,132 @@ ul.adapters {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* Live changes: files written while the map is open */
+.section-toggle-inline {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 10px;
+  color: var(--accent);
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.link-button:hover {
+  text-decoration: underline;
+}
+.live-changes {
+  max-height: 280px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.live-change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 3px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.live-change:hover {
+  background: var(--panel-2);
+}
+.live-change.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.live-change.fresh {
+  animation: live-fresh 2s ease-out;
+}
+.live-mark {
+  width: 10px;
+  flex: none;
+  text-align: center;
+  font-weight: 700;
+}
+.kind-new .live-mark {
+  color: var(--ok);
+}
+.kind-edited .live-mark {
+  color: var(--accent);
+}
+.kind-deleted .live-mark {
+  color: var(--error);
+}
+.kind-deleted .live-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.live-file {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.live-name,
+.live-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-dir {
+  color: var(--muted);
+  font-size: 10px;
+}
+.live-place {
+  flex: none;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10px;
+}
+@keyframes live-fresh {
+  from {
+    background: color-mix(in srgb, var(--ok) 22%, transparent);
+  }
+}
+.badge-changed {
+  background: var(--ok);
+}
+.change-pulse {
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid var(--ok);
+  pointer-events: none;
+  animation: change-pulse 1.4s ease-out 3 forwards;
+}
+@keyframes change-pulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}

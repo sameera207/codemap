@@ -15,10 +15,12 @@ export const KIND_LABEL: Record<string, string> = {
 };
 
 const PORT_TOP = 52;
+// A component that just got a change flashes; older changes only keep the badge.
+const PULSE_MS = 15_000;
 const PORT_ROW = 20;
 
 export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeData>>) {
-  const { component, files, errors, warnings, group, codebase, external, usedBy } = data;
+  const { component, files, errors, warnings, group, codebase, external, usedBy, changed } = data;
   const inbound = component.ports.filter((p) => p.direction === "inbound");
   const outbound = component.ports.filter((p) => p.direction === "outbound");
   const planned = component.status === "planned";
@@ -26,6 +28,7 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
 
   return (
     <div className={classes.filter(Boolean).join(" ")} style={codebase ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
+      {changed && Date.now() - changed.at < PULSE_MS && <span key={changed.at} className="change-pulse" />}
       <Handle type="target" position={Position.Left} id="in" className="handle-default" style={{ top: 26 }} />
       <Handle type="source" position={Position.Right} id="out" className="handle-default" style={{ top: 26 }} />
       {/* Anchors for lines, one pair per side; the canvas picks the side facing the other end. */}
@@ -57,6 +60,11 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
         {component.dragons && (
           <span className="dragons-mark" title="Here be dragons">
             ⚠
+          </span>
+        )}
+        {changed && (
+          <span className="badge badge-changed" title={`${changed.count} file${changed.count === 1 ? "" : "s"} changed here since the map opened (see Live changes)`}>
+            +{changed.count}
           </span>
         )}
         {errors > 0 && <span className="badge badge-error">{errors}</span>}
