@@ -1,13 +1,15 @@
 export * from "./types.js";
-export { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
-export { changeGoals, changeLines, designSnapshot, designSummary, findChange, notesMarkdown, type ChangeGoal, type DesignEnd, type DesignSnapshot } from "./change.js";
+export { ARCH_MARKER, changeBrief, changeDoc, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeDocOptions, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
+export { changeDigest, changeGoals, changeLines, designSnapshot, designSummary, findChange, notesMarkdown, type ChangeGoal, type DesignEnd, type DesignSnapshot } from "./change.js";
 export { checkConnect, connectComponents, connectProblem, disconnectComponents, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
 export { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
 export { applyGoalEdit, applyNoteEdit, checkChangeId, createChange, editGoal, editNote, finishChange, goalIdFor, updateChange, writeGrouping, type GroupingToWrite, type GoalEdit, type NewChange, type NoteEdit } from "./edit.js";
 export { checkMoveComponent, checkNewComponentId, createComponent, deleteComponent, moveComponent, movedId, planDeleteComponent, type DeletePlan, normalizeCovers, previewCovers, toCover, updateComponent, type ComponentUpdate, type CoverPreview, type NewComponent } from "./edit.js";
-export { changedFiles, listRepoFiles, toPosix } from "./files.js";
+export { BaseRefError, changedFiles, listRepoFiles, toPosix } from "./files.js";
+export { markBuilt, NotBuiltError, type MarkBuiltOptions, type MarkBuiltResult } from "./built.js";
+export { architectureSection, BRIEF_KINDS, CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, componentsNamedIn, describeWhen, hookEvents, loadWorkflow, parseWorkflow, PRESETS, promptEvents, runSteps, stepMatches, tellText, WHEN_KINDS, workflowHook, type BriefKind, type CheckName, type CheckResult, type HookInput, type HookMode, type StepOutcome, type When, type WhenKind, type Workflow, type WorkflowEvent, type WorkflowStep } from "./workflow.js";
 export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, splitFrontmatter } from "./markdown.js";
 export { isAncestor, matcher, related, resolveOwnership, type Ownership } from "./ownership.js";
 export { Adapter, AdapterError, adapterCacheDir, resolveAdapter, type ResolvedAdapter } from "./adapters.js";

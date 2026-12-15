@@ -388,7 +388,17 @@ baseline: .codemap/baseline.json
 generated_interfaces:
   ruby: { dir: app/ports, rbs: true }
   node: { dir: src/ports }
+presets: [speckit]                 # ready-made workflow steps (D22)
+workflow:                          # named steps: when Codemap tells Claude what, and what it checks
+  open-pr:
+    when: { command: "gh pr create" }   # skill | file | command | prompt | stop
+    tell: { brief: named, text: "…" }   # brief: system | named | change
+    check: [changed]                    # changed | plan-architecture | task-components
+    on_fail: block                      # block | warn
 ```
+
+Workflow steps are described in `docs/guides/workflows.md`, and the commands any workflow can rely on in
+`docs/CONTRACT.md`.
 
 ### 5.5 `.codemap/ports.lock`
 
@@ -485,7 +495,10 @@ version and hash to `ports.lock`. The PR diff on `ports.lock` makes contract cha
 - Claude Code `Stop` hook → `codemap render` + `codemap check --changed` (uncommitted changes;
   a map change forces a full check). Blocks once per stop so Claude fixes or reports it.
 - Git pre-commit hook.
-- CI (GitHub Action), which also posts the before/after Mermaid PR comment (§10).
+- CI: `codemap check --changed --base origin/<base>` checks every file the branch changed. (A GitHub Action
+  that also posts the before/after Mermaid PR comment, §10, is still planned.)
+- Workflow steps (`workflow:` in config, D22): at the moments a repo names (a skill starting, a plan
+  written, `gh pr create`), `changed`, `plan-architecture` and `task-components` run, warning or blocking.
 
 ---
 
@@ -559,6 +572,13 @@ codemap brief <c> --internal [--depth <n|files>] [--grouping <file> [--write]]
 codemap open --describe <c> [--grouping <file>] [--wait]
                           # the editor's Describe dialog on a component, with a proposal if given;
                           # --wait until the engineer writes or dismisses it, then print what was written
+codemap brief --change <id> --format doc
+                          # a plan's Architecture section: link, diagram, impact table, digest (D23)
+codemap mark-built <component>[#<goal>]
+                          # record it built once its files pass checks; closes the change after its last goal
+codemap workflow [list|try|check|hook]
+                          # the repo's workflow steps (D22): list them, preview one, run one check,
+                          # or run them for a Claude Code hook
 ```
 
 ### 9.2 `@codemap/plugin` (Claude Code plugin)

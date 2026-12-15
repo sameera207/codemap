@@ -64,6 +64,37 @@ flowchart LR
    reads `codemap brief --change <id>`, and each slice is built with `/codemap:build <goal>…` while the
    checks keep the code in bounds.
 
+## Use it from your own workflow
+
+Codemap is its own tool (draw in the editor, `/codemap:build`, checks), and it also fits into a workflow
+you already have: an epic planner, Spec Kit, your own skills. You don't change those skills. Instead, you
+name the moments in your workflow where Codemap should speak, in `.codemap/config.yaml`:
+
+```yaml
+presets: [speckit]                       # ready-made steps for Spec Kit
+workflow:
+  epic-planning:                         # your names
+    when: { skill: core:epic-planner }   # a skill starts, a file is written, a command runs, a stop
+    tell: { brief: system, text: "Add an Architecture section to the plan." }
+  open-pr:
+    when: { command: "gh pr create" }
+    check: [changed]                     # changed, plan-architecture, task-components
+    on_fail: block
+```
+
+- **Tell:** at each step, Claude gets your instruction and the briefs it needs.
+- **Check:** Codemap verifies what the step produced: the code stays in bounds, the plan has an
+  Architecture section that matches the design (`codemap brief --change <id> --format doc` writes one),
+  each task names its component.
+- **See it:** `codemap workflow` lists the steps; `codemap workflow try --skill <name>` shows exactly
+  what Claude would be told.
+- **Close the loop:** `codemap mark-built <component>[#<goal>]` records that a goal is built, from any
+  workflow.
+- **CI:** `codemap check --changed --base origin/main`.
+
+See [Using Codemap from your own workflow](docs/guides/workflows.md), and the commands a workflow can rely
+on in [CONTRACT.md](docs/CONTRACT.md).
+
 ## Install
 
 You need macOS on Apple Silicon and Node 20+ (`brew install node`).
@@ -129,6 +160,7 @@ See [adapters/ruby](adapters/ruby/README.md) for what it reports.
 ## Learn more
 
 - [SPEC.md](docs/SPEC.md): file formats, checks, adapters and the editor
+- [Using Codemap from your own workflow](docs/guides/workflows.md), and [the workflow contract](docs/CONTRACT.md)
 - [DECISIONS.md](docs/DECISIONS.md): why it works this way, and what was rejected
 - [Repo layout](docs/guides/repo-layout.md): where the map lives in your repo
 - [Installing, updating and releasing](docs/guides/releasing.md)

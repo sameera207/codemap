@@ -4,7 +4,7 @@ import { loadConfig } from "./config.js";
 import { listRepoFiles } from "./files.js";
 import { isCrossCodebaseLine, isPlannedLine } from "./connect.js";
 import { isExternalComponent } from "./codebases.js";
-import { changeGoals, changeLines, findChange, notesMarkdown } from "./change.js";
+import { changeDigest, changeGoals, changeLines, findChange, notesMarkdown } from "./change.js";
 import { renderChange } from "./render.js";
 import type { ChangeNote, Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
@@ -555,4 +555,77 @@ export function changeBrief(input: BriefInput, id: string): string {
     `- In a repo that uses Codemap: \`codemap brief <goal>\` gives one goal's brief, \`/codemap:build <goal> [<goal>…]\` builds the goals a slice covers, and the hooks enforce these boundaries. When the last goal is built, \`codemap change done ${c.id}\` removes the change.`,
   );
   return out.join("\n") + "\n";
+}
+
+/** Marks the Architecture section a plan embeds, so `plan-architecture` can find it and tell if it's stale. */
+export const ARCH_MARKER = "codemap:architecture";
+
+export interface ChangeDocOptions {
+  /** Commit the snapshot was taken at. */
+  commit?: string;
+  /** Where the live design is: a URL to the change file, or its repo path. */
+  link?: string;
+  /** Heading level of the section (2 → `## Architecture`). */
+  level?: number;
+}
+
+/**
+ * A change as a plan's Architecture section: a pointer to the live design, plus a snapshot (the diagram and an
+ * impact table) that reads on its own in a plan, a PR or Confluence. Each component the change touches is new,
+ * reshaped (it has a goal in the change) or used unchanged (a connection reaches it).
+ */
+export function changeDoc(input: BriefInput, id: string, opts: ChangeDocOptions = {}): string {
+  const c = changeExport(input, id);
+  const digest = changeDigest(input.map, id);
+  const { map } = input;
+  const byId = new Map(map.components.map((b) => [b.id, b]));
+  const rows: string[] = [];
+  const seen = new Set<string>();
+  const cell = (t: string) => t.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+  const covers = (ids: string[]) => (ids.length ? ids.map((g) => `\`${g}\``).join(", ") : "not decided yet");
+  for (const s of c.goals.filter((g) => g.kind === "component")) {
+    seen.add(s.component.id);
+    rows.push(`| **${cell(s.component.label)}** \`${s.component.id}\` | New | ${cell(s.text) || "—"} | ${covers(s.covers)} |`);
+  }
+  const reshaped = new Map<string, ChangeGoalExport[]>();
+  for (const s of c.goals.filter((g) => g.kind === "goal")) reshaped.set(s.component.id, [...(reshaped.get(s.component.id) ?? []), s]);
+  for (const [cid, goals] of reshaped) {
+    seen.add(cid);
+    const what = goals.map((g) => `${g.text} (\`${g.ref}\`)`).join("; ");
+    rows.push(`| **${cell(goals[0].component.label)}** \`${cid}\` | Reshaped | ${cell(what)} | ${covers(goals[0].covers)} |`);
+  }
+  const used = new Map<string, string[]>();
+  for (const s of c.goals) {
+    for (const l of [...s.dependsOn, ...s.usedBy]) {
+      if (!l.planned || seen.has(l.component)) continue;
+      const how = `${l.via ? `through ${l.via}` : "connected"}${l.note ? `: ${l.note}` : ""}`;
+      used.set(l.component, [...new Set([...(used.get(l.component) ?? []), how])]);
+    }
+  }
+  for (const [cid, hows] of used) {
+    const b = byId.get(cid);
+    rows.push(`| **${cell(b?.label ?? cid)}** \`${cid}\` | Used, unchanged | ${cell(hows.join("; "))} | ${covers(b?.covers ?? [])} |`);
+  }
+  const h = "#".repeat(Math.min(Math.max(opts.level ?? 2, 1), 6));
+  const marker = [`change=${c.id}`, `digest=${digest}`, ...(opts.commit ? [`commit=${opts.commit}`] : [])].join(" ");
+  const live = opts.link ? `[${c.file}](${opts.link})` : `\`${c.file}\``;
+  return [
+    `${h} Architecture`,
+    "",
+    `<!-- ${ARCH_MARKER} ${marker} -->`,
+    `Codemap change \`${c.id}\`: ${c.title}. Live design: ${live}${opts.commit ? `. Snapshot at \`${opts.commit}\`` : ""}; regenerate with \`codemap brief --change ${c.id} --format doc\`.`,
+    "",
+    "```mermaid",
+    // The generated-block comment is for map files; in a plan it would point at the wrong place to edit.
+    c.mermaid.replace(/^%%.*\n/, ""),
+    "```",
+    "",
+    "| Component | Impact | What changes | Code in |",
+    "|---|---|---|---|",
+    ...rows,
+    "",
+    "Each component's code stays inside its covers, and components connect only as drawn. New components and connections are built as their goals say.",
+    `<!-- /${ARCH_MARKER} -->`,
+    "",
+  ].join("\n");
 }

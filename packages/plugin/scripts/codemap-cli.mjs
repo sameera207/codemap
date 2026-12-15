@@ -34,7 +34,16 @@ export function findCli(root) {
   return candidates.find((c) => c && existsSync(c));
 }
 
-export function codemap(cli, root, args) {
-  const r = spawnSync(cli, [...args, "--repo", root], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+/** Whether `.codemap/config.yaml` has workflow steps (`workflow:` or `presets:`), without parsing YAML. */
+export function hasWorkflow(root) {
+  try {
+    return /^(workflow|presets)\s*:/m.test(readFileSync(join(root, ".codemap", "config.yaml"), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+export function codemap(cli, root, args, input) {
+  const r = spawnSync(cli, [...args, "--repo", root], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...(input !== undefined ? { input } : {}) });
   return { code: r.status ?? 2, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }
