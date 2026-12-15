@@ -28,7 +28,12 @@ Claude Code plugin for Codemap.
     errors, and with any changed file no component covers plus where each component's code lives, so Claude
     moves it into the right component (or proposes a component) before finishing.
   - Silent in repos without `.codemap/` or when no CLI is found.
-- **Planning**: when a prompt is planning work (an epic, spec, proposal or plan), the prompt hook reminds
+- **Workflow hook** (`scripts/workflow-hook.mjs`): runs the repo's workflow steps (`workflow:` and
+  `presets:` in `.codemap/config.yaml`; see `docs/guides/workflows.md`) through `codemap workflow hook`:
+  `UserPromptSubmit` (a prompt, or a `/skill` it starts), `PreToolUse` on Bash (a command; a blocking
+  check denies it), `PostToolUse` on Skill and file writes, and `Stop`. Silent when the config has no steps.
+- **Planning**: when a prompt is planning work (an epic, spec, proposal or plan) in a repo without
+  workflow steps (those say where planning happens instead), the prompt hook reminds
   Claude once per session to check the architecture impact before the work is sliced. If it reshapes or
   adds components, Claude gives the engineer facts and questions (as notes on a change, shown in the
   editor), not a design; the engineer designs it in the editor (`codemap open --change <id>`) and Claude
@@ -39,7 +44,7 @@ Claude Code plugin for Codemap.
   which builds a planned component from its goal (or `/codemap:build <component>#<goal>`, one open goal
   of a component, removed from the map once built; several refs build together as one slice your planner
   chose; Codemap doesn't slice or order a change's goals): Claude proposes files, ports and lines, builds
-  after approval, and marks the component built once it adds no check errors. To plan or build with
+  after approval, and marks it built with `codemap mark-built` once it adds no check errors. To plan or build with
   another skill instead, give it `codemap brief <component>` (or the editor's **Copy brief**).
 
 The hooks find the CLI at `$CODEMAP_BIN`, then `~/.codemap/bin/codemap` (from

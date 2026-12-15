@@ -2,6 +2,7 @@
 // with its ID; its lines are the lines planned for those goals and the lines to or from its new components.
 // Codemap records the architecture a change needs. It doesn't decide how the work is sliced or in what order
 // it's built: that's the planner's job. It only reports what each goal needs from the others.
+import { createHash } from "node:crypto";
 import type { Change, ChangeNote, ChangeNoteKind, CodeMap, Component, Goal, Line } from "./types.js";
 
 /** One part of a change's architecture: a new (planned) component, or a goal on an existing component. */
@@ -154,4 +155,17 @@ export function designSummary(id: string, before: DesignSnapshot, after: DesignS
   }
   out.push("", `Review it: codemap brief --change ${id}`);
   return out.join("\n");
+}
+
+/**
+ * A short fingerprint of a change's architecture: its goals (what, where) and its connections. A plan that
+ * embeds the change's Architecture section records it, so a later check can tell the plan is out of date.
+ * Notes, the design text and layout don't count: they don't change what gets built where.
+ */
+export function changeDigest(map: Pick<CodeMap, "components" | "lines">, id: string): string {
+  const goals = changeGoals(map, id).map((s) => [s.ref, s.kind === "goal" ? s.goal!.text : (s.component.goal ?? ""), [...s.component.covers].sort()]);
+  const lines = changeLines(map, id)
+    .map((l) => [l.from, l.to, l.via ?? "", l.note ?? ""])
+    .sort((a, b) => a.join("\0").localeCompare(b.join("\0")));
+  return createHash("sha256").update(JSON.stringify({ goals, lines })).digest("hex").slice(0, 12);
 }

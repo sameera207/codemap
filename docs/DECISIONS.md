@@ -168,6 +168,38 @@ and opening a folder is only for exceptions. Each folder row shows its size and 
 beside it, rolled up from its files. Past 60 code files `brief --internal` rolls up into folders too
 (`--depth <n|files>` to change it), so Claude proposes folder globs from a brief that stays short.
 
+### D22. Workflows name their own steps; Codemap's vocabulary inside them is fixed
+**Decision:** Codemap's objective is three jobs: show the architecture as it is, let the engineer build
+it visually (planned components, goals, connections), and keep Claude's code inside it. Process (slicing,
+stories, PRs, review rounds) belongs to whichever workflow drives the work: Codemap's own
+(`/codemap:build`) or the team's (an epic planner, Spec Kit). A repo connects its workflow with named
+steps in `.codemap/config.yaml`: each step says when it runs (`skill`, `file`, `command`, `prompt`,
+`stop`), what Claude is told (`text`, briefs) and what Codemap checks (`changed`, `plan-architecture`,
+`task-components`), and whether a failure blocks or warns. Presets are pre-written steps
+(`presets: [speckit]`). The plugin runs the steps from hooks: Codemap watches the workflow from outside
+("tell and check"), so the workflow's skills don't have to know about Codemap.
+**Why:** Fixed roles (`planners:`, `implementers:`) assume every workflow has those roles; Spec Kit
+already doesn't (is `/speckit.tasks` a planner?). Step names belong to the workflow, while the events and
+actions are what Codemap can actually observe and do, so they stay a small, fixed vocabulary that can be
+documented and validated (`codemap workflow` lists the steps, `codemap workflow try` previews one).
+**Rejected:** Steps running commands of their own (`check: [{ run: … }]`): the config is committed and
+the hooks run on every developer's machine, so anyone who can commit could make sessions run commands.
+Built-in checks only, for now. Also rejected: steps that depend on each other. Each step stands alone,
+and every step an event matches runs, in the order written.
+**Contract:** Codemap's own skills use only the commands in `docs/CONTRACT.md` (briefs, checks,
+`mark-built`), versioned like the adapter contract. "Mark built" became a command for this reason: a
+story implementer couldn't close a goal without knowing the map's file format.
+
+### D23. A plan carries a pointer to the architecture and a snapshot of it
+**Decision:** `codemap brief --change <id> --format doc` prints a plan's Architecture section: a link to
+the live change file, the change's diagram, and an impact table (each component new, reshaped or used
+unchanged), with a marker holding the change's digest and the commit. The `plan-architecture` check
+finds the section and compares the digest with the change now, so a plan whose design moved on is
+reported as stale. Once the change is built and closed, the section stays as a record.
+**Why:** Plans live outside the repo's map (Confluence, a spec folder, a PR), and people read them
+without Codemap. A link alone goes stale silently or breaks; a copy alone drifts. Both, with a digest,
+reads on its own and can be checked.
+
 ---
 
 ## Open questions

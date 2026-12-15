@@ -3,12 +3,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { changeBrief, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
+import { changeBrief, changeDoc, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
 import { createChange, editNote, finishChange, updateChange, writeGrouping, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
 import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
-import { changedFiles, toPosix } from "./files.js";
+import { BaseRefError, changedFiles, toPosix } from "./files.js";
+import { markBuilt, NotBuiltError } from "./built.js";
+import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
 import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
@@ -24,6 +26,8 @@ Usage: codemap <command> [options]
 Commands:
   check              Run checks (exit 1 on errors)
     --changed          only files changed vs HEAD (plus untracked)
+    --base <ref>       with --changed: also every file changed since the branch left <ref> (for CI,
+                       e.g. --base origin/main)
     --files <f...>     only these files
     --strict           warnings fail too (except components with dragons)
     --format text|json
@@ -40,7 +44,8 @@ Commands:
                        (or, if no component covers it, where each component's code lives); --format json
     --change <id>      a change's whole design: its diagram and every goal with what it needs,
                        self-contained (for a planner to slice, or an agent with no other context);
-                       --format json
+                       --format json, or --format doc: the Architecture section for a plan (a link
+                       to the live design, its diagram and an impact table, stamped with the commit)
     --internal         inside one component: how its files reference each other today, hubs, loops,
                        entry points and tests (runs the adapters); --format json
     --depth <n|files>  with --internal: roll files up into the folders n levels below the folder they
@@ -68,6 +73,20 @@ Commands:
     summary <id>       what changed in its design since Claude started waiting on it (after a wait that
                        was stopped, e.g. timed out); clears the wait
     done <id>          delete a change once no goals are left
+  mark-built <ref>   Mark a planned component (<component>) or an open goal (<component>#<goal>) built,
+                     once its files pass checks; closes its change if that was the last goal
+    --force            even if its files have check errors
+    --keep-change      keep the change file when its last goal is built
+  workflow           Workflow steps (\`workflow:\` and \`presets:\` in .codemap/config.yaml): when Codemap
+                     tells Claude what, and what it checks
+    list               each step: when it runs, what Claude is told, what's checked; --format json
+    try                what Claude would receive at a step, and the checks' results now:
+                       --skill <name> [--args <text>] | --file <path> | --command <cmd> |
+                       --prompt <text> | --stop
+    check <check>      run one check: changed [--base <ref>], plan-architecture --file <plan>,
+                       task-components --file <tasks>; exit 1 if it fails; --format json
+    hook <mode>        for the Claude Code plugin: read hook input on stdin, print the hook's output
+                       (prompt, pre, post, stop)
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open               Launch the editor for this repo (or bring it forward if it's open)
@@ -92,7 +111,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth"]);
+const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth", "base", "skill", "args", "command", "prompt", "level", "link"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -157,7 +176,7 @@ function printText(a: Analysis): void {
 async function check(args: Args): Promise<number> {
   const root = repoRoot(args);
   let files: string[] | undefined;
-  if (args.flags.has("changed")) files = changedFiles(root);
+  if (args.flags.has("changed")) files = changedFiles(root, flag(args, "base"));
   if (args.flags.has("files")) {
     files = [...(files ?? []), ...args.flags.get("files")!.map((f) => toRepoPath(root, f)).filter((f): f is string => !!f)];
   }
@@ -546,7 +565,13 @@ async function brief(args: Args): Promise<number> {
   const changeId = flag(args, "change");
   if (changeId !== undefined) {
     try {
-      const text = flag(args, "format") === "json" ? JSON.stringify(changeExport(input, changeId), null, 2) + "\n" : changeBrief(input, changeId);
+      const format = flag(args, "format");
+      const text =
+        format === "json"
+          ? JSON.stringify(changeExport(input, changeId), null, 2) + "\n"
+          : format === "doc"
+            ? changeDoc(input, changeId, { commit: gitOut(root, ["rev-parse", "--short", "HEAD"]), link: flag(args, "link") ?? liveLink(root, changeId, input), level: Number(flag(args, "level") ?? 2) })
+            : changeBrief(input, changeId);
       const out = flag(args, "out");
       if (out) {
         const path = isAbsolute(out) ? out : resolve(process.cwd(), out);
@@ -786,6 +811,173 @@ function change(args: Args): number {
   }
 }
 
+function gitOut(root: string, gitArgs: string[]): string | undefined {
+  const r = spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() || undefined : undefined;
+}
+
+/** A GitHub link to the change file on the default branch, when the repo's origin is on GitHub. */
+function liveLink(root: string, changeId: string, input: ReturnType<typeof loadBriefInput>): string | undefined {
+  const file = input.map.changes.find((c) => c.id === changeId)?.file;
+  const origin = gitOut(root, ["remote", "get-url", "origin"]);
+  const m = origin && /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/.exec(origin);
+  if (!file || !m) return undefined;
+  const top = gitOut(root, ["rev-parse", "--show-toplevel"]);
+  const path = top ? toPosix(relative(top, join(root, file))) : file;
+  return `https://github.com/${m[1]}/${m[2]}/blob/HEAD/${path}`;
+}
+
+/** `codemap mark-built <component|component#goal> [--force] [--keep-change]` */
+async function markBuiltCommand(args: Args): Promise<number> {
+  const root = repoRoot(args);
+  const ref = args.positional[0];
+  if (!ref) {
+    console.error("usage: codemap mark-built <component> | <component>#<goal> [--force] [--keep-change]");
+    return 2;
+  }
+  try {
+    const r = await markBuilt(root, ref, { force: args.flags.has("force"), keepChange: args.flags.has("keep-change") });
+    if (flag(args, "format") === "json") console.log(JSON.stringify(r));
+    else {
+      console.log(`✔ ${r.ref} marked built${r.kind === "goal" ? " (goal removed; its planned lines stay as ordinary lines)" : ""}`);
+      if (r.changeDone) console.log(`✔ change ${r.change} had no goals left: removed`);
+      else if (r.change) console.log(`  change ${r.change} still has goals to build`);
+      for (const f of r.files) console.log(`wrote ${f}`);
+      for (const f of r.removed) console.log(`removed ${f}`);
+    }
+    return 0;
+  } catch (e) {
+    if (!(e instanceof NotBuiltError)) throw e;
+    console.error(`codemap: ${e.message}`);
+    for (const f of e.findings.slice(0, MAX_PER_CHECK)) console.error(`  [${f.check}] ${f.message}`);
+    return 1;
+  }
+}
+
+function printCheckResult(r: CheckResult): void {
+  console.log(`${r.ok ? "✔" : "✖"} ${r.check}${r.ok ? "" : " failed"}`);
+  for (const p of r.problems) console.log(`  ${p}`);
+}
+
+/** `codemap workflow [list|try|check|hook]` */
+async function workflow(args: Args): Promise<number> {
+  const root = repoRoot(args);
+  const sub = args.positional[0] ?? "list";
+  const json = flag(args, "format") === "json";
+
+  if (sub === "hook") {
+    const mode = args.positional[1] as HookMode;
+    if (!["prompt", "pre", "post", "stop"].includes(mode)) {
+      console.error("usage: codemap workflow hook prompt|pre|post|stop  (hook input on stdin)");
+      return 2;
+    }
+    let input = {};
+    try {
+      input = JSON.parse(readFileSync(0, "utf8") || "{}");
+    } catch {
+      // no input: nothing to match
+    }
+    const out = await workflowHook(root, mode, input);
+    if (out) process.stdout.write(JSON.stringify(out));
+    return 0;
+  }
+
+  if (sub === "check") {
+    const name = args.positional[1] as CheckName;
+    if (!(CHECKS as readonly string[]).includes(name)) {
+      console.error(`usage: codemap workflow check ${CHECKS.join("|")} [--file <path>] [--base <ref>]`);
+      return 2;
+    }
+    const file = flag(args, "file");
+    if (name !== "changed" && !file) {
+      console.error(`codemap: ${name} checks a file: --file <path>`);
+      return 2;
+    }
+    let r: CheckResult;
+    try {
+      r =
+        name === "changed"
+          ? await checkChanged(root, flag(args, "base"))
+          : name === "plan-architecture"
+            ? checkPlanArchitecture(root, resolve(file!))
+            : checkTaskComponents(root, resolve(file!));
+    } catch (e) {
+      if (!(e instanceof BaseRefError)) throw e;
+      console.error(`codemap: ${e.message}`);
+      return 2;
+    }
+    if (json) console.log(JSON.stringify(r, null, 2));
+    else printCheckResult(r);
+    return r.ok ? 0 : 1;
+  }
+
+  const wf = loadWorkflow(root);
+  if (sub === "list") {
+    if (json) {
+      console.log(JSON.stringify(wf, null, 2));
+      return wf.problems.length ? 1 : 0;
+    }
+    if (!wf.steps.length && !wf.problems.length) {
+      console.log(`No workflow steps. Add \`workflow:\` (and \`presets:\`) to ${CONFIG_FILE}; see docs/guides/workflows.md.`);
+      return 0;
+    }
+    if (wf.presets.length) console.log(`Presets: ${wf.presets.join(", ")}\n`);
+    for (const s of wf.steps) {
+      console.log(`${s.name}${s.preset ? ` (from ${s.preset})` : ""}`);
+      console.log(`  when   ${describeWhen(s.when)}`);
+      if (s.tell) {
+        const text = s.tell.text ? JSON.stringify(s.tell.text.length > 100 ? s.tell.text.slice(0, 99) + "…" : s.tell.text) : undefined;
+        const briefs = s.tell.brief.length ? `brief: ${s.tell.brief.join(", ")}` : undefined;
+        console.log(`  tell   ${[text, briefs].filter(Boolean).join(" + ")}`);
+      }
+      if (s.check.length) console.log(`  check  ${s.check.join(", ")} (on fail: ${s.onFail})`);
+      console.log("");
+    }
+    for (const p of wf.problems) console.log(`⚠ ${p}`);
+    return wf.problems.length ? 1 : 0;
+  }
+
+  if (sub === "try") {
+    let events: WorkflowEvent[];
+    const skill = flag(args, "skill");
+    const file = flag(args, "file");
+    const command = flag(args, "command");
+    const promptText = flag(args, "prompt");
+    if (skill) events = [{ kind: "skill", name: skill, text: flag(args, "args") ?? "" }];
+    else if (file) events = [{ kind: "file", path: resolve(file) }];
+    else if (command) events = [{ kind: "command", command }];
+    else if (promptText !== undefined) events = promptEvents(promptText);
+    else if (args.flags.has("stop")) events = [{ kind: "stop" }];
+    else {
+      console.error("usage: codemap workflow try --skill <name> [--args <text>] | --file <path> | --command <cmd> | --prompt <text> | --stop");
+      return 2;
+    }
+    for (const p of wf.problems) console.error(`⚠ ${p}`);
+    const outcomes = await runSteps(root, wf, events);
+    if (json) {
+      console.log(JSON.stringify(outcomes.map((o) => ({ step: o.step.name, tell: o.tell, checks: o.checks, onFail: o.step.onFail })), null, 2));
+      return 0;
+    }
+    if (!outcomes.length) {
+      console.log("No step runs here.");
+      return 0;
+    }
+    for (const o of outcomes) {
+      console.log(`━━ step ${o.step.name}: ${describeWhen(o.step.when)}`);
+      console.log(o.tell ? `\nClaude is told:\n\n${o.tell}\n` : "\n(nothing to tell)\n");
+      for (const c of o.checks) {
+        printCheckResult(c);
+        if (!c.ok) console.log(`  → ${o.step.onFail === "block" ? "blocks" : "warns"}`);
+      }
+      if (o.checks.length) console.log("");
+    }
+    return 0;
+  }
+
+  console.error("codemap: unknown workflow command; use list, try, check or hook");
+  return 2;
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (args.flags.has("version")) {
@@ -807,6 +999,10 @@ async function main(argv: string[]): Promise<number> {
       return brief(args);
     case "adapters":
       return adapters(args);
+    case "mark-built":
+      return markBuiltCommand(args);
+    case "workflow":
+      return workflow(args);
     case "init":
       return init(args);
     case "open":

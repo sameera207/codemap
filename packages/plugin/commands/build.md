@@ -28,15 +28,8 @@ what it needs first; don't build those on your own.
   exist, stop and tell the user (the error lists the open goals). The component may already be built.
 - Steps 3–5: build only that goal. The connections the brief lists as planned for it are approved: build
   each one as its note says. Other open goals in the brief are for later.
-- Step 6: instead of removing `status: planned`, delete the goal's entry from `goals:` in the component's
-  frontmatter (remove the `goals:` key if it was the last one), and remove `goal: <id>` from the lines
-  planned for it, so they stay as ordinary lines. Do this once your changes add no check errors.
-  Then run `codemap render` and report what was built.
-- If the goal is part of a change (`change:` on it) and it was the change's last goal, run
-  `codemap change done <change>` too.
-
-**For a planned component that's part of a change** (`change:` in its frontmatter): in step 6 remove
-`change:` along with `status: planned`, and if it was the change's last goal, run `codemap change done <change>`.
+- Step 6: `codemap mark-built <component>#<goal>` removes the goal; the lines planned for it stay as
+  ordinary lines. If it was its change's last goal, the change is closed too.
 
 1. **Read the brief.** Run `codemap brief $ARGUMENTS`: the goal, where the code goes, nested
    components, the ports it can use and the rules. Confirm the component is planned and has a goal; if not,
@@ -66,7 +59,8 @@ what it needs first; don't build those on your own.
 5. **Check.** Run `codemap render`, then `codemap check`, plus the repo's build and tests.
    Fix every error your changes caused (compare with step 2) by changing the code, not by
    widening the map. Errors that were already there aren't yours to fix here; mention them.
-6. **Mark it built.** Only when your changes add no check errors and the component owns files,
-   remove `status: planned` from its frontmatter (keep the `goal` as a record), run
-   `codemap render` again, and report what was built, the map changes made, and the
+6. **Mark it built.** Run `codemap mark-built <component>`. It refuses while the component owns no files
+   or the work's files have check errors; fix those (don't use `--force` for errors your changes
+   caused). It removes `status: planned` (and `change:`, closing the change if this was its last goal),
+   keeps the `goal` as a record, and re-renders. Report what was built, the map changes made, and the
    check result.

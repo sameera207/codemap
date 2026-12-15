@@ -76,6 +76,11 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Plan execution from `.codemap/pending/plan.json`
 - [ ] `/codemap check`, `/codemap plan`
 - [ ] Optional MCP server: `which_component`, `get_port`, `list_lines`, `check`
+- [x] Workflow steps (D22): `workflow:` / `presets:` in config, run from hooks (tell and check);
+  `codemap workflow` list / try / check; Spec Kit preset
+- [x] Workflow contract (`docs/CONTRACT.md`); `codemap mark-built`; `brief --change --format doc` (D23);
+  `check --changed --base <ref>` for CI
+- [ ] Show workflow steps in the editor
 
 ## M6 — Ports & contracts
 - [ ] Interface generators: TS, Python, Elixir, Ruby (+ RBS)

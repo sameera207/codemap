@@ -37,13 +37,31 @@ export function listRepoFiles(root: string): string[] {
   }
 }
 
-/** Files changed against HEAD, plus untracked files. Empty outside a git repo. */
-export function changedFiles(root: string): string[] {
+/**
+ * Files changed against HEAD, plus untracked files; with `base` (e.g. `origin/main` in CI), also every file the
+ * branch changed since it left `base`. Empty outside a git repo.
+ */
+export function changedFiles(root: string, base?: string): string[] {
   try {
     const diff = git(root, ["diff", "--name-only", "-z", "HEAD"]).split("\0");
     const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).split("\0");
+    if (base) {
+      // A wrong base must fail loudly: an empty list would pass CI without checking anything.
+      try {
+        diff.push(...git(root, ["diff", "--name-only", "-z", "--diff-filter=d", `${base}...HEAD`]).split("\0"));
+      } catch {
+        throw new BaseRefError(base);
+      }
+    }
     return [...new Set([...diff, ...untracked].filter(Boolean))].sort();
-  } catch {
+  } catch (e) {
+    if (e instanceof BaseRefError) throw e;
     return [];
+  }
+}
+
+export class BaseRefError extends Error {
+  constructor(base: string) {
+    super(`can't compare with ${base}: no such ref, or no common history (in CI, fetch it first, e.g. \`git fetch origin main\` or checkout with fetch-depth: 0)`);
   }
 }

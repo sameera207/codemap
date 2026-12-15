@@ -5,6 +5,7 @@
 //            paths, a change's ID) and add those briefs (`codemap brief <component>`,
 //            `codemap brief --change <id>`), each once per session; when the prompt is planning work (an
 //            epic, spec, proposal, plan), remind Claude once per session to check its architecture impact
+//            (not when the repo has workflow steps: they say where planning happens)
 //   pre      PreToolUse: before the first edit in a component this session, deny it once and hand back the
 //            component's brief, so Claude reads where the code goes and its rules before writing; before
 //            writing a file no component covers, deny it once with where each component's code lives.
@@ -14,7 +15,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { findCli, findRoot, codemap, readInput } from "./codemap-cli.mjs";
+import { findCli, findRoot, codemap, hasWorkflow, readInput } from "./codemap-cli.mjs";
 
 const MAX_PROMPT_CHARS = 16_000;
 const MAX_BRIEFS = 3;
@@ -116,6 +117,8 @@ function session(input, root, cli) {
   // A new, cleared or compacted context has lost earlier briefs: let them load again.
   const seen = seenPath(input.session_id);
   if (seen) rmSync(seen, { force: true });
+  // Workflow steps tell once per session too (see core's workflow.ts); a fresh context hears them again.
+  if (input.session_id) rmSync(join(tmpdir(), `codemap-workflow-${String(input.session_id).replace(/[^\w-]/g, "_")}.json`), { force: true });
   const components = listComponents(cli, root);
   if (components?.length) emit("SessionStart", sessionIndex(components, listChanges(cli, root)));
   return 0;
@@ -211,8 +214,9 @@ function prompt(input, root, cli) {
   const area = outermost([...new Set([...named, ...fromPaths])]);
   const statePath = seenPath(input.session_id);
   const seen = readSeen(statePath);
-  // Planning reminds once per session; the reminder doesn't count as an area's brief.
-  const planning = isPlanning(text) && !seen.has(PLANNING_KEY);
+  // Planning reminds once per session; the reminder doesn't count as an area's brief. A repo with workflow steps
+  // says where its planning happens (`when: { skill: … }`), so the word-based guess stays out of the way.
+  const planning = !hasWorkflow(root) && isPlanning(text) && !seen.has(PLANNING_KEY);
   // A change named in the prompt brings its whole design; each change once per session, like components.
   const changes = namedChanges(text, listChanges(cli, root))
     .map((c) => `change:${c.id}`)

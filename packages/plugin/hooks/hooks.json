@@ -1,5 +1,5 @@
 {
-  "description": "Codemap: put the architecture map in each session, with what each planned component is for (and a component's brief when a prompt names it); hand Claude a component's brief before its first edit there, and stop writes to files no component covers; check each edited file; before Claude stops, check the changed files and hand back any that no component covers; keep a release install up to date in the background.",
+  "description": "Codemap: put the architecture map in each session, with what each planned component is for (and a component's brief when a prompt names it); hand Claude a component's brief before its first edit there, and stop writes to files no component covers; check each edited file; before Claude stops, check the changed files and hand back any that no component covers; keep a release install up to date in the background; run the repo's workflow steps (tell Claude what it needs and check what it made, at the skills, files and commands `.codemap/config.yaml` names).",
   "hooks": {
     "SessionStart": [
       {
@@ -24,6 +24,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/context-hook.mjs\" prompt",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/workflow-hook.mjs\" prompt",
+            "timeout": 30
           }
         ]
       }
@@ -38,6 +43,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/workflow-hook.mjs\" pre",
+            "timeout": 120
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -50,6 +65,16 @@
             "timeout": 60
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/workflow-hook.mjs\" post",
+            "timeout": 60
+          }
+        ]
       }
     ],
     "Stop": [
@@ -58,6 +83,11 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check-hook.mjs\" stop",
+            "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/workflow-hook.mjs\" stop",
             "timeout": 120
           }
         ]
