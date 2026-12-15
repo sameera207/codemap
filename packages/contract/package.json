@@ -1,6 +1,6 @@
 {
   "name": "@codemap/contract",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Adapter (language adapter) JSON schema and conformance suite.",
   "type": "module",
   "main": "dist/index.js",
