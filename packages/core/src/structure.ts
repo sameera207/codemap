@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { Analysis } from "./analyze.js";
 import { isAncestor, matcher } from "./ownership.js";
+import { MAX_NESTING, nestingDepth, nestingParent } from "./nesting.js";
 
 /**
  * Structure inside one component, from the references its code already has: for describing what's there
@@ -524,6 +525,9 @@ export interface GroupingResult {
 export function tryGrouping(analysis: Analysis, parentId: string, specs: GroupSpec[]): GroupingResult {
   const parent = analysis.map.components.find((b) => b.id === parentId);
   if (!parent) throw new Error(`no component ${parentId}`);
+  if (nestingDepth(analysis.map.components, parentId) >= MAX_NESTING) {
+    throw new Error(`${parentId} is nested in ${nestingParent(analysis.map.components, parentId)!.id}, and nesting stops one level below a component (D26): its structure is code, not more components`);
+  }
   const problems: string[] = [];
   const groups = specs.map((g) => {
     const id = g.id.startsWith(parentId + "/") ? g.id : `${parentId}/${g.id}`;

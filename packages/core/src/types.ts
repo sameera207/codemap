@@ -189,7 +189,8 @@ export type CheckId =
   | "mermaid"
   | "adapter"
   | "skipped"
-  | "container-ungrouped";
+  | "container-ungrouped"
+  | "nesting";
 
 /** One check result. */
 export interface Finding {

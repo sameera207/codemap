@@ -6,6 +6,7 @@ import { changeGoals } from "./change.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
+import { tooDeep } from "./nesting.js";
 import { renderMap, writeRendered } from "./render.js";
 import { remapLayout } from "./layout.js";
 import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type ChangeNoteKind, type ComponentKind, type Line } from "./types.js";
@@ -486,7 +487,7 @@ export function checkNewComponentId(root: string, id: string): string | undefine
   if (existsSync(join(root, config.mapRoot, id))) return `${config.mapRoot}/${id} already exists`;
   const parent = posix.dirname(id);
   if (parent !== "." && !map.components.some((b) => b.id === parent)) return `parent component ${parent} does not exist`;
-  return undefined;
+  return tooDeep(map.components, id);
 }
 
 /** Create `<mapRoot>/<id>/<name>.md`, then re-render the map. Returns the files written. */
@@ -811,6 +812,13 @@ export function checkMoveComponent(root: string, id: string, parent: string | un
   if (to === id) return parent ? `already inside ${parent}` : "already at the top level";
   if (map.components.some((b) => b.id === to) || existsSync(join(root, config.mapRoot, to))) {
     return `${config.mapRoot}/${to} already exists; rename one of the components first`;
+  }
+  // Nesting stops one level below a component (D26), for the moved component and everything nested in it.
+  const after = map.components.map((b) => (b.id === id || isAncestor(id, b.id) ? { ...b, id: remapId(id, to, b.id) } : b));
+  for (const b of after) {
+    if (b.id !== to && !isAncestor(to, b.id)) continue;
+    const why = tooDeep(after, b.id);
+    if (why) return why;
   }
   return undefined;
 }

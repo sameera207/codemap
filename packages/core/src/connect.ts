@@ -9,6 +9,7 @@ import { isMap, isScalar, isSeq, parseDocument, YAMLMap, YAMLSeq, type Document 
 import { loadMap } from "./map.js";
 import { loadConfig } from "./config.js";
 import { isAncestor } from "./ownership.js";
+import { parentLine } from "./nesting.js";
 import { isExternalComponent } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
 import type { CodeMap } from "./types.js";
@@ -55,6 +56,15 @@ function cleanNote(note: string): string {
   const t = note.trim();
   if (/[\r\n]/.test(t)) throw new Error("the note must be a single line");
   return t;
+}
+
+/**
+ * A warning for a connection that links a nested component past its parent (D26), naming the line to draw
+ * instead; undefined when it's fine. The connection can still be made: checks warn about it.
+ */
+export function connectNotice(map: Pick<CodeMap, "components">, line: LineRef): string | undefined {
+  const up = parentLine(map.components, line.from, line.to);
+  return up && `nested components link through their parents: ${up.from} → ${up.to} covers this, and checks warn about ${line.from} → ${line.to}`;
 }
 
 /** Why `from` can't be connected to `to` (via `via`), or undefined if it can. */

@@ -3,6 +3,7 @@ import { loadMap } from "./map.js";
 import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles } from "./files.js";
 import { isAncestor, related, resolveOwnership } from "./ownership.js";
+import { nestingFindings, parentLine } from "./nesting.js";
 import { Adapter, resolveAdapter } from "./adapters.js";
 import { mermaidFindings, renderMap } from "./render.js";
 import { containerModel, containerSkeleton, ungroupedFindings, type Container, type ContainerLine } from "./containers.js";
@@ -133,6 +134,8 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     else if ((f.check === "overlap" || f.check === "unmapped") && f.file && inScope.has(f.file)) findings.push(f);
   }
 
+  findings.push(...nestingFindings(map));
+
   const { edges, adapters } = await collectEdges(root, config, scope, findings);
   const byId = new Map(map.components.map((b) => [b.id, b]));
   const observed = new Map<string, ObservedLine>();
@@ -190,6 +193,8 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         message: `${e.from}:${e.line} references ${e.to}: library ${fromComponent} may not depend on module ${toComponent}`,
       });
     } else if (!declared) {
+      // Nested components link through their parents (D26), so name the line to draw at that level.
+      const want = parentLine(map.components, fromComponent, toComponent) ?? { from: fromComponent, to: toComponent };
       findings.push({
         check: "boundary",
         severity: "error",
@@ -197,7 +202,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         line: e.line,
         component: fromComponent,
         target: toComponent,
-        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${fromComponent} → ${toComponent}`,
+        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${want.from} → ${want.to}`,
       });
     }
   }

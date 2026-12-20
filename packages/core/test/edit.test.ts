@@ -180,10 +180,21 @@ describe("creating components on a copy of fixtures/node-sample", () => {
 
   it("moves nested components along with their parent", () => {
     createComponent(root, { id: "payments/gateway", label: "Gateway" });
-    moveComponent(root, "payments", "orders");
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    moveComponent(root, "payments", "commerce");
     const { map } = loadMap(root, "docs/arch");
-    expect(map.components.map((b) => b.id)).toEqual(expect.arrayContaining(["orders/payments", "orders/payments/gateway"]));
-    expect(readFileSync(join(root, "docs/arch/orders/payments/gateway/gateway.md"), "utf8")).toContain("id: orders/payments/gateway\n");
+    expect(map.components.map((b) => b.id)).toEqual(expect.arrayContaining(["commerce/payments", "commerce/payments/gateway"]));
+    expect(readFileSync(join(root, "docs/arch/commerce/payments/gateway/gateway.md"), "utf8")).toContain("id: commerce/payments/gateway\n");
+  });
+
+  it("stops nesting one level below a component (D26)", () => {
+    createComponent(root, { id: "payments/gateway", label: "Gateway" });
+    // Payments would be nested in Orders, and Gateway two levels down.
+    expect(checkMoveComponent(root, "payments", "orders")).toMatch(/payments\/gateway is nested in orders\/payments, which is itself nested in orders/);
+    expect(() => createComponent(root, { id: "payments/gateway/stripe", label: "Stripe" })).toThrow(/nesting stops one level below a component/);
+    // A container isn't a level: inside one, a component can still have nested components.
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    expect(checkMoveComponent(root, "payments", "commerce")).toBeUndefined();
   });
 
   it("refuses moves into itself, a nested component, the same place or onto an existing component", () => {
