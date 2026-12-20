@@ -1,0 +1,122 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { analyze, createComponent, moveComponent, readLayout, saveLayoutPosition, type Analysis } from "@codemap/core";
+import { buildCanvas, containerFor, OPEN_HEADER, OPEN_PAD } from "../src/renderer/canvas.js";
+import { buildGraph } from "../src/renderer/graph.js";
+import { buildSystemGraph, CARD_H, CARD_W, pushApart } from "../src/renderer/systemGraph.js";
+import type { EditorState } from "../src/shared/state.js";
+
+const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const opts = { showLibraryUse: false };
+
+describe("pushApart", () => {
+  it("pushes what's right of a grown box right, and what's below it down, keeping gaps", () => {
+    const moved = pushApart([
+      { id: "a", x: 0, y: 0, w0: 200, h0: 100, w: 500, h: 300 },
+      { id: "right", x: 260, y: 20, w0: 200, h0: 100, w: 200, h: 100 },
+      { id: "below", x: 0, y: 160, w0: 200, h0: 100, w: 200, h: 100 },
+      { id: "far", x: 900, y: 900, w0: 50, h0: 50, w: 50, h: 50 },
+    ]);
+    expect(moved.get("a")).toEqual({ x: 0, y: 0 });
+    expect(moved.get("right")).toEqual({ x: 560, y: 20 });
+    expect(moved.get("below")).toEqual({ x: 0, y: 360 });
+    expect(moved.get("far")).toEqual({ x: 900, y: 900 });
+  });
+
+  it("leaves everything in place when nothing grew", () => {
+    const moved = pushApart([{ id: "a", x: 5, y: 6, w0: 10, h0: 10, w: 10, h: 10 }]);
+    expect(moved.get("a")).toEqual({ x: 5, y: 6 });
+  });
+});
+
+describe("the system canvas, with containers expanded in place", () => {
+  let root: string;
+  let a: Analysis;
+  let state: EditorState;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-canvas-"));
+    cpSync(fixture, root, { recursive: true });
+    const config = join(root, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    moveComponent(root, "orders", "commerce");
+    moveComponent(root, "payments", "commerce");
+    createComponent(root, { id: "commerce/payments/refunds", label: "Refunds", covers: ["src/payments/**"] });
+    a = await analyze(root);
+    state = { root, analysis: a, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false, changes: [] } as unknown as EditorState;
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("with nothing open, is the L2 canvas", () => {
+    const c = buildCanvas(state, opts, new Set());
+    const l2 = buildSystemGraph(state);
+    expect(c.nodes.map((n) => n.id)).toEqual(l2.nodes.map((n) => n.id));
+    expect(c.edges.map((e) => e.id)).toEqual(l2.edges.map((e) => e.id));
+  });
+
+  it("an open container holds its components, sized to fit them, and grows its frame", () => {
+    const closed = buildCanvas(state, opts, new Set());
+    const c = buildCanvas(state, opts, new Set(["commerce"]));
+    const commerce = c.nodes.find((n) => n.id === "commerce")!;
+    expect(commerce.data).toMatchObject({ open: true });
+    const kids = c.nodes.filter((n) => n.parentId === "commerce");
+    expect(kids.map((n) => n.id).sort()).toEqual(["commerce/orders", "commerce/payments"]);
+    // Inside the header and padding, and within the container.
+    for (const k of kids) {
+      expect(k.position.x).toBeGreaterThanOrEqual(OPEN_PAD);
+      expect(k.position.y).toBeGreaterThanOrEqual(OPEN_HEADER + OPEN_PAD);
+      expect(k.position.x + (k.style!.width as number)).toBeLessThanOrEqual(commerce.style!.width as number);
+    }
+    expect(commerce.style!.width as number).toBeGreaterThan(CARD_W);
+    expect(commerce.style!.height as number).toBeGreaterThan(CARD_H);
+    const frame = (nodes: typeof c.nodes) => nodes.find((n) => n.id === "frame:.")!.style!.width as number;
+    expect(frame(c.nodes)).toBeGreaterThan(frame(closed.nodes));
+    // Parents come before their children.
+    const index = new Map(c.nodes.map((n, i) => [n.id, i]));
+    for (const n of c.nodes) if (n.parentId) expect(index.get(n.parentId)!).toBeLessThan(index.get(n.id)!);
+  });
+
+  it("nested components stay folded inside their parent until peeked", () => {
+    expect(buildCanvas(state, opts, new Set(["commerce"])).nodes.some((n) => n.id === "commerce/payments/refunds")).toBe(false);
+    const peeked = buildCanvas(state, opts, new Set(["commerce"]), new Set(["commerce/payments"]));
+    expect(peeked.nodes.find((n) => n.id === "commerce/payments/refunds")?.parentId).toBe("commerce/payments");
+  });
+
+  it("draws lines to the components on screen, keeping roll-ups only between closed containers", () => {
+    const closed = buildCanvas(state, opts, new Set());
+    expect(closed.edges.every((e) => e.data!.rollup)).toBe(true);
+    const one = buildCanvas(state, opts, new Set(["commerce"]));
+    // No roll-up touches the open container; its lines start or end on its components.
+    expect(one.edges.filter((e) => e.data!.rollup).some((e) => e.source === "commerce" || e.target === "commerce")).toBe(false);
+    const lines = one.edges.filter((e) => !e.data!.rollup);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const e of lines) expect([e.source, e.target].some((id) => id.startsWith("commerce/"))).toBe(true);
+    // With Ungrouped open too, every line ends on a box that is on the canvas, and some join components at both ends.
+    const both = buildCanvas(state, opts, new Set(["commerce", "ungrouped:."]));
+    const ids = new Set(both.nodes.map((n) => n.id));
+    for (const e of both.edges) expect(ids.has(e.source) && ids.has(e.target)).toBe(true);
+    const ungrouped = new Set(["legacy", "notifications", "shared"]);
+    const across = both.edges.filter((e) => (e.source.startsWith("commerce/") && ungrouped.has(e.target)) || (e.target.startsWith("commerce/") && ungrouped.has(e.source)));
+    expect(across.length).toBeGreaterThan(0);
+  });
+
+  it("places components where the container's own view does, and saves back in that view's coordinates", () => {
+    saveLayoutPosition(root, "commerce", "commerce/orders", { x: 400, y: 160 });
+    const s = { ...state, layout: readLayout(root) };
+    const c = buildCanvas(s, opts, new Set(["commerce"]));
+    const inView = buildGraph(s, opts, { level: 3, focus: "commerce" }).nodes.find((n) => n.id === "commerce/orders")!;
+    const onCanvas = c.nodes.find((n) => n.id === "commerce/orders")!;
+    const origin = c.origins.get("commerce")!;
+    expect({ x: onCanvas.position.x + origin.x, y: onCanvas.position.y + origin.y }).toEqual(inView.position);
+  });
+
+  it("finds the container to open for a component", () => {
+    expect(containerFor(state, "commerce/payments/refunds")).toBe("commerce");
+    expect(containerFor(state, "legacy")).toBe("ungrouped:.");
+    expect(containerFor(state, "stripe")).toBeUndefined();
+  });
+});

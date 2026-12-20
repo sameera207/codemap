@@ -6,3 +6,4 @@ dist/
 out/
 bundle/
 .codemap/pending/
+.codemap/view.json

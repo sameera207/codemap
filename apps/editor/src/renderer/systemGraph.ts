@@ -22,6 +22,8 @@ export interface ContainerNodeData extends Record<string, unknown> {
   codebase?: { name: string; color?: string };
   /** The repo the map lives in and nothing else yet: offer the next steps under the meta line. */
   starting?: boolean;
+  /** Expanded in place: its components are drawn inside it (expand in place, DECISIONS D25). */
+  open?: boolean;
 }
 
 /** A carved codebase's frame, holding its virtual containers and Ungrouped. */
@@ -80,9 +82,57 @@ export function rollupLabel(a: Analysis, l: ContainerLine): string | undefined {
   return l.lines.length > 1 ? plural(l.lines.length, "line") : undefined;
 }
 
-export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edges: Edge<RollupEdgeData>[] } {
+type Size = { w: number; h: number };
+
+/**
+ * Where top-level boxes go once some have grown: each box that grew pushes what sits to its right (and overlaps it
+ * vertically) right by the extra width, and what sits below it (and overlaps it across) down by the extra height.
+ * Boxes keep their order and gaps, so the map you know stays recognisable. `w0`/`h0` are the sizes before growing.
+ */
+export function pushApart(boxes: { id: string; x: number; y: number; w0: number; h0: number; w: number; h: number }[]): Map<string, Position> {
+  const at = boxes.map((b) => ({ ...b }));
+  const overlaps = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
+  for (const g of [...at].sort((p, q) => p.y - q.y || p.x - q.x)) {
+    const dw = g.w - g.w0;
+    const dh = g.h - g.h0;
+    if (!dw && !dh) continue;
+    for (const o of at) {
+      if (o === g) continue;
+      if (dw && o.x >= g.x + g.w0 - 1 && overlaps(o.y, o.y + o.h, g.y, g.y + g.h)) o.x += dw;
+      else if (dh && o.y >= g.y + g.h0 - 1 && overlaps(o.x, o.x + o.w, g.x, g.x + g.w)) o.y += dh;
+    }
+  }
+  return new Map(at.map((b) => [b.id, { x: b.x, y: b.y }]));
+}
+
+/**
+ * The L2 canvas. `sizes` gives the size of each container that is open (expanded in place): it grows where it is,
+ * cards in its frame make room, and other top-level boxes are pushed aside (see `pushApart`). Its components are
+ * added by `buildCanvas`.
+ */
+export function buildSystemGraph(state: EditorState, sizes: ReadonlyMap<string, Size> = new Map()): { nodes: SystemNode[]; edges: Edge<RollupEdgeData>[] } {
+  const a = state.analysis as Analysis;
+  const closed = systemNodes(state, () => undefined);
+  const edges = rollupEdges(a);
+  if (!sizes.size) return { nodes: closed, edges };
+  const nodes = systemNodes(state, (id) => sizes.get(id));
+  const size = (n: SystemNode): Size => ({ w: n.style!.width as number, h: n.style!.height as number });
+  const base = new Map(closed.filter((n) => !n.parentId).map((n) => [n.id, n]));
+  const moved = pushApart(
+    nodes
+      .filter((n) => !n.parentId && base.has(n.id))
+      .map((n) => {
+        const b = base.get(n.id)!;
+        return { id: n.id, x: b.position.x, y: b.position.y, w0: size(b).w, h0: size(b).h, ...size(n) };
+      }),
+  );
+  return { nodes: nodes.map((n) => (moved.has(n.id) ? { ...n, position: moved.get(n.id)! } : n)), edges };
+}
+
+function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefined): SystemNode[] {
   const a = state.analysis as Analysis;
   const saved = viewPositions(state.layout, "system");
+  const card = (id: string): Size => sizeOf(id) ?? { w: CARD_W, h: CARD_H };
   const files = (c: Container) => plural(c.files, "file");
   const nodes: SystemNode[] = [];
 
@@ -99,8 +149,16 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
   let leftW = CARD_W;
   for (const [codebase, cs] of carved) {
     const { cols, rows } = grid(cs.length);
-    const w = FRAME_PAD * 2 + cols * CARD_W + (cols - 1) * GAP;
-    const h = FRAME_HEADER + FRAME_PAD * 2 + rows * CARD_H + (rows - 1) * GAP;
+    // Columns as wide as their widest card, rows as tall as their tallest: an open container makes room.
+    const colW = Array<number>(cols).fill(0);
+    const rowH = Array<number>(rows).fill(0);
+    cs.forEach((c, i) => {
+      colW[i % cols] = Math.max(colW[i % cols], card(c.id).w);
+      rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], card(c.id).h);
+    });
+    const sum = (xs: number[], n: number) => xs.slice(0, n).reduce((t, x) => t + x, 0);
+    const w = FRAME_PAD * 2 + sum(colW, cols) + (cols - 1) * GAP;
+    const h = FRAME_HEADER + FRAME_PAD * 2 + sum(rowH, rows) + (rows - 1) * GAP;
     const color = codebaseColor(a.map.codebases, codebase);
     const virtual = cs.filter((c) => !c.ungrouped).length;
     const id = frameId(codebase);
@@ -124,11 +182,12 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
         type: "container",
         parentId: id,
         extent: "parent",
-        position: { x: FRAME_PAD + (i % cols) * (CARD_W + GAP), y: FRAME_HEADER + FRAME_PAD + Math.floor(i / cols) * (CARD_H + GAP) },
-        style: { width: CARD_W, height: CARD_H },
+        position: { x: FRAME_PAD + sum(colW, i % cols) + (i % cols) * GAP, y: FRAME_HEADER + FRAME_PAD + sum(rowH, Math.floor(i / cols)) + Math.floor(i / cols) * GAP },
+        style: { width: card(c.id).w, height: card(c.id).h },
         data: {
           container: c,
           meta: c.ungrouped ? `${plural(c.components.length, "component")} not in a container` : `virtual container · ${files(c)}`,
+          ...(sizeOf(c.id) ? { open: true } : {}),
         },
       }),
     );
@@ -141,15 +200,16 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
       id: c.id,
       type: "container",
       position: saved[c.id] ?? { x: 0, y },
-      style: { width: CARD_W, height: CARD_H },
+      style: { width: card(c.id).w, height: card(c.id).h },
       data: {
         container: c,
         meta: `this repo · ${files(c)}`,
         codebase: { name: "this repo", ...(color ? { color } : {}) },
         ...(otherCodebases === 0 ? { starting: true } : {}),
+        ...(sizeOf(c.id) ? { open: true } : {}),
       },
     });
-    y += CARD_H + GAP;
+    y += card(c.id).h + GAP;
   }
   const leftH = Math.max(0, y - GAP);
 
@@ -164,10 +224,10 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
       id: c.id,
       type: "container",
       position: saved[c.id] ?? { x: rightX, y: ry },
-      style: { width: CARD_W, height: CARD_H },
-      data: { container: c, meta: "service · other repo", codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) } },
+      style: { width: card(c.id).w, height: card(c.id).h },
+      data: { container: c, meta: "service · other repo", codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) }, ...(sizeOf(c.id) ? { open: true } : {}) },
     });
-    ry += CARD_H + GAP;
+    ry += card(c.id).h + GAP;
   }
   const componentNode = (b: Component, position: Position): SystemNode => ({
     id: b.id,
@@ -190,7 +250,11 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
     ry += CARD_H + GAP;
   }
   tops.filter((b) => b.kind === "database").forEach((b, i) => nodes.push(componentNode(b, { x: i * (CARD_W + GAP), y: Math.max(leftH, ry - GAP) + GAP * 2 })));
+  return nodes;
+}
 
+/** The L2 lines: each container line, rolled up from the component lines between the two. */
+function rollupEdges(a: Analysis): Edge<RollupEdgeData>[] {
   const width = (n: number) => 1.5 + Math.min(1.5, Math.log2(1 + n) / 2);
   const edges: Edge<RollupEdgeData>[] = a.containerLines.map((l) => {
     const status = STATUS[l.status];
@@ -214,5 +278,5 @@ export function buildSystemGraph(state: EditorState): { nodes: SystemNode[]; edg
       data: { from: l.from, to: l.to, status, count: l.refs, observed: [], typeOnly: false, label, focusLabel: label, rollup: true, lines: l.lines },
     };
   });
-  return { nodes, edges };
+  return edges;
 }

@@ -409,6 +409,58 @@ export function buildGraph(
       };
     });
 
+  const edges = lineEdges(a, opts, lines, observed, ends, byId);
+
+  if (!focus) return { nodes, edges };
+
+  // Ghosts: callers (lines into the view) on the left, callees on the right. A neighbour lines go both ways with
+  // sits on the side carrying more references; a tie counts it as a callee.
+  const ghostIds = [...new Set(edges.flatMap((e) => [e.source, e.target]).filter(isGhostId))].sort();
+  const weight = (es: Edge<LineEdgeData>[]) => es.reduce((n, e) => n + Math.max(1, e.data!.count), 0);
+  const ghosts = ghostIds.map((id) => ({
+    id,
+    side: weight(edges.filter((e) => e.source === id)) > weight(edges.filter((e) => e.target === id)) ? ("left" as const) : ("right" as const),
+  }));
+  const rootRects = [...roots].filter((id) => pos.has(id)).map((id) => pos.get(id)!);
+  const frame = frameLayout(rootRects, ghosts);
+  const band: CanvasNode = {
+    id: BAND_ID,
+    type: "band",
+    position: { x: frame.band.x, y: frame.band.y },
+    style: { width: frame.band.w, height: frame.band.h },
+    zIndex: -1,
+    selectable: false,
+    draggable: false,
+    focusable: false,
+    data: bandData(a, focus),
+  };
+  const ghostNodes = ghosts.map(({ id, side }): CanvasNode => {
+    const target = id.slice("ghost:".length);
+    return {
+      id,
+      type: "ghost",
+      position: frame.ghosts.get(id)!,
+      style: { width: GHOST_W, height: GHOST_H },
+      draggable: false,
+      data: { target, label: nodeLabel(a, target), kind: ghostKind(a, target), side },
+    };
+  });
+  return { nodes: [band, ...nodes, ...ghostNodes], edges };
+}
+
+/**
+ * The canvas edges for a set of declared and observed lines: each drawn between the boxes `ends` gives for its two
+ * ends (a line `ends` drops isn't drawn). A line keeps its port handle when drawn on the component with the port.
+ */
+export function lineEdges(
+  a: Analysis,
+  opts: GraphOptions,
+  lines: Line[],
+  observed: ObservedLine[],
+  ends: (l: { from: string; to: string }) => { source: string; target: string } | undefined,
+  byId: ReadonlyMap<string, Component>,
+): Edge<LineEdgeData>[] {
+  const all = a.map.components;
   const edges: Edge<LineEdgeData>[] = [];
   // Thickness hints at weight without drowning the map: 1.5px to 3px.
   const width = (n: number) => 1.5 + Math.min(1.5, Math.log2(1 + n) / 2);
@@ -464,41 +516,7 @@ export function buildGraph(
     });
   }
 
-  if (!focus) return { nodes, edges };
-
-  // Ghosts: callers (lines into the view) on the left, callees on the right. A neighbour lines go both ways with
-  // sits on the side carrying more references; a tie counts it as a callee.
-  const ghostIds = [...new Set(edges.flatMap((e) => [e.source, e.target]).filter(isGhostId))].sort();
-  const weight = (es: Edge<LineEdgeData>[]) => es.reduce((n, e) => n + Math.max(1, e.data!.count), 0);
-  const ghosts = ghostIds.map((id) => ({
-    id,
-    side: weight(edges.filter((e) => e.source === id)) > weight(edges.filter((e) => e.target === id)) ? ("left" as const) : ("right" as const),
-  }));
-  const rootRects = [...roots].filter((id) => pos.has(id)).map((id) => pos.get(id)!);
-  const frame = frameLayout(rootRects, ghosts);
-  const band: CanvasNode = {
-    id: BAND_ID,
-    type: "band",
-    position: { x: frame.band.x, y: frame.band.y },
-    style: { width: frame.band.w, height: frame.band.h },
-    zIndex: -1,
-    selectable: false,
-    draggable: false,
-    focusable: false,
-    data: bandData(a, focus),
-  };
-  const ghostNodes = ghosts.map(({ id, side }): CanvasNode => {
-    const target = id.slice("ghost:".length);
-    return {
-      id,
-      type: "ghost",
-      position: frame.ghosts.get(id)!,
-      style: { width: GHOST_W, height: GHOST_H },
-      draggable: false,
-      data: { target, label: nodeLabel(a, target), kind: ghostKind(a, target), side },
-    };
-  });
-  return { nodes: [band, ...nodes, ...ghostNodes], edges };
+  return edges;
 }
 
 /** The codebase's display name, for band headers. */
