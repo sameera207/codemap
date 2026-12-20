@@ -741,7 +741,9 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
   the system canvas with that container open and selected. Double-click, Enter or ⌘↓ there drills into a
   component with nested components.
 - **Sidebar:** **System** lists codebases, their containers (dashed icon for virtual ones), then components.
-  Clicking a container opens it in place; clicking a component goes to it. **Unmapped** is scoped to the
+  Clicking a container opens it in place; clicking a component goes to it.
+- **Full canvas:** the buttons at each end of the top bar hide or show the sidebar (⌘B) and the inspector
+  (⌘⌥B); ⌘\ hides both, or brings both back. The choice is remembered on this machine. **Unmapped** is scoped to the
   view in a container's own view.
 - **Starting view:** everything closed. A target from `codemap open <id>` opens its container and selects
   it (a change opens the containers holding what it touches); else, from a Claude session, the component

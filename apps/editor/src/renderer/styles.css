@@ -92,6 +92,48 @@ button {
   display: grid;
   grid-template: "top top top" 48px "side canvas inspector" 1fr "bottom bottom bottom" 28px / 260px 1fr 360px;
   height: 100%;
+  transition: grid-template-columns 180ms ease-out;
+}
+/* Side panes hidden for the whole canvas (top-bar toggles, ⌘B, ⌘⌥B, ⌘\). */
+.app.hide-side {
+  grid-template-columns: 0 1fr 360px;
+}
+.app.hide-inspector {
+  grid-template-columns: 260px 1fr 0;
+}
+.app.hide-side.hide-inspector {
+  grid-template-columns: 0 1fr 0;
+}
+.app.hide-side .sidebar,
+.app.hide-inspector .inspector {
+  visibility: hidden;
+  border: 0;
+}
+.pane-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pane-toggle:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.pane-toggle-on {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    transition: none;
+  }
 }
 
 /* Top bar */

@@ -76,6 +76,31 @@ function connectSeed(c: Connection): ConnectSeed {
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 const LIBRARY_USE_KEY = "codemap.showLibraryUse";
+const PANES_KEY = "codemap.panes";
+
+/** Which side panes are showing; remembered on this machine. */
+type Panes = { side: boolean; inspector: boolean };
+function readPanes(): Panes {
+  try {
+    const p = JSON.parse(localStorage.getItem(PANES_KEY) ?? "{}") as Partial<Panes>;
+    return { side: p.side !== false, inspector: p.inspector !== false };
+  } catch {
+    return { side: true, inspector: true };
+  }
+}
+
+/** A top-bar button that shows or hides a side pane: a window outline with that side filled when it shows. */
+function PaneToggle({ side, shown, keys, onClick }: { side: "left" | "right"; shown: boolean; keys: string; onClick(): void }) {
+  const name = side === "left" ? "sidebar" : "inspector";
+  return (
+    <button className={`pane-toggle${shown ? " pane-toggle-on" : ""}`} onClick={onClick} aria-pressed={shown} aria-label={`${shown ? "Hide" : "Show"} the ${name}`} title={`${shown ? "Hide" : "Show"} the ${name} (${keys}; ⌘\\ for both)`}>
+      <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
+        <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <rect x={side === "left" ? 2.5 : 11.5} y="2.5" width="4" height="9" rx="1" fill={shown ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1" />
+      </svg>
+    </button>
+  );
+}
 
 /** What the canvas is focused on: lines touching it stay lit, the rest dim. */
 type Focus = { component: string } | { line: { from: string; to: string } } | { change: string };
@@ -130,6 +155,12 @@ function Editor({ state }: { state: EditorState }) {
     void window.codemap.saveView(view);
   }, [viewKey(view), view.level]);
   const [jumping, setJumping] = useState(false);
+  // Hide the sidebar and inspector for the whole canvas; bring them back with the same buttons or keys.
+  const [panes, setPanesRaw] = useState<Panes>(readPanes);
+  const setPanes = useCallback((p: Panes) => {
+    localStorage.setItem(PANES_KEY, JSON.stringify(p));
+    setPanesRaw(p);
+  }, []);
   // Components whose nested components are shown inside them (peek), this session.
   const [peeked, setPeeked] = useState<ReadonlySet<string>>(() => new Set());
   const togglePeek = useCallback((id: string) => setPeeked((p) => {
@@ -489,7 +520,10 @@ function Editor({ state }: { state: EditorState }) {
       const mod = e.metaKey || e.ctrlKey;
       const component = selection?.kind === "component" ? selection.id : undefined;
       const drillable = component ?? (selection?.kind === "container" ? selection.id : undefined);
-      if (mod && e.key.toLowerCase() === "k") setJumping(true);
+      if (mod && e.key === "\\") setPanes(panes.side || panes.inspector ? { side: false, inspector: false } : { side: true, inspector: true });
+      else if (mod && e.code === "KeyB" && e.altKey) setPanes({ ...panes, inspector: !panes.inspector });
+      else if (mod && e.code === "KeyB") setPanes({ ...panes, side: !panes.side });
+      else if (mod && e.key.toLowerCase() === "k") setJumping(true);
       else if (mod && e.key.toLowerCase() === "o" && component) codeActions.openCode(component);
       // Enter on a selected component with nothing nested opens its code (drilling stops at a leaf).
       else if (component && e.key === "Enter" && !canDrill(analysis, component)) codeActions.openCode(component);
@@ -502,7 +536,7 @@ function Editor({ state }: { state: EditorState }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions, panes, setPanes]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}), toggleOpen }), [toggleOpen]);
@@ -531,8 +565,9 @@ function Editor({ state }: { state: EditorState }) {
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
 
   return (
-    <div className="app">
+    <div className={`app${panes.side ? "" : " hide-side"}${panes.inspector ? "" : " hide-inspector"}`}>
       <header className="topbar">
+        <PaneToggle side="left" shown={panes.side} keys="⌘B" onClick={() => setPanes({ ...panes, side: !panes.side })} />
         <div className="brand">Codemap</div>
         <Breadcrumb analysis={analysis} view={view} onNavigate={navigate} />
         <MapSwitcher compact label={analysis.map.systemLabel} root={state.root} mapRoot={analysis.config.mapRoot} />
@@ -581,6 +616,7 @@ function Editor({ state }: { state: EditorState }) {
             {state.running ? "Check…" : "Run checks"}
           </button>
         </div>
+        <PaneToggle side="right" shown={panes.inspector} keys="⌘⌥B" onClick={() => setPanes({ ...panes, inspector: !panes.inspector })} />
       </header>
       <Sidebar
         analysis={analysis}
