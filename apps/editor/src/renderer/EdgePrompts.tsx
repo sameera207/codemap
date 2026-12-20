@@ -22,7 +22,20 @@ function zoomedOutPastFit(s: ReactFlowState): boolean {
   return s.transform[2] < fit * 0.9;
 }
 
-export function EdgePrompts({ canvas, level, onBack }: { canvas: React.RefObject<HTMLElement>; level: 2 | 3; onBack(): void }) {
+export function EdgePrompts({
+  canvas,
+  level,
+  onBack,
+  tooBig,
+  onFocus,
+}: {
+  canvas: React.RefObject<HTMLElement>;
+  level: 2 | 3;
+  onBack(): void;
+  /** The label of a box just opened in place that can't be read whole here: offer Focus on it. */
+  tooBig?: string;
+  onFocus(): void;
+}) {
   const tier = useStore(tierOf);
   useEffect(() => {
     if (canvas.current) canvas.current.dataset.zoom = tier;
@@ -31,9 +44,16 @@ export function EdgePrompts({ canvas, level, onBack }: { canvas: React.RefObject
   // In a container's own view, zooming out past the fit offers the way back to the system canvas. (On the system
   // canvas containers open in place, so there's no prompt to open one.)
   const back = useStore((s) => level === 3 && zoomedOutPastFit(s));
-  return back ? (
-    <button className="edge-pill edge-back" onClick={onBack}>
-      ↑ Back to system
+  if (back) {
+    return (
+      <button className="edge-pill edge-back" onClick={onBack}>
+        ↑ Back to system
+      </button>
+    );
+  }
+  return tooBig ? (
+    <button className="edge-pill edge-back" onClick={onFocus} title="Show it on its own, with its neighbours as ghosts">
+      {tooBig} is too big to read here · Focus ⌘↓
     </button>
   ) : null;
 }

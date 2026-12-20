@@ -77,6 +77,8 @@ const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking 
 
 const LIBRARY_USE_KEY = "codemap.showLibraryUse";
 const PANES_KEY = "codemap.panes";
+/** Below this zoom cards are hard to read: an opened box that needs less offers Focus, and fits leave out its neighbours. */
+const READABLE_ZOOM = 0.6;
 
 /** Which side panes are showing; remembered on this machine. */
 type Panes = { side: boolean; inspector: boolean };
@@ -301,6 +303,8 @@ function Editor({ state }: { state: EditorState }) {
   // Fit the next view once it's drawn: on `node`, or the whole view. A transition asks for an instant fit and is
   // told when it's done, so it can measure the box it shrinks into.
   // neighbours: also fit what the node's lines reach, if that still leaves the node readable.
+  // A box just opened in place that can't be read whole on this canvas: the pill offers Focus on it.
+  const [tooBig, setTooBig] = useState<string>();
   const pendingFit = useRef<{ node?: string; neighbours?: boolean; instant?: boolean; padding?: number; done?: () => void } | undefined>(undefined);
   const canvasRef = useRef<HTMLElement>(null);
   const transitioning = useRef(false);
@@ -327,6 +331,13 @@ function Editor({ state }: { state: EditorState }) {
       after(() => {
         const duration = fit.instant ? 0 : undefined;
         let ids = fit.node ? [fit.node] : [];
+        const el = document.querySelector(".canvas");
+        // The zoom fitting these boxes needs; below 0.6 cards are hard to read.
+        const zoomFor = (fitIds: string[]) => {
+          const b = flow.getNodesBounds(fitIds);
+          return el && b.width && b.height ? Math.min(el.clientWidth / b.width, el.clientHeight / b.height) / (1 + 2 * (fit.padding ?? 0.6)) : 1;
+        };
+        if (fit.node && fit.neighbours) setTooBig(zoomFor(ids) < READABLE_ZOOM ? fit.node : undefined);
         if (fit.node && fit.neighbours) {
           const node = fit.node;
           const inside = new Set(graph.nodes.filter((n) => n.id === node || n.parentId === node).map((n) => n.id));
@@ -336,11 +347,8 @@ function Editor({ state }: { state: EditorState }) {
             if (inside.has(e.target)) reached.add(e.source);
           }
           const wider = [...reached];
-          const b = flow.getNodesBounds(wider);
-          const el = document.querySelector(".canvas");
-          // Zoom the wider fit would need; below 0.6 cards are hard to read, so fit the node alone.
-          const zoom = el && b.width && b.height ? Math.min(el.clientWidth / b.width, el.clientHeight / b.height) / (1 + 2 * (fit.padding ?? 0.6)) : 0;
-          if (zoom >= 0.6) ids = wider;
+          // Fit what its lines reach too, unless that makes the cards hard to read.
+          if (zoomFor(wider) >= READABLE_ZOOM) ids = wider;
         }
         void flow
           .fitView(fit.node ? { nodes: ids.map((id) => ({ id })), duration: duration ?? 300, padding: fit.padding ?? 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
@@ -544,6 +552,8 @@ function Editor({ state }: { state: EditorState }) {
       else if (mod && e.key.toLowerCase() === "o" && component) codeActions.openCode(component);
       // Enter on a selected component with nothing nested opens its code (drilling stops at a leaf).
       else if (component && e.key === "Enter" && !canDrill(analysis, component)) codeActions.openCode(component);
+      // On the system canvas ⌘↓ shows a container, or a component with nested ones, on its own (Focus).
+      else if (drillable && mod && e.key === "ArrowDown" && view.level === 2 && (containerById(analysis, drillable) || canDrill(analysis, drillable))) navigate({ level: 3, focus: drillable });
       else if (drillable && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(drillable);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
       else if (e.key === "Delete" && component) setDeleting(component);
@@ -553,7 +563,7 @@ function Editor({ state }: { state: EditorState }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions, panes, setPanes]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions, panes, setPanes, view.level, navigate]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}), toggleOpen }), [toggleOpen]);
@@ -716,7 +726,13 @@ function Editor({ state }: { state: EditorState }) {
           onError={(code, message) => console.warn(`react-flow ${code}: ${message}`)}
         >
           <Background gap={16} />
-          <EdgePrompts canvas={canvasRef} level={view.level} onBack={goUp} />
+          <EdgePrompts
+            canvas={canvasRef}
+            level={view.level}
+            onBack={goUp}
+            tooBig={view.level === 2 && tooBig && open.has(tooBig) ? (containerById(analysis, tooBig)?.label ?? tooBig) : undefined}
+            onFocus={() => tooBig && navigate({ level: 3, focus: tooBig })}
+          />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
