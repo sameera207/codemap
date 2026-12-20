@@ -20,6 +20,9 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
   `library` components may be used by anyone; `external` components may only be imported by their `adapter`.
 - **Unmapped**: a file no component covers. A warning, not an error. Nested components own their files
   before their parent does.
+- **Container** (`container: true` on a top-level module): a big area of the system (C4 level 2), carved
+  inside a codebase; a codebase without any is one container. Its components nest inside it. A reference
+  between two containers is reported as "Admin reaches into Billing" before the component detail.
 - **Here be dragons** (`dragons: true`): risky, not yet understood. Move carefully, and ask
   before restructuring.
 - **Planned component** (`status: planned` + `goal`): agreed in the map but not built yet. The `goal`
@@ -93,6 +96,8 @@ uncommitted changes before you finish. When they report errors, fix them before 
      needed, and wait for approval before applying it.
 3. **The user can change the map.** When they ask for a new component, line or port, edit the
    frontmatter as asked, then run `codemap render` and `codemap check`.
+   A new top-level area of the system is a **container decision**: ask the engineer before creating
+   one, and never set `container: true` without their approval.
 4. **Check before you cross a boundary.** Before importing from another area of the code,
    run `codemap which <target file>`. If it's in another component with no line from yours, follow rule 2.
 5. **New files.** Put them inside the component they belong to, so the existing `covers` globs own

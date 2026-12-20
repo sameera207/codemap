@@ -34,7 +34,7 @@ drill-down; GitHub browsable at every level.
 **Decision:** `.codemap/layout.json` holds x/y.
 **Why:** Moving a component isn't an architecture change and shouldn't show up as one in review.
 
-### D6. C4 component view only in v1
+### D6. C4 component view only in v1 *(superseded by D24)*
 **Decision:** No sequence diagrams in v1.
 **Why:** Boundaries and interfaces are the value; sequences add scope without enforcing anything.
 
@@ -199,6 +199,17 @@ reported as stale. Once the change is built and closed, the section stays as a r
 **Why:** Plans live outside the repo's map (Confluence, a spec folder, a PR), and people read them
 without Codemap. A link alone goes stale silently or breaks; a copy alone drifts. Both, with a digest,
 reads on its own and can be checked.
+
+### D24. Two C4 levels: containers and components; code opens in the editor
+**Decision:** The map has a container level (L2) above components (L3). A container is a whole codebase,
+or a virtual container: a top-level module with `container: true`, a boundary carved inside a monolith.
+The editor shows one level at a time and drills between them; L2 lines are the L3 lines rolled up. Below
+L3 there is no diagram: code opens in the engineer's own editor. `system.md` renders L2, and each
+container's file its L3. Supersedes D6.
+**Why:** A large monolith has too many components for one canvas, and its engineers already think in a
+few big areas. Virtual containers let those areas be named and checked without splitting the repo, and
+adopted gradually (the rest stays Ungrouped). A container is a component with one flag, so checks, briefs
+and nesting need no new rules. A code-level diagram would duplicate what the editor already shows better.
 
 ---
 

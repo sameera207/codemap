@@ -1,6 +1,6 @@
 # Codemap
 
-**An architecture map that Claude Code works within.**
+**A C4 map that Claude Code works within.**
 
 Codemap keeps an architecture map next to your code and holds Claude Code to it. The map says which
 parts of the system exist, where each one's code lives, and what each may depend on. Claude reads the
@@ -30,7 +30,10 @@ flowchart LR
 - **Checks run as Claude works**: after every edit, and before it finishes. Claude never changes the map
   to make a check pass. It refactors, or asks you to approve the map change.
 - **The editor** (`codemap open`) shows the map as a live canvas: components, the files they cover,
-  their connections and any violations. Its **Live changes** list shows files as they're written, by
+  their connections and any violations. It opens on the whole system (L2: your codebases and the
+  **containers** carved inside them) and drills down: double-click a container to see its components
+  (L3), and ⌘O on a component opens its code in your own editor. `system.md` and each container's file
+  render the same levels as Mermaid on GitHub. Its **Live changes** list shows files as they're written, by
   any Claude session, with the component each one landed in.
 
 ## Planning new work

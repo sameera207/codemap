@@ -9,7 +9,7 @@ Design rationale lives in [DECISIONS.md](./DECISIONS.md); build order in [ROADMA
 
 ## 1. What Codemap is
 
-A visual editor for **C4 component-level** architecture maps that live in the repo as
+A visual editor for **C4 container and component levels** architecture maps that live in the repo as
 markdown and **drive the code**:
 
 - **Map → code:** edit the map (add a component, connect components, change a port) and the architecture
@@ -22,7 +22,8 @@ Inside a component, anything goes — new files, refactors, renames — as long 
 lines hold.
 
 ### Out of scope for v1
-- Sequence diagrams, deployment diagrams, C4 context/container levels beyond a top-level map.
+- Sequence diagrams, deployment diagrams, the C4 context level. (Code, the C4 code level, opens in the
+  engineer's own editor; see §11.7.)
 - Runtime/contract testing (checks are static only).
 - Languages other than Ruby, Elixir, Python, Node/TypeScript.
 
@@ -95,8 +96,10 @@ docs/arch/
 ```
 
 - **Component ID = folder path** under `docs/arch/` (e.g. `orders/fulfilment`). Unambiguous references.
-- `system.md` is the C4 component overview. Every component `.md` renders its own Mermaid, so the map
-  is browsable on GitHub at every level.
+- `system.md` renders the C4 container view (L2), then the component view (L3) inside each codebase
+  that isn't carved into containers. A container's `.md`, and any component with nested components,
+  renders its own L3 view; every other component renders itself with its neighbours. The map is browsable
+  on GitHub at every level, with the same drill-down as the editor.
 - `layout.json` is separate so moving components around doesn't produce noisy architecture diffs.
 
 ---
@@ -118,6 +121,7 @@ description: Charges customers and keeps the ledger   # one line, shown on the c
 # goal: |                                             # the brief Claude builds a planned component from
 #   Charge customers through Stripe; Orders calls it.
 # change: refunds                                     # a planned component's change (see 5.1.4)
+# container: true                                     # a virtual container: a top-level area of the system (see 5.1.5)
 # goals:                                              # open goals: agreed changes, not built yet (see 5.1.3)
 #   - id: refunds
 #     change: refunds
@@ -320,6 +324,35 @@ title: Refunds for cancelled orders
 - **Checks:** a goal naming a change that doesn't exist is an error, as is a built component still tagged
   with a change; a change with no goals left is a warning (finish it).
 
+### 5.1.5 Containers
+
+The map has two C4 levels: **containers** (L2) and **components** (L3). A container is either a whole
+**codebase** (§5.1.2), or a **virtual container**: a boundary carved inside a codebase, usually a monolith,
+and checked like any component boundary.
+
+```yaml
+id: billing
+label: Billing
+kind: module
+container: true
+covers: []          # usually none: its code is in the components nested in it
+```
+
+- Only a top-level `module` can be a container. A container can't sit inside another component; moving one
+  inside clears `container: true` and says so.
+- A codebase with no virtual containers is one container. Once it has one, its top-level modules outside
+  every container go in an automatic **Ungrouped** box, so carving can be gradual.
+- Top-level databases, queues and externals are drawn at L2 beside the containers.
+- References between two virtual containers are boundary findings like any other; the message names the
+  containers first ("Admin reaches into Billing: …"), then the component detail.
+- Carving is by hand for now: `+ New container` in the editor, or `container: true`, then move components
+  in (drag in the sidebar, or `moveComponent`).
+
+Container IDs: a virtual container is its component ID; a codebase that is one container is
+`codebase:<id>` (`codebase:.` for the repo the map lives in when `system.md` doesn't list it); Ungrouped
+is `ungrouped:<codebase>`. Core's analysis carries `containers`, `containerLines` (L3 lines rolled up to
+one per container pair, with summed references and the worst status) and `containerOf`.
+
 ### 5.2 Kind-specific fields
 
 ```yaml
@@ -389,6 +422,9 @@ generated_interfaces:
   ruby: { dir: app/ports, rbs: true }
   node: { dir: src/ports }
 presets: [speckit]                 # ready-made workflow steps (D22)
+editor: code                       # where code opens (§11.7): code, cursor, zed, or a command with {files}
+checks:
+  container-ungrouped: true        # optional checks, off by default
 workflow:                          # named steps: when Codemap tells Claude what, and what it checks
   open-pr:
     when: { command: "gh pr create" }   # skill | file | command | prompt | stop
@@ -461,6 +497,7 @@ No AI. Same verdict for a human, an agent and CI.
 | 8 | **Implementation conformance**: implementation doesn't match port signature | error |
 | 9 | **Lock mismatch**: port changed but `ports.lock` not updated via `codemap approve` | error |
 | 10 | **Kind rules**: per §3 (routes, table ownership, SDK imports, messages…) | error |
+| 11 | **Container ungrouped** (optional, `checks: { container-ungrouped: true }`): a top-level module outside every container once its codebase has one | warning |
 
 Violations present in `baseline.json` are reported as **legacy** and do not fail.
 
@@ -557,6 +594,7 @@ breaking-change classifier, interface generators. Imported by both plugin and ed
 Commands:
 ```
 codemap init              # detect adapters, create .codemap/, bootstrap components for an existing repo
+codemap open [id]         # the editor, on a container (L2) or component (L3), or a change
 codemap check             # checks
 codemap render            # regenerate all Mermaid blocks + generated interface files
 codemap diff [ref]        # semantic map diff vs a git ref
@@ -657,7 +695,7 @@ Mockups: three directions on the design canvas
   planned connection (labelled with its port, else its note);
   red dashed = violation (undeclared dependency, with ref count); orange = breaking change pending;
   blue = non-breaking change pending; line thickness = number of references.
-- **Drill down:** double-click a component with nested components to open its map level.
+- **Drill down:** double-click a container or a component with nested components to open its view (§11.5).
 
 ### 11.3 Contract change review (B)
 - Counts: breaking changes, non-breaking changes, impacted call sites.
@@ -673,6 +711,51 @@ Mockups: three directions on the design canvas
 - Map labels each line with its port and status.
 - Problems panel with checks output, `ports.lock`, filterable.
 - Architecture style selector (Hexagonal, Layered) used as a hint for the architecture skill.
+
+### 11.5 Levels and navigation
+
+The canvas shows one view at a time: `{ level: 2 }` (the system's containers) or `{ level: 3, focus }`
+(the components inside a container or a component with nested ones).
+
+- **Top bar:** a breadcrumb (`System › monolith › Billing › Invoicing`; every part but the last is a link)
+  and a level chip (`L2 · Containers` / `L3 · Components`) whose menu jumps between levels. The primary
+  action follows the level: **+ New container** at L2, **+ New component** at L3.
+- **Moving:** double-click, Enter or ⌘↓ drills into the selected box; Esc, Backspace, ⌘↑ or a breadcrumb
+  link goes up, ending with the box you came from selected; Space peeks inside a box without drilling;
+  ⌘K jumps to anything. Drilling into a component with nothing nested selects it; Enter again opens its
+  code. Drilling grows the box to fill the canvas (220 ms), then fades the inner view in (120 ms); going up
+  reverses it; reduced motion crossfades.
+- **Sidebar:** **System** lists codebases, their containers (dashed icon for virtual ones), then components;
+  it expands to and marks the current view. **Unmapped** is scoped to the view at L3.
+- **Starting view:** a target from `codemap open <id>` (a change opens where its first goal is); else, from
+  a Claude session, the component that changed last; else the last view (`.codemap/view.json`, per machine);
+  else L2.
+- **Layout:** `.codemap/layout.json` keeps positions per view, keyed `system` for L2 and by focus ID for L3.
+- **Zoom** never changes level. Below 0.5, cards show labels and badges only and lines lose their labels;
+  from 1.2 they add ports and descriptions. At L2 a container filling the canvas offers `Open <name> ↵`; at
+  L3, zooming out past fit offers `↑ Back to system`.
+
+### 11.6 L2 and L3 views
+
+- **L2:** a carved codebase is a frame in its codebase colour holding dashed virtual container cards and
+  Ungrouped; a codebase that is one container is a solid card (a new map's offers `+ Add codebase`). Other
+  codebases, externals and queues sit to the right, databases below. Lines are the roll-up: one per
+  container pair, thickness by references, labelled with the count, a single line's `via`, or `✕ n` for
+  undeclared references. Selecting a container shows its boundary, components, rolled-up lines and live
+  changes; selecting a line lists the L3 lines behind it.
+- **L3:** the focus is drawn as a band (its name, `virtual container in <codebase>`), its components inside,
+  and neighbours outside as ghosts: callers on the left, callees on the right, each the other end's
+  container, database, queue or external (or, inside the same container, the component where the paths
+  split). Clicking a ghost selects it; double-clicking drills there. A box with nested components shows
+  `▸ n` and a chevron to peek.
+
+### 11.7 Code (L4)
+
+The level below L3 is code, opened in the engineer's own editor: ⌘O, Enter on a component with nothing
+nested, or the inspector's **Open in editor**. It opens the component's folder when its covers are one
+folder, else its files (up to 20; past that, the folder with most of them, with a notice). Files in
+findings open at the line. The editor is `editor` in `.codemap/config.yaml`, else `$VISUAL`, then `$EDITOR`
+(skipping terminal editors), else the OS default; the main process runs it.
 
 ---
 
