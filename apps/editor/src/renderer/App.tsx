@@ -14,7 +14,7 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
-import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, hasOpenGoals, isGhostId, lineKey, isCross, isPlanned, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
 import { buildCanvas, containerFor, type Canvas } from "./canvas";
@@ -278,9 +278,12 @@ function Editor({ state }: { state: EditorState }) {
         : "component" in focus
           ? inFocus(focus.component, e.data!.from) || inFocus(focus.component, e.data!.to)
           : e.data!.from === focus.line.from && e.data!.to === focus.line.to;
-    return edges.map((e) =>
-      lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel, zIndex: 1000 } : { ...e, className: `${e.className} dimmed`, label: undefined },
+    // Lit lines are drawn last, so they sit above the dimmed ones; never above the boxes, or they'd cover
+    // the handles that new connections are dragged from.
+    const shown = edges.map((e) =>
+      lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel } : { ...e, className: `${e.className} dimmed`, label: undefined },
     );
+    return [...shown.filter((e) => e.className.includes("dimmed")), ...shown.filter((e) => !e.className.includes("dimmed"))];
   }, [routedEdges, focus && JSON.stringify(focus)]);
 
   const shownNodes = useMemo(() => {
@@ -708,10 +711,8 @@ function Editor({ state }: { state: EditorState }) {
             !isGhostId(c.source) &&
             !isGhostId(c.target) &&
             !isWithin(c.source, c.target) &&
-            !isWithin(c.target, c.source) &&
-            (isPlanned(analysis.map.components, { from: c.source, to: c.target }) ||
-              hasOpenGoals(analysis.map.components, { from: c.source, to: c.target }) ||
-              isCross(analysis.map.components, analysis.map.codebases, { from: c.source, to: c.target }))
+            !isWithin(c.target, c.source)
+            // Between built components the dialog plans the connection for a goal, and can add one.
           }
           onConnect={(c: Connection) => setConnecting(connectSeed(c))}
           deleteKeyCode={null}

@@ -2330,3 +2330,11 @@ ul.adapters {
 .bottombar .version {
   color: var(--muted);
 }
+.inline-add {
+  display: flex;
+  gap: 6px;
+}
+.inline-add input {
+  flex: 1;
+  min-width: 0;
+}
