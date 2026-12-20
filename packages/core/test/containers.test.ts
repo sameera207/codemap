@@ -11,6 +11,7 @@ import { saveCodebase } from "../src/codebases.js";
 import { createComponent, moveComponent, updateComponent } from "../src/edit.js";
 import { loadMap } from "../src/map.js";
 import { splitFrontmatter } from "../src/markdown.js";
+import { renderInside, renderSystem, renderSystemInsides } from "../src/render.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
@@ -135,5 +136,30 @@ describe("virtual containers on a copy of fixtures/node-sample", () => {
     expect(fm("legacy").container).toBe(true);
     updateComponent(root, "legacy", { container: false });
     expect(fm("legacy").container).toBeUndefined();
+  });
+
+  it("renders L2 in system.md and each container's L3 in its own file", () => {
+    const { map } = loadMap(root, "docs/arch");
+    const l2 = renderSystem(map);
+    // This repo's frame holds its virtual containers and Ungrouped; the other codebase is one box.
+    expect(l2).toContain('subgraph codebase__["Node Sample · this repo"]');
+    expect(l2).toMatch(/commerce\["Commerce"\][\s\S]*messaging\["Messaging"\][\s\S]*ungrouped__\["Ungrouped \(2\)"\][\s\S]*\n  end/);
+    expect(l2).toContain('codebase_billing["Billing service · other repo"]');
+    expect(l2).toContain('stripe[("Stripe")]');
+    // Declared lines rolled up to containers: commerce/orders → invoices is drawn commerce → billing.
+    expect(l2).toContain("commerce -->|Orders posts paid orders to Billing| codebase_billing");
+    expect(l2).toContain("commerce -->|PaymentGateway| stripe");
+    expect(l2).toContain("class commerce,messaging virtual");
+    // Carved codebases have no Inside section; Billing (one container) does.
+    expect(renderSystemInsides(map).map((v) => v.title)).toEqual(["Inside Billing service"]);
+
+    const l3 = renderInside(map, "commerce");
+    expect(l3).toContain('subgraph commerce["Commerce"]');
+    expect(l3).toContain('commerce_orders["Orders"]');
+    // Neighbours outside are ghosts: the other container and the external.
+    expect(l3).toContain('codebase_billing["Billing service ↗"]');
+    expect(l3).toContain('stripe[("Stripe ↗")]');
+    expect(l3).toContain("commerce_payments -->|PaymentGateway| stripe");
+    expect(l3).toMatch(/class .*codebase_billing.* ghost/);
   });
 });

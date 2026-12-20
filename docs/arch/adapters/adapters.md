@@ -19,10 +19,16 @@ flowchart LR
     adapters_node["Node Package"]
     adapters_ruby_package["ruby-package"]
   end
-  contract["Language Interface"]
+  contract["Language Interface ↗"]
+  core["Core - Cli ↗"]
+  editor["Editor ↗"]
+  plugin["Claude Code Plugin ↗"]
   adapters_node -->|AdapterContract| contract
   adapters_ruby_package -->|AdapterContract| contract
-  classDef focus stroke-width:3px
-  class adapters focus
+  core -->|AdapterContract| contract
+  editor -->|CoreApi| core
+  plugin -->|CoreApi| core
+  classDef ghost stroke-dasharray:3 3,fill:#f7f5f0,color:#6b6f76
+  class contract,core,editor,plugin ghost
 ```
 <!-- codemap:generated:end -->
