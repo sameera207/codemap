@@ -8,6 +8,8 @@ import { isExternal } from "./graph";
 export interface NewComponentSeed {
   /** Nest the new component inside this component. */
   parent?: string;
+  /** Create a virtual container (a top-level module drawn at L2) rather than a component. */
+  container?: boolean;
   covers?: string[];
   /** Start the dialog with "Planned" on. */
   planned?: boolean;
@@ -90,6 +92,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
         covers,
         ...(planned ? { status: "planned" as const, goal, ...(change ? { change } : {}) } : {}),
         ...(!parent && ownCodebase ? { codebase: ownCodebase } : {}),
+        ...(seed.container ? { container: true } : {}),
       });
       onCreated(id);
     } catch (e) {
@@ -103,14 +106,14 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
       <div
         className="modal"
         role="dialog"
-        aria-label="New component"
+        aria-label={seed.container ? "New container" : "New component"}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !saving) onClose();
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create();
         }}
       >
         <header className="modal-head">
-          <div className="inspector-title">New component</div>
+          <div className="inspector-title">{seed.container ? "New container" : "New component"}</div>
           <button className="icon-button" onClick={onClose} disabled={saving} title="Close">
             ✕
           </button>
@@ -127,6 +130,13 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
               onKeyDown={(e) => e.key === "Enter" && void create()}
               disabled={saving}
             />
+            {seed.container && (
+              <div className="field-note">
+                A virtual container: a boundary carved inside a codebase, drawn at L2 and checked like any component boundary. Move components into it, or give
+                it files of its own.
+              </div>
+            )}
+            {!seed.container && (
             <div className="form-row">
               <div className="form-col">
                 <label htmlFor="nb-parent">Inside</label>
@@ -151,6 +161,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
                 </select>
               </div>
             </div>
+            )}
             {codebases.length > 0 && (
               <>
                 <label htmlFor="nb-codebase">Codebase</label>
@@ -236,7 +247,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
             Cancel
           </button>
           <button className="button" onClick={() => void create()} disabled={!canCreate}>
-            {saving ? "Creating…" : "Create component"}
+            {saving ? "Creating…" : seed.container ? "Create container" : "Create component"}
           </button>
         </footer>
       </div>

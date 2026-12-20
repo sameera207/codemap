@@ -79,6 +79,8 @@ export interface NewComponentSpec {
   codebase?: string;
   /** For a planned component: the change it's part of. */
   change?: string;
+  /** Make it a virtual container (top-level modules only). */
+  container?: boolean;
 }
 
 /** A map opened before: its repo root and its name (system.md's label). */

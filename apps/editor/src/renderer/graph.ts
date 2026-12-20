@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line, Layout, Position } from "@codemap/core";
 import type { EditorState } from "../shared/state";
+import type { ContainerNodeData, FrameNodeData } from "./systemGraph";
 import { containerById, ghostFor, ghostKind, isInside, nodeLabel, viewContainer, viewKey, viewRoots, type View } from "./views";
 
 /** Positions saved for one view, over any from an older flat layout file (same rule as core's `viewPositions`). */
@@ -74,7 +75,12 @@ export interface GhostNodeData extends Record<string, unknown> {
   side: "left" | "right";
 }
 
-export type CanvasNode = Node<ComponentNodeData, "component"> | Node<BandNodeData, "band"> | Node<GhostNodeData, "ghost">;
+export type CanvasNode =
+  | Node<ComponentNodeData, "component">
+  | Node<BandNodeData, "band">
+  | Node<GhostNodeData, "ghost">
+  | Node<ContainerNodeData, "container">
+  | Node<FrameNodeData, "frame">;
 
 export const BAND_ID = "band";
 export const ghostId = (target: string) => `ghost:${target}`;
@@ -93,6 +99,9 @@ export interface LineEdgeData extends Record<string, unknown> {
   /** The resting label, and the one shown while the line is in focus (adds the reference count). */
   label?: string;
   focusLabel?: string;
+  /** An L2 line: the roll-up of L3 lines between two containers (`lines`). */
+  rollup?: boolean;
+  lines?: string[];
 }
 
 export type Side = "top" | "right" | "bottom" | "left";

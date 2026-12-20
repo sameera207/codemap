@@ -1,0 +1,76 @@
+import type React from "react";
+import { createContext, useContext } from "react";
+import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { SIDES } from "./graph";
+import type { ContainerNodeData, FrameNodeData } from "./systemGraph";
+
+const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
+
+/** Actions the L2 cards offer for the next step on a new map (adding a codebase). */
+export const SystemActionsContext = createContext<{ addCodebase(): void }>({ addCodebase() {} });
+
+function Anchors() {
+  return (
+    <>
+      <Handle type="target" position={Position.Left} id="in" className="handle-anchor" isConnectable={false} />
+      <Handle type="source" position={Position.Right} id="out" className="handle-anchor" isConnectable={false} />
+      {SIDES.map((s) => (
+        <Handle key={`in-${s}`} type="target" position={POSITION[s]} id={`in-${s}`} className="handle-anchor" isConnectable={false} />
+      ))}
+      {SIDES.map((s) => (
+        <Handle key={`out-${s}`} type="source" position={POSITION[s]} id={`out-${s}`} className="handle-anchor" isConnectable={false} />
+      ))}
+    </>
+  );
+}
+
+/** An L2 container card: dashed for a virtual container, solid in its codebase colour for a deployed one. */
+export function ContainerNode({ data, selected }: NodeProps<Node<ContainerNodeData>>) {
+  const { container, meta, codebase, starting } = data;
+  const actions = useContext(SystemActionsContext);
+  const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", selected ? "selected" : ""];
+  return (
+    <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined} title="Double-click to open its components">
+      <Anchors />
+      <div className="component-head">
+        {container.virtual && <i className="icon-container" aria-label="virtual container" />}
+        <span className="component-label">{container.label}</span>
+        {container.ungrouped && <span className="badge badge-count">{container.components.length}</span>}
+        {container.errors > 0 && <span className="badge badge-error">{container.errors}</span>}
+        {container.warnings > 0 && <span className="badge badge-warning">{container.warnings}</span>}
+      </div>
+      {codebase && (
+        <div className="container-badge-row">
+          <span className="codebase-badge container-codebase">{codebase.name}</span>
+        </div>
+      )}
+      <div className="container-meta">{meta}</div>
+      {starting && (
+        <div className="container-next">
+          <button
+            className="link nodrag"
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.addCodebase();
+            }}
+          >
+            + Add codebase
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A carved codebase at L2: a frame in the codebase colour holding its virtual containers. */
+export function FrameNode({ data }: NodeProps<Node<FrameNodeData>>) {
+  return (
+    <div className="frame" style={data.color ? ({ "--codebase": data.color } as React.CSSProperties) : undefined}>
+      <div className="frame-head">
+        <span className="frame-name">{data.name}</span>
+        <span className="codebase-badge frame-where">{data.where}</span>
+        <span className="frame-meta">{data.meta}</span>
+      </div>
+    </div>
+  );
+}

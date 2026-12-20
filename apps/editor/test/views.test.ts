@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyze, createComponent, moveComponent, type Analysis } from "@codemap/core";
 import { readLayout } from "@codemap/core";
 import { buildGraph, isGhostId } from "../src/renderer/graph.js";
+import { buildSystemGraph } from "../src/renderer/systemGraph.js";
 import type { EditorState } from "../src/shared/state.js";
 import { canDrill, crumbs, ghostFor, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
 
@@ -19,13 +20,14 @@ describe("views on fixtures/node-sample as is: one container", () => {
   });
 
   it("opens on the repo's container, holding its top-level components (not externals)", () => {
-    expect(startView(a)).toEqual({ level: 3, focus: "codebase:." });
+    expect(startView(a)).toEqual({ level: 2 });
     expect(viewRoots(a, "codebase:.")).toEqual(["legacy", "notifications", "orders", "payments", "shared"]);
-    expect(crumbs(a, { level: 3, focus: "codebase:." })).toEqual([{ label: "Node Sample" }, { label: "Node Sample" }]);
+    expect(crumbs(a, { level: 3, focus: "codebase:." })).toEqual([{ label: "Node Sample", view: { level: 2 }, select: "codebase:." }, { label: "Node Sample" }]);
   });
 
   it("keeps a saved view only while its focus exists", () => {
-    expect(startView(a, { level: 3, focus: "gone" })).toEqual({ level: 3, focus: "codebase:." });
+    expect(startView(a, { level: 3, focus: "gone" })).toEqual({ level: 2 });
+    expect(startView(a, { level: 3, focus: "codebase:." })).toEqual({ level: 3, focus: "codebase:." });
     expect(viewExists(a, { level: 3, focus: "orders" })).toBe(false); // nothing nested in it
     expect(canDrill(a, "orders")).toBe(false);
   });
@@ -51,12 +53,12 @@ describe("views with virtual containers", () => {
     expect(viewRoots(a, "commerce")).toEqual(["commerce/orders", "commerce/payments"]);
     expect(viewComponents(a, "commerce").map((c) => c.id)).toEqual(["commerce/orders", "commerce/payments", "commerce/payments/refunds"]);
     expect(viewRoots(a, "ungrouped:.")).toEqual(["legacy", "notifications", "shared"]);
-    expect(startView(a)).toEqual({ level: 3, focus: "commerce" }); // the busiest; the first on a tie
+    expect(startView(a)).toEqual({ level: 2 });
   });
 
   it("builds the breadcrumb: system, container, then components (an unlisted repo's frame would repeat the system)", () => {
     expect(crumbs(a, { level: 3, focus: "commerce/payments" })).toEqual([
-      { label: "Node Sample" },
+      { label: "Node Sample", view: { level: 2 }, select: "commerce" },
       { label: "Commerce", view: { level: 3, focus: "commerce" }, select: "commerce/payments" },
       { label: "Payments" },
     ]);
@@ -64,7 +66,8 @@ describe("views with virtual containers", () => {
 
   it("goes up one level with the box you came from selected, and finds where any component is drawn", () => {
     expect(parentView(a, { level: 3, focus: "commerce/payments" })).toEqual({ view: { level: 3, focus: "commerce" }, select: "commerce/payments" });
-    expect(parentView(a, { level: 3, focus: "commerce" })).toBeUndefined(); // L2 isn't drawn yet
+    expect(parentView(a, { level: 3, focus: "commerce" })).toEqual({ view: { level: 2 }, select: "commerce" });
+    expect(viewOf(a, "stripe")).toEqual({ level: 2 });
     expect(viewOf(a, "commerce/payments/refunds")).toEqual({ level: 3, focus: "commerce/payments" });
     expect(viewOf(a, "legacy")).toEqual({ level: 3, focus: "ungrouped:." });
   });
@@ -73,7 +76,7 @@ describe("views with virtual containers", () => {
     expect(levelCounts(a, { level: 3, focus: "commerce" })).toEqual({ l2: 3, l3: { focus: "commerce", label: "Commerce", count: 3 } });
     const hits = searchTargets(jumpTargets(a), "ref");
     expect(hits[0]).toMatchObject({ id: "commerce/payments/refunds", where: "Payments", view: { level: 3, focus: "commerce/payments" } });
-    expect(searchTargets(jumpTargets(a), "comm")[0]).toMatchObject({ id: "commerce", kind: "container" });
+    expect(searchTargets(jumpTargets(a), "comm")[0]).toMatchObject({ id: "commerce", kind: "container", view: { level: 2 }, select: "commerce" });
   });
 
   it("finds the neighbour drawn for a component outside the view", () => {
@@ -104,5 +107,21 @@ describe("views with virtual containers", () => {
     // Ghosts sit outside the band.
     const band = peeked.nodes.find((n) => n.id === "band")!;
     for (const n of peeked.nodes.filter((n) => n.type === "ghost")) expect(n.position.x).toBeGreaterThan(band.position.x + (band.style!.width as number));
+  });
+
+  it("draws L2: the repo's frame holding its containers, externals to the right, rolled-up lines between them", () => {
+    const state = { root, analysis: a, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false } as EditorState;
+    const g = buildSystemGraph(state);
+    const frame = g.nodes.find((n) => n.type === "frame")!;
+    expect(frame).toMatchObject({ id: "frame:.", data: { name: "Node Sample", where: "this repo", meta: expect.stringMatching(/^1 virtual container · \d+ files$/) } });
+    expect(g.nodes.filter((n) => n.parentId === "frame:.").map((n) => n.id)).toEqual(["commerce", "ungrouped:."]);
+    expect(g.nodes.find((n) => n.id === "ungrouped:.")?.data).toMatchObject({ meta: "3 components not in a container" });
+    expect(new Set(g.nodes.map((n) => n.id)).size).toBe(g.nodes.length);
+    const stripe = g.nodes.find((n) => n.id === "stripe")!;
+    expect(stripe.type).toBe("component");
+    expect(stripe.position.x).toBeGreaterThan(frame.position.x + (frame.style!.width as number));
+    const line = (from: string, to: string) => g.edges.find((e) => e.source === from && e.target === to);
+    expect(line("commerce", "ungrouped:.")).toMatchObject({ label: "✕ 1", className: "line line-violation" });
+    expect(line("commerce", "stripe")).toMatchObject({ className: "line line-present", data: { rollup: true } });
   });
 });

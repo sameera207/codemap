@@ -20,6 +20,7 @@
   --level-chip-bg: color-mix(in srgb, var(--accent) 10%, transparent);
   --band-fill: color-mix(in srgb, var(--panel-2) 55%, transparent);
   --ghost-border: #c9c4b8;
+  --frame-mix: 5%;
   color-scheme: light;
 }
 
@@ -45,6 +46,7 @@
     --dot: #2a2f38;
     --band-fill: color-mix(in srgb, var(--panel-2) 70%, transparent);
     --ghost-border: #3a414d;
+    --frame-mix: 8%;
     color-scheme: dark;
   }
 }
@@ -2013,4 +2015,89 @@ ul.adapters {
   color: var(--muted);
   background: var(--panel-2);
   border: 1px solid var(--border);
+}
+.dot-warning {
+  background: var(--warning);
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.list-row .map-path {
+  margin-left: auto;
+}
+
+/* L2: codebase frames and container cards. */
+.frame {
+  height: 100%;
+  border: 1.5px solid var(--codebase, var(--muted));
+  background: color-mix(in srgb, var(--codebase, var(--muted)) var(--frame-mix), transparent);
+  border-radius: 12px;
+}
+.frame-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+}
+.frame-name {
+  font-weight: 600;
+}
+.frame-where {
+  background: var(--codebase, var(--muted));
+}
+.frame-meta {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.container-card {
+  position: relative;
+  height: 100%;
+  border-radius: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+.container-virtual {
+  border-style: dashed;
+  border-color: var(--line-declared);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+}
+.container-deployed {
+  border-color: var(--codebase, var(--muted));
+}
+.container-card.has-errors {
+  border-color: var(--error);
+}
+.container-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.container-ungrouped .component-label {
+  color: var(--muted);
+  font-style: italic;
+}
+.container-badge-row {
+  margin-top: 4px;
+}
+.container-codebase {
+  background: var(--codebase, var(--muted));
+  color: var(--panel);
+}
+.container-meta {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 4px;
+}
+.container-next {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.badge-count {
+  background: var(--panel-2);
+  color: var(--muted);
 }

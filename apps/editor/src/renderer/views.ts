@@ -10,8 +10,8 @@ export const SYSTEM: View = { level: 2 };
 export const viewKey = (v: View) => (v.level === 2 ? "system" : v.focus);
 export const sameView = (a: View, b: View) => viewKey(a) === viewKey(b) && a.level === b.level;
 
-/** Set to true once the L2 canvas is drawn (build order step 4); until then, views stay at L3. */
-export const L2_READY = false;
+/** The L2 canvas is drawn. (Kept as a flag so the L3-only fallbacks stay in one place.) */
+export const L2_READY = true;
 
 export interface Crumb {
   label: string;
@@ -149,7 +149,8 @@ export interface JumpTarget {
 export function jumpTargets(a: Analysis): JumpTarget[] {
   const out: JumpTarget[] = [];
   for (const c of a.containers) {
-    out.push({ id: c.id, label: c.label, kind: "container", where: codebaseLabel(a, c.codebase), view: { level: 3, focus: c.id } });
+    // A container opens at L2 with it selected, as `codemap open <container>` does.
+    out.push({ id: c.id, label: c.label, kind: "container", where: codebaseLabel(a, c.codebase), view: SYSTEM, select: c.id });
   }
   for (const c of a.map.components) {
     if (containerById(a, c.id)) continue;

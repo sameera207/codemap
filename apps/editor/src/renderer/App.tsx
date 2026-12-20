@@ -16,6 +16,8 @@ import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
 import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, hasOpenGoals, isGhostId, lineKey, isCross, isPlanned, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
+import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
+import { buildSystemGraph } from "./systemGraph";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -38,10 +40,12 @@ export type Selection =
   | { kind: "component"; id: string }
   | { kind: "container"; id: string }
   | { kind: "line"; from: string; to: string }
+  /** An L2 line: the roll-up of the L3 lines between two containers. */
+  | { kind: "rollup"; from: string; to: string }
   | { kind: "file"; file: string }
   | { kind: "change"; id: string };
 
-const nodeTypes = { component: ComponentNode, band: BandNode, ghost: GhostNode };
+const nodeTypes = { component: ComponentNode, band: BandNode, ghost: GhostNode, container: ContainerNode, frame: FrameNode };
 
 /** Move the band and the ghosts to frame the view's top-level boxes where they are now (after a drag). */
 function reframe(nodes: CanvasNode[]): CanvasNode[] {
@@ -128,7 +132,10 @@ function Editor({ state }: { state: EditorState }) {
     if (!next.delete(id)) next.add(id);
     return next;
   }), []);
-  const graph = useMemo(() => buildGraph(state, { showLibraryUse }, view, peeked), [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), peeked]);
+  const graph = useMemo(
+    () => (view.level === 2 ? buildSystemGraph(state) : buildGraph(state, { showLibraryUse }, view, peeked)),
+    [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), view.level, peeked],
+  );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
@@ -169,8 +176,10 @@ function Editor({ state }: { state: EditorState }) {
     ? { component: hovered }
     : selection?.kind === "component"
       ? { component: selection.id }
-      : selection?.kind === "line"
+      : selection?.kind === "line" || selection?.kind === "rollup"
         ? { line: { from: selection.from, to: selection.to } }
+        : selection?.kind === "container"
+          ? { component: selection.id }
         : selection?.kind === "change"
           ? { change: selection.id }
           : undefined;
@@ -270,6 +279,19 @@ function Editor({ state }: { state: EditorState }) {
   // A component drawn in another view takes the canvas there first; one nested out of sight here is peeked at.
   const select = useCallback(
     (sel: Selection) => {
+      // A container is a box at L2: go there and select it, unless it's already a ghost on this canvas.
+      if (sel.kind === "container") {
+        const ghostHere = nodes.some((n) => n.type === "ghost" && (n.data as GhostNodeData).target === sel.id);
+        if (view.level === 2 || !ghostHere) {
+          navigate({ level: 2 }, undefined);
+          setSelection(sel);
+          setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === sel.id })));
+          pendingFit.current = { node: sel.id };
+          if (view.level === 2) void flow.fitView({ nodes: [{ id: sel.id }], duration: 300, padding: 0.6, maxZoom: 1.2 });
+          return;
+        }
+        return setSelection(sel);
+      }
       if (sel.kind !== "component") return setSelection(sel);
       const here = view.level === 3 && isInside(analysis, view.focus, sel.id);
       if (here && view.level === 3) {
@@ -282,7 +304,7 @@ function Editor({ state }: { state: EditorState }) {
       else if (canDrill(analysis, sel.id)) navigate({ level: 3, focus: sel.id });
       else setSelection(sel);
     },
-    [analysis, view, navigate, setSelection, peeked],
+    [analysis, view, navigate, setSelection, peeked, nodes, flow, setNodes],
   );
 
   /** Drill into a container or a component with nested components; a leaf is selected instead. */
@@ -306,8 +328,9 @@ function Editor({ state }: { state: EditorState }) {
       if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing || describing || jumping || editingCodebase) return;
       const mod = e.metaKey || e.ctrlKey;
       const component = selection?.kind === "component" ? selection.id : undefined;
+      const drillable = component ?? (selection?.kind === "container" ? selection.id : undefined);
       if (mod && e.key.toLowerCase() === "k") setJumping(true);
-      else if (component && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(component);
+      else if (drillable && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(drillable);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
       else if (e.key === "Delete" && component) setDeleting(component);
       else if (e.key === " " && component && analysis.map.components.some((c) => c.parent === component)) togglePeek(component);
@@ -319,7 +342,9 @@ function Editor({ state }: { state: EditorState }) {
   }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
-  const newHere = view.level === 3 && analysis.map.components.some((c) => c.id === view.focus) ? { parent: view.focus } : {};
+  const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}) }), []);
+  // At L2 the primary action makes a container instead.
+  const newHere = view.level === 2 ? { container: true } : view.level === 3 && analysis.map.components.some((c) => c.id === view.focus) ? { parent: view.focus } : {};
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -345,7 +370,7 @@ function Editor({ state }: { state: EditorState }) {
         </div>
         <div className="actions">
           <button className="button" onClick={() => setCreating(newHere)}>
-            + New component
+            {view.level === 2 ? "+ New container" : "+ New component"}
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
@@ -362,11 +387,12 @@ function Editor({ state }: { state: EditorState }) {
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
       />
       <main className="canvas">
+        <SystemActionsContext.Provider value={systemActions}>
         <PeekContext.Provider value={togglePeek}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
-          onNodeMouseEnter={(_, n) => n.type === "component" && setHovered(n.id)}
+          onNodeMouseEnter={(_, n) => (n.type === "component" || n.type === "container") && setHovered(n.id)}
           onNodeMouseLeave={() => setHovered(undefined)}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
@@ -378,6 +404,8 @@ function Editor({ state }: { state: EditorState }) {
               const isComponent = analysis.map.components.some((c) => c.id === target);
               return setSelection(isComponent ? { kind: "component", id: target } : { kind: "container", id: target });
             }
+            if (n.type === "frame") return;
+            if (n.type === "container") return setSelection({ kind: "container", id: n.id });
             if (selection?.kind !== "component" || selection.id !== n.id) setSelection({ kind: "component", id: n.id });
           }}
           onNodeDragStop={(_, n) => {
@@ -387,9 +415,9 @@ function Editor({ state }: { state: EditorState }) {
             if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
           }}
           // Double-click drills in; on a component with nothing nested, it selects it.
-          onNodeDoubleClick={(_, n) => drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
+          onNodeDoubleClick={(_, n) => n.type !== "frame" && drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
           zoomOnDoubleClick={false}
-          onEdgeClick={(_, e) => setSelection({ kind: "line", from: e.data!.from, to: e.data!.to })}
+          onEdgeClick={(_, e) => setSelection({ kind: e.data!.rollup ? "rollup" : "line", from: e.data!.from, to: e.data!.to })}
           onPaneClick={(e) => {
             if (e.detail === 2) setCreating(newHere);
             else setSelection(undefined);
@@ -398,6 +426,7 @@ function Editor({ state }: { state: EditorState }) {
           // for an open goal; the dialog picks which), or across codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
+            view.level === 3 &&
             !!c.source &&
             !!c.target &&
             !isGhostId(c.source) &&
@@ -424,6 +453,7 @@ function Editor({ state }: { state: EditorState }) {
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
         </PeekContext.Provider>
+        </SystemActionsContext.Provider>
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
       <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} onOpen={(id) => navigate({ level: 3, focus: id })} />

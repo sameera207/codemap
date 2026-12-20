@@ -991,40 +991,73 @@ function LineNote({
   );
 }
 
-/** A container's summary: what its boundary is, its components and its rolled-up lines. */
-function ContainerInspector({ analysis, id, onSelect, onOpen }: { analysis: Analysis; id: string; onSelect(sel: Selection): void; onOpen(id: string): void }) {
+const containerLabel = (analysis: Analysis, node: string) =>
+  analysis.containers.find((c) => c.id === node)?.label ?? analysis.map.components.find((c) => c.id === node)?.label ?? node;
+
+const ROLLUP_STATUS: Record<string, string> = {
+  present: "in code",
+  declared: "declared, not yet in code",
+  planned: "planned",
+  violation: "violation",
+  "cross-codebase": "other codebase",
+};
+
+/**
+ * A container (C4 levels spec, Inspector for a container): what its boundary is, its components with their health,
+ * its rolled-up lines, and the live changes inside it.
+ */
+function ContainerInspector({ state, analysis, id, onSelect, onOpen }: { state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; onOpen(id: string): void }) {
   const container = analysis.containers.find((c) => c.id === id);
   if (!container) return <div className="tab-body field-note">No container {id}.</div>;
   const codebase = container.codebase === "." ? analysis.map.systemLabel : (analysis.map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
+  const home = container.codebase === "." || !!analysis.map.codebases.find((c) => c.id === container.codebase)?.home;
   const description = analysis.map.components.find((c) => c.id === id)?.description;
-  const label = (node: string) => analysis.containers.find((c) => c.id === node)?.label ?? analysis.map.components.find((c) => c.id === node)?.label ?? node;
   const lines = analysis.containerLines.filter((l) => l.from === id || l.to === id);
+  // A virtual container lists the components inside it; Ungrouped and a codebase list their top-level ones.
+  const components = container.virtual && !container.ungrouped ? analysis.map.components.filter((c) => c.parent === id) : analysis.map.components.filter((c) => container.components.includes(c.id));
+  const health = (cid: string) => {
+    const mine = analysis.findings.filter((f) => f.component && (f.component === cid || f.component.startsWith(cid + "/")));
+    return mine.some((f) => f.severity === "error") ? "dot-error" : mine.length ? "dot-warning" : "dot-ok";
+  };
+  const changes = (state.changes ?? []).filter((c) => c.component && analysis.containerOf[c.component] === id);
   return (
     <>
       <header className="inspector-head">
         <div className="inspector-title">{container.label}</div>
-        <div className="inspector-sub">{container.ungrouped ? `Not in a container, in ${codebase}` : container.virtual ? `Virtual container in ${codebase}` : `Codebase · ${codebase}`}</div>
+        <div className="inspector-sub">
+          {container.ungrouped ? `Not in a container, in ${codebase}` : container.virtual ? `Virtual container in ${codebase}` : `Codebase · ${home ? "this repo" : "other repo"}`}
+        </div>
         {description && <div className="inspector-desc">{description}</div>}
         <div className="inspector-actions">
           <button className="button" onClick={() => onOpen(id)}>
             Open components ↵
           </button>
+          {container.virtual && !container.ungrouped && (
+            <button className="button button-quiet" disabled title="Comes in a later release">
+              Extract to codebase…
+            </button>
+          )}
         </div>
       </header>
       <div className="tab-body">
         <div className="label">Boundary</div>
         <div className="field-note">
-          {container.virtual
-            ? "Virtual: a boundary inside the codebase, checked like any component boundary. Deployed with the rest of it."
-            : "Deployed: a codebase of its own. Lines to it from other codebases are drawn by hand."}
+          {container.ungrouped
+            ? "Top-level components not carved into a container yet. Move them into one as carving goes on."
+            : container.virtual
+              ? "Virtual: a boundary carved inside the codebase and checked like any component boundary. It deploys with the rest of the codebase."
+              : "Deployed: a codebase of its own. Lines to it from another codebase are drawn by hand."}
         </div>
-        <div className="label">Components ({container.components.length})</div>
+        <div className="label">Components ({components.length})</div>
         <ul className="plain-list">
-          {container.components.map((c) => (
-            <li key={c}>
-              <button className="link" onClick={() => onSelect({ kind: "component", id: c })}>
-                {label(c)}
+          {components.length === 0 && <li className="empty">None yet.</li>}
+          {components.map((c) => (
+            <li key={c.id} className="list-row">
+              <span className={`dot ${health(c.id)}`} />
+              <button className="link" onClick={() => onSelect({ kind: "component", id: c.id })}>
+                {c.label}
               </button>
+              <span className="map-path">{c.kind}</span>
             </li>
           ))}
         </ul>
@@ -1033,11 +1066,72 @@ function ContainerInspector({ analysis, id, onSelect, onOpen }: { analysis: Anal
           {lines.length === 0 && <li className="empty">None.</li>}
           {lines.map((l) => (
             <li key={`${l.from}>${l.to}`}>
-              {l.from === id ? "→ " : "← "}
-              {label(l.from === id ? l.to : l.from)} <span className={`status status-${l.status}`}>{l.status}</span>
+              <button className="link" onClick={() => onSelect({ kind: "rollup", from: l.from, to: l.to })}>
+                {l.from === id ? "→ " : "← "}
+                {containerLabel(analysis, l.from === id ? l.to : l.from)}
+              </button>{" "}
+              <span className={`status status-${l.status}`}>{ROLLUP_STATUS[l.status]}</span>
               {l.refs > 0 && <span className="map-path"> · {l.refs} refs</span>}
             </li>
           ))}
+        </ul>
+        <div className="label">Live changes in this container ({changes.length})</div>
+        <ul className="plain-list">
+          {changes.length === 0 && <li className="empty">Nothing changed here since the map opened.</li>}
+          {changes.map((c) => (
+            <li key={c.file}>
+              <code>{c.file}</code> <span className="map-path">{c.kind}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** An L2 line: the L3 lines behind it, each a link to that line. */
+function RollupInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
+  const l = analysis.containerLines.find((x) => x.from === from && x.to === to);
+  if (!l) return <div className="tab-body field-note">No line between {from} and {to}.</div>;
+  // Line IDs are `line:<from>-><to>:<via>` and `observed:<from>-><to>`.
+  const parse = (id: string) => {
+    const m = /^(?:line|observed):(.+?)->(.+?)(?::(.*))?$/.exec(id);
+    return m ? { from: m[1], to: m[2], via: m[3] || undefined, observed: id.startsWith("observed:") } : undefined;
+  };
+  const label = (cid: string) => analysis.map.components.find((c) => c.id === cid)?.label ?? cid;
+  return (
+    <>
+      <header className="inspector-head">
+        <div className="inspector-title">
+          <button className="link" onClick={() => onSelect({ kind: "container", id: from })}>
+            {containerLabel(analysis, from)}
+          </button>{" "}
+          →{" "}
+          <button className="link" onClick={() => onSelect({ kind: "container", id: to })}>
+            {containerLabel(analysis, to)}
+          </button>
+        </div>
+        <div className="inspector-sub">
+          <span className={`status status-${l.status}`}>{ROLLUP_STATUS[l.status]}</span>
+          {l.refs > 0 && <> · {l.refs} refs</>}
+        </div>
+      </header>
+      <div className="tab-body">
+        <div className="label">Lines behind it ({l.lines.length})</div>
+        <ul className="plain-list">
+          {l.lines.map((id) => {
+            const p = parse(id);
+            if (!p) return null;
+            return (
+              <li key={id}>
+                <button className="link" onClick={() => onSelect({ kind: "line", from: p.from, to: p.to })}>
+                  {label(p.from)} → {label(p.to)}
+                </button>
+                {p.via && <span className="map-path"> via {p.via}</span>}
+                {p.observed && <span className="map-path"> · in code, undeclared</span>}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </>
@@ -1376,7 +1470,8 @@ export function Inspector({ state, analysis, selection, onSelect, onOpen, editin
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
-      {selection?.kind === "container" && <ContainerInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} onOpen={onOpen} />}
+      {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
+      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} onOpen={onOpen} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (
