@@ -300,7 +300,8 @@ function Editor({ state }: { state: EditorState }) {
   // Fit the canvas to a node (or the whole view) once the next view's nodes are in.
   // Fit the next view once it's drawn: on `node`, or the whole view. A transition asks for an instant fit and is
   // told when it's done, so it can measure the box it shrinks into.
-  const pendingFit = useRef<{ node?: string; instant?: boolean; padding?: number; done?: () => void } | undefined>(undefined);
+  // neighbours: also fit what the node's lines reach, if that still leaves the node readable.
+  const pendingFit = useRef<{ node?: string; neighbours?: boolean; instant?: boolean; padding?: number; done?: () => void } | undefined>(undefined);
   const canvasRef = useRef<HTMLElement>(null);
   const transitioning = useRef(false);
   useEffect(() => {
@@ -325,8 +326,24 @@ function Editor({ state }: { state: EditorState }) {
       const after = (go: () => void) => (fit.padding !== undefined ? setTimeout(go, 240) : requestAnimationFrame(go));
       after(() => {
         const duration = fit.instant ? 0 : undefined;
+        let ids = fit.node ? [fit.node] : [];
+        if (fit.node && fit.neighbours) {
+          const node = fit.node;
+          const inside = new Set(graph.nodes.filter((n) => n.id === node || n.parentId === node).map((n) => n.id));
+          const reached = new Set(ids);
+          for (const e of graph.edges) {
+            if (inside.has(e.source)) reached.add(e.target);
+            if (inside.has(e.target)) reached.add(e.source);
+          }
+          const wider = [...reached];
+          const b = flow.getNodesBounds(wider);
+          const el = document.querySelector(".canvas");
+          // Zoom the wider fit would need; below 0.6 cards are hard to read, so fit the node alone.
+          const zoom = el && b.width && b.height ? Math.min(el.clientWidth / b.width, el.clientHeight / b.height) / (1 + 2 * (fit.padding ?? 0.6)) : 0;
+          if (zoom >= 0.6) ids = wider;
+        }
         void flow
-          .fitView(fit.node ? { nodes: [{ id: fit.node }], duration: duration ?? 300, padding: fit.padding ?? 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
+          .fitView(fit.node ? { nodes: ids.map((id) => ({ id })), duration: duration ?? 300, padding: fit.padding ?? 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
           .then(() => requestAnimationFrame(() => fit.done?.()));
       });
     }
@@ -411,7 +428,7 @@ function Editor({ state }: { state: EditorState }) {
       setSelection({ kind: "container", id });
       setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })));
       changeOpen(next);
-      if (opening) pendingFit.current = { node: id, padding: 0.3 };
+      if (opening) pendingFit.current = { node: id, neighbours: true, padding: 0.15 };
     },
     [open, view.level, changeOpen, navigate, setSelection, setNodes],
   );
