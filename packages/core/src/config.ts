@@ -75,6 +75,7 @@ export function loadConfig(root: string): Config {
       checks[k as OptionalCheck] = v;
     }
   }
+  if (c.editor !== undefined && (typeof c.editor !== "string" || !c.editor.trim())) throw new Error(`${CONFIG_FILE}: editor must be a command, e.g. code, cursor, zed or "my-editor {files}"`);
   return {
     mapRoot,
     adapters,
@@ -82,5 +83,6 @@ export function loadConfig(root: string): Config {
     include: stringList(c.include, "include") ?? ["**/*"],
     exclude: [mapRoot + "/**", `${STATE_DIR}/**`, ...(stringList(c.exclude, "exclude") ?? [])],
     checks,
+    ...(typeof c.editor === "string" ? { editor: c.editor.trim() } : {}),
   };
 }

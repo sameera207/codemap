@@ -137,6 +137,14 @@ generated_interfaces:
   node: { dir: src/ports }
 ```
 
+The same file says which editor the Codemap editor opens code in (⌘O, or Enter on a component with nothing nested):
+
+```yaml
+editor: code                   # code, cursor, zed, or a command with {files}, e.g. "subl -n {files}"
+```
+
+Without it, Codemap uses `$VISUAL`, then `$EDITOR`, skipping editors that need a terminal (vim, nano, …), then the OS default app. A component opens as its folder when its covers are one folder, otherwise as its files (up to 20); a file in a finding opens at its line in VS Code, Cursor and Zed.
+
 `.codemap/` itself always lives at the repo root; that's how Codemap finds a repo.
 
 ---

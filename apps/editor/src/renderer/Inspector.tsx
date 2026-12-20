@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Analysis, ChangeNote, ChangeNoteKind, Component, Codebase, Finding, PortField } from "@codemap/core";
 import type { ComponentEdit, EditorState } from "../shared/state";
+import { CodeActionsContext } from "./CodeActions";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
@@ -36,6 +37,57 @@ function field(name: string, f: PortField): string {
   return `${name}${f.optional ? "?" : ""}: ${type}`;
 }
 
+/**
+ * L4 and drilling in, under a component's description: Open in editor ⌘O (primary), Drill in ↵ when it has nested
+ * components. A planned component with no files yet offers Build with Codemap instead.
+ */
+function CodeButtons({ component, files, nested }: { component: Component; files: number; nested: boolean }) {
+  const actions = useContext(CodeActionsContext);
+  const [copied, setCopied] = useState(false);
+  const unbuilt = component.status === "planned" && files === 0;
+  return (
+    <div className="inspector-actions">
+      {unbuilt ? (
+        <button
+          className="button"
+          onClick={async () => {
+            await window.codemap.copyText(`/codemap:build ${component.id}`);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2500);
+          }}
+          title="Copies /codemap:build for Claude Code: it plans from the goal, then builds after you approve"
+        >
+          {copied ? "Copied /codemap:build" : "Build with Codemap"}
+        </button>
+      ) : (
+        <button className="button" onClick={() => actions.openCode(component.id)} title="Open its code in your editor (⌘O)">
+          Open in editor <kbd>⌘O</kbd>
+        </button>
+      )}
+      {nested && (
+        <button className="button button-quiet" onClick={() => actions.drill(component.id)} title="Open the view of its nested components (Enter)">
+          Drill in ↵
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A file (at a line, for a violation) that opens in the user's editor; ⌥-click reveals it in Finder instead. */
+function FileLink({ file, line, className = "link" }: { file: string; line?: number; className?: string }) {
+  const actions = useContext(CodeActionsContext);
+  return (
+    <button
+      className={className}
+      onClick={(e) => (e.altKey ? void window.codemap.revealFile(file) : actions.openFile(file, line))}
+      title={`Open in your editor${line ? ` at line ${line}` : ""} (⌥-click: reveal in Finder)`}
+    >
+      {file}
+      {line ? `:${line}` : ""}
+    </button>
+  );
+}
+
 function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel: Selection): void }) {
   if (!findings.length) return <div className="empty">Nothing to report.</div>;
   return (
@@ -44,6 +96,7 @@ function FindingList({ findings, onSelect }: { findings: Finding[]; onSelect(sel
         <li key={i} className={`finding finding-${f.severity}`}>
           <span className="finding-check">{f.check}</span>
           <span className="finding-msg">{f.message}</span>
+          {f.file && f.check !== "unmapped" && <FileLink file={f.file} line={f.line} />}
           {f.target && (
             <button className="link" onClick={() => onSelect({ kind: "component", id: f.target! })}>
               → {f.target}
@@ -264,6 +317,7 @@ function ComponentHeader({
       </div>
       {component.codebase && <CodebaseLine codebases={codebases} component={component} />}
       <div className={`inspector-desc ${component.description ? "" : "empty-desc"}`}>{component.description ?? "No description."}</div>
+      <CodeButtons component={component} files={files} nested={components.some((b) => b.parent === component.id)} />
       {component.status === "planned" && (
         <div className="planned-panel">
           <div className="planned-head">
@@ -620,6 +674,7 @@ function ComponentInspector({
   const component = analysis.map.components.find((b) => b.id === id);
   if (!component) return <div className="empty">Component {id} no longer exists.</div>;
   const files = analysis.filesByComponent[id] ?? [];
+  const nestedKids = analysis.map.components.filter((b) => b.parent === id);
   const externalName = isExternal(analysis.map.codebases, component) ? (analysis.map.codebases.find((c) => c.id === component.codebase)?.name ?? component.codebase) : undefined;
   const own = analysis.findings.filter((f) => f.component === id);
   const incoming = analysis.findings.filter((f) => f.target === id && f.component !== id);
@@ -767,13 +822,26 @@ function ComponentInspector({
                 </li>
               ))}
             </ul>
+            {nestedKids.length > 0 && (
+              <>
+                <div className="label">Nested components ({nestedKids.length})</div>
+                <ul className="plain-list">
+                  {nestedKids.map((k) => (
+                    <li key={k.id} className="list-row">
+                      <button className="link" onClick={() => onSelect({ kind: "component", id: k.id })}>
+                        {k.label}
+                      </button>
+                      <span className="map-path">{analysis.filesByComponent[k.id]?.length ?? 0} files</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <div className="label">Owned files ({files.length})</div>
             <ul className="file-list">
               {files.map((f) => (
                 <li key={f}>
-                  <button className="file" onClick={() => window.codemap.revealFile(f)} title="Reveal in Finder">
-                    {f}
-                  </button>
+                  <FileLink file={f} className="file" />
                 </li>
               ))}
             </ul>
@@ -888,9 +956,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
         <ul className="refs">
           {refs.map((r, i) => (
             <li key={i}>
-              <button className="file" onClick={() => window.codemap.revealFile(r.from)}>
-                {r.from}:{r.line}
-              </button>
+              <FileLink file={r.from} line={r.line} className="file" />
               <span className="ref-kind">{r.kind}</span>
               <span className="ref-to">→ {r.to}</span>
             </li>

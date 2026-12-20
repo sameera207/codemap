@@ -223,6 +223,8 @@ export interface Config {
   include: string[];
   /** Globs excluded from mapping entirely. */
   exclude: string[];
+  /** How to open code (L4): `code`, `cursor`, `zed`, or a command with `{files}`. Unset: `$VISUAL`, `$EDITOR`, the OS default. */
+  editor?: string;
   /** Checks that are off by default and switched on in `checks:` (e.g. `container-ungrouped: true`). */
   checks: Partial<Record<OptionalCheck, boolean>>;
 }

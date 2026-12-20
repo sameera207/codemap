@@ -58,7 +58,11 @@ import {
   saveView,
   type Position,
   type SavedView,
+  editorCommand,
+  openPlan,
+  type OpenTarget,
 } from "@codemap/core";
+import { spawn } from "node:child_process";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 import { ownerIndex, recordChanges, type Snapshot } from "./changes.js";
@@ -426,6 +430,48 @@ ipcMain.handle("codemap:clear-changes", () => {
 ipcMain.handle("codemap:open-repo", () => pickRepo());
 ipcMain.handle("codemap:recent-maps", () => readRecent());
 ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));
+/**
+ * Open code in the user's editor (L4): the configured `editor`, `$VISUAL` or `$EDITOR`, else the OS default app. A
+ * command that can't start (not on the app's PATH, say) falls back to the OS default, with a notice saying so.
+ */
+async function openInEditor(root: string, targets: OpenTarget[]): Promise<string | undefined> {
+  const cmd = editorCommand(loadConfig(root).editor, process.env, targets);
+  if (cmd) {
+    const started = await new Promise<string | undefined>((done) => {
+      const child = spawn(cmd.command, cmd.args, { cwd: root, detached: true, stdio: "ignore" });
+      child.once("spawn", () => {
+        child.unref();
+        done(undefined);
+      });
+      child.once("error", (e) => done(e.message));
+    });
+    if (!started) return undefined;
+    for (const t of targets) await shell.openPath(t.path);
+    return `Couldn't run ${cmd.command} (${started}), so it opened in the default app. Set \`editor\` in .codemap/config.yaml to a full path if it isn't on the app's PATH.`;
+  }
+  for (const t of targets) {
+    const error = await shell.openPath(t.path);
+    if (error) return error;
+  }
+  return undefined;
+}
+
+ipcMain.handle("codemap:open-code", async (_e, id: string): Promise<{ notice?: string }> => {
+  const analysis = state?.analysis;
+  const component = analysis?.map.components.find((c) => c.id === id);
+  if (!analysis || !component) throw new Error(`no component ${id}`);
+  const root = repoRoot();
+  const plan = openPlan(component.covers, analysis.filesByComponent[id] ?? []);
+  if (!plan) return { notice: `${component.label} has no files yet.` };
+  const failed = await openInEditor(root, plan.paths.map((p) => ({ path: join(root, p) })));
+  const notice = [plan.notice, failed].filter(Boolean).join(" ");
+  return notice ? { notice } : {};
+});
+ipcMain.handle("codemap:open-file", async (_e, file: string, line?: number): Promise<{ notice?: string }> => {
+  const root = repoRoot();
+  const notice = await openInEditor(root, [{ path: join(root, file), ...(line ? { line } : {}) }]);
+  return notice ? { notice } : {};
+});
 ipcMain.handle("codemap:save-position", (_e, view: string, id: string, p: Position) => saveLayoutPosition(repoRoot(), view, id, p));
 ipcMain.handle("codemap:save-view", (_e, view: SavedView) => {
   saveView(repoRoot(), view);

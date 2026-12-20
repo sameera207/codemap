@@ -2143,3 +2143,26 @@ ul.adapters {
     transition: none;
   }
 }
+
+/* A short notice at the bottom of the canvas (L4: what opened, or why not quite). */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  z-index: 120;
+  max-width: 560px;
+  background: var(--text);
+  color: var(--panel);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  cursor: pointer;
+}
+.inspector-actions kbd {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.8;
+  margin-left: 4px;
+}

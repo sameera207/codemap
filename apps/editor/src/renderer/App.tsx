@@ -18,6 +18,7 @@ import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, hasOpenGo
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
 import { buildSystemGraph } from "./systemGraph";
+import { CodeActionsContext, type CodeActions } from "./CodeActions";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -69,6 +70,8 @@ function connectSeed(c: Connection): ConnectSeed {
   const port = (h: string | null | undefined) => (h?.startsWith("port:") ? h.slice(5) : undefined);
   return { from: c.source, to: c.target, via: port(c.targetHandle) ?? port(c.sourceHandle) };
 }
+
+const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 const LIBRARY_USE_KEY = "codemap.showLibraryUse";
 
@@ -315,13 +318,29 @@ function Editor({ state }: { state: EditorState }) {
     },
     [analysis, navigate, select],
   );
+  // L4: code opens in the user's own editor; a notice (too many files, editor not found) shows as a toast.
+  const [toast, setToast] = useState<string>();
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(undefined), 7000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const report = useCallback((p: Promise<{ notice?: string }>) => void p.then((r) => r.notice && setToast(r.notice), (e) => setToast(errorText(e))), []);
+  const codeActions: CodeActions = useMemo(
+    () => ({
+      openCode: (id) => report(window.codemap.openCode(id)),
+      openFile: (file, line) => report(window.codemap.openFile(file, line)),
+      drill: (id) => drill(id),
+    }),
+    [report, drill],
+  );
   const goUp = useCallback(() => {
     const up = parentView(analysis, view);
     if (up) navigate(up.view, up.select);
   }, [analysis, view, navigate]);
 
   // Keys (never while typing or in a dialog): Enter or ⌘↓ drills in, Esc, Backspace or ⌘↑ goes up,
-  // Delete asks to delete the selected component, ⌘K jumps anywhere.
+  // Delete asks to delete the selected component, ⌘K jumps anywhere, ⌘O (or Enter on a leaf) opens its code.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -330,6 +349,9 @@ function Editor({ state }: { state: EditorState }) {
       const component = selection?.kind === "component" ? selection.id : undefined;
       const drillable = component ?? (selection?.kind === "container" ? selection.id : undefined);
       if (mod && e.key.toLowerCase() === "k") setJumping(true);
+      else if (mod && e.key.toLowerCase() === "o" && component) codeActions.openCode(component);
+      // Enter on a selected component with nothing nested opens its code (drilling stops at a leaf).
+      else if (component && e.key === "Enter" && !canDrill(analysis, component)) codeActions.openCode(component);
       else if (drillable && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(drillable);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
       else if (e.key === "Delete" && component) setDeleting(component);
@@ -339,7 +361,7 @@ function Editor({ state }: { state: EditorState }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}) }), []);
@@ -458,7 +480,14 @@ function Editor({ state }: { state: EditorState }) {
         </SystemActionsContext.Provider>
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
+      <CodeActionsContext.Provider value={codeActions}>
       <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} onOpen={(id) => navigate({ level: 3, focus: id })} />
+      </CodeActionsContext.Provider>
+      {toast && (
+        <div className="toast" role="status" onClick={() => setToast(undefined)}>
+          {toast}
+        </div>
+      )}
       {creating && (
         <NewComponentDialog
           analysis={analysis}

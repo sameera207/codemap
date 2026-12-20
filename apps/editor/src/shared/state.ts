@@ -107,6 +107,10 @@ export interface CodemapBridge {
   recentMaps(): Promise<RecentMap[]>;
   /** Open the map at `root` in this window; false if it isn't a Codemap repo. */
   openMap(root: string): Promise<boolean>;
+  /** Open a component's code in the user's editor (its folder, or its files); `notice` says what happened if not quite that. */
+  openCode(id: string): Promise<{ notice?: string }>;
+  /** Open one file in the user's editor, at `line` if given (a violation). */
+  openFile(file: string, line?: number): Promise<{ notice?: string }>;
   /** Save where a node sits in a view (`system`, or the container or component the view is inside). */
   savePosition(view: string, id: string, p: Position): Promise<void>;
   /** Remember the open view for next time, on this machine. */
