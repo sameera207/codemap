@@ -14,7 +14,8 @@ export interface EditorState {
   running: boolean;
   error?: string;
   /** What to show, asked for by `codemap open [--change <id>]`; `at` tells a new request from an old one. */
-  focus?: { change?: string; at: number };
+  /** What `codemap open` asked to show: a change, a container or component, or the file Claude changed last. */
+  focus?: { change?: string; select?: string; file?: string; at: number };
   /**
    * The change a Claude session is waiting on (`codemap open --change <id> --wait`): show Done for it.
    * `stalled`: the wait has stopped (e.g. timed out), so after Done the engineer types "continue" in Claude Code.

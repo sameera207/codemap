@@ -2166,3 +2166,54 @@ ul.adapters {
   opacity: 0.8;
   margin-left: 4px;
 }
+
+/* The box that grows into the next view on drill-in, and that the view shrinks back into going up. */
+.view-zoom {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  background: var(--canvas);
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+/* Detail by zoom: far (below 0.5) shows labels and status badges only, mid adds kind, file count and line labels,
+   near (1.2 and up) adds ports and description. Hidden, not removed, so cards and line ends keep their places. */
+.canvas[data-zoom="far"] :is(.component-meta, .container-meta, .container-badge-row, .container-next, .frame-meta, .ghost-meta, .band-what, .band-where),
+.canvas[data-zoom="far"] .react-flow__edge-textwrapper,
+.canvas[data-zoom="far"] .react-flow__edge-text,
+.canvas:not([data-zoom="near"]) :is(.component-desc, .port span) {
+  visibility: hidden;
+}
+.canvas:not([data-zoom="near"]) .handle-port {
+  opacity: 0.35;
+}
+
+/* Prompts at the edges of a view: open the L2 container that fills the canvas, or go back up from a zoomed-out L3. */
+.edge-pill {
+  position: absolute;
+  z-index: 6;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+}
+.edge-pill kbd {
+  font: inherit;
+  opacity: 0.8;
+  margin-left: 4px;
+}
+.edge-back {
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  background: var(--panel);
+  color: var(--accent);
+}

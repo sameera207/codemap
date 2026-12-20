@@ -280,3 +280,38 @@ export function unmappedIn(a: Analysis, v: View): string[] {
   );
   return a.unmapped.filter((f) => dirs.has(f.slice(0, f.lastIndexOf("/") + 1)));
 }
+
+/** Where `codemap open` lands (C4 levels spec, Starting level, rules 1 and 2). */
+export interface OpenTarget {
+  view: View;
+  select?: { kind: "component" | "container" | "change"; id: string };
+}
+
+/**
+ * The view and selection for a focus request: a container at L2 with it selected, a component in the view it's
+ * drawn in, a change at the view of its first goal with the change selected, or the component that owns the file
+ * Claude changed last. Undefined when the target is gone (the editor keeps its current view).
+ */
+export function openTarget(a: Analysis, focus: { change?: string; select?: string; file?: string }): OpenTarget | undefined {
+  if (focus.change) {
+    const change = a.map.changes.find((c) => c.id === focus.change);
+    if (!change) return undefined;
+    const first = a.map.components.find((c) => (c.status === "planned" && c.change === change.id) || c.goals?.some((g) => g.change === change.id));
+    const view = (first && viewOf(a, first.id)) ?? SYSTEM;
+    return { view, select: { kind: "change", id: change.id } };
+  }
+  if (focus.select) {
+    if (containerById(a, focus.select)) return { view: SYSTEM, select: { kind: "container", id: focus.select } };
+    const view = viewOf(a, focus.select);
+    return view ? { view, select: { kind: "component", id: focus.select } } : undefined;
+  }
+  if (focus.file) {
+    // The deepest component that owns the file.
+    const owner = a.map.components
+      .filter((c) => a.filesByComponent[c.id]?.includes(focus.file!))
+      .sort((x, y) => y.id.split("/").length - x.id.split("/").length)[0];
+    const view = owner && viewOf(a, owner.id);
+    return view && owner ? { view, select: { kind: "component", id: owner.id } } : undefined;
+  }
+  return undefined;
+}

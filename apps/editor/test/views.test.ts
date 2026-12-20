@@ -8,7 +8,8 @@ import { readLayout } from "@codemap/core";
 import { buildGraph, isGhostId } from "../src/renderer/graph.js";
 import { buildSystemGraph } from "../src/renderer/systemGraph.js";
 import type { EditorState } from "../src/shared/state.js";
-import { systemTree, treePath, unmappedIn } from "../src/renderer/views.js";
+import { openTarget, systemTree, treePath, unmappedIn } from "../src/renderer/views.js";
+import { zoomTier } from "../src/renderer/EdgePrompts.js";
 import { canDrill, crumbs, ghostFor, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -144,5 +145,19 @@ describe("views with virtual containers", () => {
   it("scopes Unmapped to the view's folders at L3, and to the system at L2", () => {
     expect(unmappedIn(a, { level: 2 })).toEqual(["src/unmapped.ts"]);
     expect(unmappedIn(a, { level: 3, focus: "commerce" })).toEqual([]);
+  });
+
+  it("opens a target where it's drawn: a container at L2, a component in its view, the file Claude changed last", () => {
+    expect(openTarget(a, { select: "commerce" })).toEqual({ view: { level: 2 }, select: { kind: "container", id: "commerce" } });
+    expect(openTarget(a, { select: "commerce/payments/refunds" })).toEqual({ view: { level: 3, focus: "commerce/payments" }, select: { kind: "component", id: "commerce/payments/refunds" } });
+    // The deepest owner: refunds covers src/payments/** inside payments.
+    expect(openTarget(a, { file: "src/payments/charge.ts" })).toEqual({ view: { level: 3, focus: "commerce/payments" }, select: { kind: "component", id: "commerce/payments/refunds" } });
+    expect(openTarget(a, { file: "src/orders/checkout.ts" })).toEqual({ view: { level: 3, focus: "commerce" }, select: { kind: "component", id: "commerce/orders" } });
+    expect(openTarget(a, { select: "gone" })).toBeUndefined();
+    expect(openTarget(a, { change: "gone" })).toBeUndefined();
+  });
+
+  it("sets card detail by zoom", () => {
+    expect([0.3, 0.5, 1, 1.2, 2].map(zoomTier)).toEqual(["far", "mid", "mid", "near", "near"]);
   });
 });

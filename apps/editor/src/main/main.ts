@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
@@ -62,7 +62,7 @@ import {
   openPlan,
   type OpenTarget,
 } from "@codemap/core";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 import { ownerIndex, recordChanges, type Snapshot } from "./changes.js";
@@ -86,19 +86,52 @@ function repoArg(): string | undefined {
   return eq ? resolve(eq.slice("--repo=".length)) : undefined;
 }
 
-/** `--change <id>`: open on that change. */
-function changeArg(): string | undefined {
+/** `--<name> <value>` or `--<name>=<value>` on the command line. */
+function valueArg(name: string): string | undefined {
   const argv = process.argv;
-  const i = argv.indexOf("--change");
+  const i = argv.indexOf(`--${name}`);
   if (i >= 0 && argv[i + 1]) return argv[i + 1];
-  const eq = argv.find((a) => a.startsWith("--change="));
-  return eq ? eq.slice("--change=".length) : undefined;
+  const eq = argv.find((a) => a.startsWith(`--${name}=`));
+  return eq ? eq.slice(name.length + 3) : undefined;
 }
 
-/** Show a change (or just the map, for null) and bring the window forward. */
-function focusOn(change: string | null): void {
+/**
+ * The file that changed last, for an editor opened from a Claude session (C4 levels spec, Starting level, rule 2):
+ * the newest live change, else the most recently written uncommitted file in git. Undefined when nothing has changed.
+ */
+function lastChangedFile(root: string): string | undefined {
+  const live = state?.changes?.find((c) => c.kind !== "deleted");
+  if (live) return live.file;
+  try {
+    const out = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], { cwd: root, encoding: "utf8", timeout: 5000 });
+    const files = out
+      .split("\n")
+      .filter((l) => l.length > 3 && !l.startsWith(" D") && !l.startsWith("D "))
+      .map((l) => l.slice(3).replace(/^.* -> /, "").replace(/^"(.*)"$/, "$1"))
+      .filter((f) => !f.startsWith(".codemap/"));
+    let best: { file: string; at: number } | undefined;
+    for (const file of files) {
+      const at = statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+      if (!best || at > best.at) best = { file, at };
+    }
+    return best?.file;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the editor opens on: a change, a container or component (`select`), or the file Claude changed last. */
+interface FocusRequest {
+  change?: string | null;
+  select?: string;
+  fromClaude?: boolean;
+}
+
+/** Show a change, a node or the last change (or just the map) and bring the window forward. */
+function focusOn(req: FocusRequest): void {
   if (!state) return;
-  state = { ...state, focus: { change: change ?? undefined, at: Date.now() } };
+  const file = req.fromClaude && !req.change && !req.select ? lastChangedFile(state.root) : undefined;
+  state = { ...state, focus: { change: req.change ?? undefined, select: req.select, file, at: Date.now() } };
   send();
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
@@ -112,14 +145,14 @@ function focusOn(change: string | null): void {
 function takeFocusRequest(root: string): void {
   const path = join(root, EDITOR_FOCUS_FILE);
   if (!existsSync(path)) return;
-  let change: string | null = null;
+  let req: FocusRequest = {};
   try {
-    change = (JSON.parse(readFileSync(path, "utf8")) as { change?: string | null }).change ?? null;
+    req = JSON.parse(readFileSync(path, "utf8")) as FocusRequest;
   } catch {
     // a half-written file: still bring the window forward
   }
   rmSync(path, { force: true });
-  focusOn(change);
+  focusOn(req);
 }
 
 const alive = (pid: unknown) => {
@@ -416,8 +449,10 @@ async function createWindow(): Promise<void> {
   await win.loadFile(join(here, "..", "renderer", "index.html"));
   const arg = repoArg();
   if (!(arg ? openRepo(arg) : await pickRepo()) && !state) return app.quit();
-  const change = changeArg();
-  if (change) focusOn(change);
+  const change = valueArg("change");
+  const select = valueArg("select");
+  const fromClaude = process.argv.includes("--from-claude");
+  if (change || select || fromClaude) focusOn({ change, select, fromClaude });
 }
 
 ipcMain.on("codemap:ready", send);

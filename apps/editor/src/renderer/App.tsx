@@ -19,6 +19,8 @@ import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
 import { buildSystemGraph } from "./systemGraph";
 import { CodeActionsContext, type CodeActions } from "./CodeActions";
+import { playTransition, type TransitionKind } from "./transition";
+import { EdgePrompts } from "./EdgePrompts";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -28,7 +30,7 @@ import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
 import { DescribeDialog } from "./DescribeDialog";
 import { Breadcrumb, JumpDialog, LevelChip } from "./Navigation";
-import { canDrill, containerById, isInside, parentView, sameView, startView, viewExists, viewKey, viewOf, viewRoots, type View } from "./views";
+import { canDrill, containerById, isInside, openTarget, parentView, sameView, startView, viewExists, viewKey, viewOf, viewRoots, type View } from "./views";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -157,11 +159,21 @@ function Editor({ state }: { state: EditorState }) {
   }, []);
   const flow = useReactFlow();
   const [hovered, setHovered] = useState<string>();
-  // `codemap open --change <id>` (at launch, or to an editor already open) selects that change.
+  // `codemap open [id]`, `--change <id>`, or from a Claude session (at launch, or to an editor already open): go to
+  // the target's view and select it. Waits for the first analysis; runs once per request.
   const focusAt = state.focus?.at;
+  const focusDone = useRef<number>();
   useEffect(() => {
-    const change = state.focus?.change;
-    if (change && state.analysis?.map.changes.some((c) => c.id === change)) setSelection({ kind: "change", id: change });
+    if (!state.focus || !state.analysis || focusDone.current === focusAt) return;
+    focusDone.current = focusAt;
+    const target = openTarget(state.analysis, state.focus);
+    if (!target) return;
+    const { view: to, select: sel } = target;
+    if (sel?.kind === "change") {
+      navigate(to);
+      setSelection({ kind: "change", id: sel.id });
+    } else if (sel?.kind === "container") select({ kind: "container", id: sel.id });
+    else if (sel) navigate(to, sel.id);
   }, [focusAt, !!state.analysis]);
 
   // `codemap open --describe <component>` (Claude's proposal, or just the dialog) opens the Describe dialog.
@@ -237,7 +249,11 @@ function Editor({ state }: { state: EditorState }) {
   const dragged = useRef(new Set<string>());
   const shownView = useRef(viewKey(view));
   // Fit the canvas to a node (or the whole view) once the next view's nodes are in.
-  const pendingFit = useRef<{ node?: string } | undefined>(undefined);
+  // Fit the next view once it's drawn: on `node`, or the whole view. A transition asks for an instant fit and is
+  // told when it's done, so it can measure the box it shrinks into.
+  const pendingFit = useRef<{ node?: string; instant?: boolean; done?: () => void } | undefined>(undefined);
+  const canvasRef = useRef<HTMLElement>(null);
+  const transitioning = useRef(false);
   useEffect(() => {
     const changedView = shownView.current !== viewKey(view);
     shownView.current = viewKey(view);
@@ -257,7 +273,12 @@ function Editor({ state }: { state: EditorState }) {
     if (fit) {
       pendingFit.current = undefined;
       // After React Flow has measured the new nodes.
-      requestAnimationFrame(() => void flow.fitView(fit.node ? { nodes: [{ id: fit.node }], duration: 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: 200, maxZoom: 1.2 }));
+      requestAnimationFrame(() => {
+        const duration = fit.instant ? 0 : undefined;
+        void flow
+          .fitView(fit.node ? { nodes: [{ id: fit.node }], duration: duration ?? 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
+          .then(() => requestAnimationFrame(() => fit.done?.()));
+      });
     }
   }, [graph, setNodes, setEdges]);
 
@@ -265,7 +286,8 @@ function Editor({ state }: { state: EditorState }) {
   const navigate = useCallback(
     (to: View, node?: string) => {
       setHovered(undefined);
-      setSelection(node ? { kind: "component", id: node } : undefined);
+      // At L2 a container is selected as a container (its inspector), not as the component it is.
+      setSelection(node ? { kind: to.level === 2 && containerById(analysis, node) ? "container" : "component", id: node } : undefined);
       if (sameView(to, view)) {
         if (node) {
           setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === node })));
@@ -273,10 +295,37 @@ function Editor({ state }: { state: EditorState }) {
         }
         return;
       }
-      pendingFit.current = { node };
-      setViewRaw(to);
+      // Drilling into a box on the canvas grows it; going up to a view that holds the box we came from shrinks into
+      // it; any other jump crossfades.
+      const comingFrom = view.level === 3 ? view.focus : undefined;
+      const kind: TransitionKind =
+        to.level === 3 && !node && nodes.some((n) => n.id === to.focus)
+          ? "in"
+          : node && comingFrom && (comingFrom === node || comingFrom.startsWith(node + "/") || analysis.containerOf[comingFrom] === node)
+            ? "out"
+            : "fade";
+      const canvas = canvasRef.current;
+      if (!canvas || transitioning.current) {
+        pendingFit.current = { node };
+        setViewRaw(to);
+        return;
+      }
+      transitioning.current = true;
+      let arrived = () => {};
+      const fitted = new Promise<void>((done) => (arrived = done));
+      void playTransition({
+        canvas,
+        kind,
+        box: kind === "in" && to.level === 3 ? to.focus : node,
+        swap: () => {
+          pendingFit.current = { node, instant: true, done: arrived };
+          setViewRaw(to);
+        },
+        // Never wait on a fit that doesn't come.
+        arrived: () => Promise.race([fitted, new Promise<void>((done) => setTimeout(done, 600))]),
+      }).finally(() => (transitioning.current = false));
     },
-    [view, flow, setNodes, setSelection],
+    [view, flow, setNodes, setSelection, nodes, analysis],
   );
 
   // A component drawn in another view takes the canvas there first; one nested out of sight here is peeked at.
@@ -410,7 +459,7 @@ function Editor({ state }: { state: EditorState }) {
         view={view}
         onNavigate={navigate}
       />
-      <main className="canvas">
+      <main className="canvas" ref={canvasRef}>
         <SystemActionsContext.Provider value={systemActions}>
         <PeekContext.Provider value={togglePeek}>
         <ReactFlow
@@ -467,12 +516,19 @@ function Editor({ state }: { state: EditorState }) {
           fitView
           fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }}
           minZoom={0.1}
+          maxZoom={4}
           snapToGrid
           snapGrid={[8, 8]}
           proOptions={{ hideAttribution: true }}
           onError={(code, message) => console.warn(`react-flow ${code}: ${message}`)}
         >
           <Background gap={16} />
+          <EdgePrompts
+            canvas={canvasRef}
+            level={view.level}
+            onOpen={(id) => navigate({ level: 3, focus: id })}
+            onBack={() => navigate({ level: 2 }, view.level === 3 ? (analysis.containerOf[view.focus] ?? view.focus) : undefined)}
+          />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>

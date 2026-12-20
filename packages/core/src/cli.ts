@@ -89,7 +89,7 @@ Commands:
                        (prompt, pre, post, stop)
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
-  open               Launch the editor for this repo (or bring it forward if it's open)
+  open [id]          Launch the editor for this repo (or bring it forward if it's open), on a container or component
     --change <id>      open on a change, with its notes and goals
     --describe <component>
                        open the Describe dialog for a component: group its files into nested
@@ -111,7 +111,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth", "base", "skill", "args", "command", "prompt", "level", "link"]);
+const VALUE_FLAGS = new Set(["select", "repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth", "base", "skill", "args", "command", "prompt", "level", "link"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -306,6 +306,22 @@ async function open(args: Args): Promise<number> {
     }
     return openDescribe(args, root, wait);
   }
+  // `codemap open <id>`: a container opens at L2 with it selected, a component at L3 inside its container; a
+  // change ID works like --change.
+  let select: string | undefined = args.positional[0];
+  let target = changeId;
+  if (select) {
+    const { map } = loadMap(root, loadConfig(root).mapRoot);
+    if (!target && map.changes.some((c) => c.id === select)) {
+      target = select;
+      select = undefined;
+    } else if (!map.components.some((c) => c.id === select)) {
+      console.error(`codemap: no component or change ${select}. Components: ${map.components.map((c) => c.id).join(", ")}`);
+      return 2;
+    }
+  }
+  // Run from Claude Code with no target: the editor opens on the component that changed last.
+  const fromClaude = !select && !target && !!process.env.CLAUDECODE;
   if (wait && !changeId) {
     console.error("codemap: --wait needs --change <id> or --describe <component>");
     return 2;
@@ -326,9 +342,9 @@ async function open(args: Args): Promise<number> {
   }
   // An editor already open on this repo picks up a focus request instead of a second window starting.
   if (editorRunning(root)) {
-    writePending(root, EDITOR_FOCUS_FILE, { change: changeId ?? null });
+    writePending(root, EDITOR_FOCUS_FILE, { change: target ?? null, ...(select ? { select } : {}), ...(fromClaude ? { fromClaude } : {}) });
     if (!wait) {
-      console.log(`brought the editor forward for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+      console.log(`brought the editor forward for ${root}${target ? ` on change ${target}` : select ? ` on ${select}` : ""}`);
       return 0;
     }
     return waitForDesign(root, changeId!, before!);
@@ -340,10 +356,13 @@ async function open(args: Args): Promise<number> {
     );
     return 2;
   }
-  const child = spawn(editor.cmd, [...editor.args, ...(changeId ? ["--change", changeId] : [])], { detached: true, stdio: "ignore" });
+  const child = spawn(editor.cmd, [...editor.args, ...(target ? ["--change", target] : []), ...(select ? ["--select", select] : []), ...(fromClaude ? ["--from-claude"] : [])], {
+    detached: true,
+    stdio: "ignore",
+  });
   child.unref();
   if (!wait) {
-    console.log(`opened editor for ${root}${changeId ? ` on change ${changeId}` : ""}`);
+    console.log(`opened editor for ${root}${target ? ` on change ${target}` : select ? ` on ${select}` : ""}`);
     return 0;
   }
   return waitForDesign(root, changeId!, before!);
