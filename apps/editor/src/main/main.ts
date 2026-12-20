@@ -341,7 +341,7 @@ async function refresh(): Promise<void> {
     // The first run after opening has nothing to compare against, so it records nothing.
     const changes = known && seen.size ? recordChanges(state.changes ?? [], seen, known, after) : (state.changes ?? []);
     known = after;
-    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), savedView: state?.savedView, ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
+    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), savedView: state?.savedView, ranAt: Date.now(), running: false, version: app.getVersion(), ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -394,7 +394,7 @@ function openRepo(dir: string): boolean {
     return false;
   }
   if (state?.root !== root) releaseRepo(state?.root);
-  state = { root, coverStats: {}, layout: readLayout(root), ranAt: 0, running: false, changes: [], savedView: readSavedView(root) };
+  state = { root, coverStats: {}, layout: readLayout(root), ranAt: 0, running: false, version: app.getVersion(), changes: [], savedView: readSavedView(root) };
   resetChanges();
   claimRepo(root);
   rmSync(join(root, EDITOR_FOCUS_FILE), { force: true });

@@ -12,6 +12,8 @@ export interface EditorState {
   savedView?: SavedView;
   ranAt: number;
   running: boolean;
+  /** The editor's version, shown in the bottom bar. */
+  version: string;
   error?: string;
   /** What to show, asked for by `codemap open [--change <id>]`; `at` tells a new request from an old one. */
   /** What `codemap open` asked to show: a change, a container or component, or the file Claude changed last. */

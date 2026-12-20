@@ -818,6 +818,7 @@ function Editor({ state }: { state: EditorState }) {
         <span>last run {new Date(state.ranAt).toLocaleTimeString()}</span>
         <span className="spacer" />
         <span>{state.running ? "check…" : "watching for changes"}</span>
+        <span className="version" title="Codemap editor version">Codemap v{state.version}</span>
       </footer>
     </div>
   );
