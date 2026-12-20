@@ -223,6 +223,20 @@ editor; the Mermaid in `system.md` and each container's file still renders one l
 going up and back down. Lines to other containers ended on ghosts instead of the components they reach. On
 one canvas you never lose your place, and a line between two containers can be followed end to end.
 
+### D26. One nested level; nested components link through their parents
+**Decision:** A component may have nested components, and those may not have their own: a component nested
+two levels deep is a `nesting` error, and creating, moving or describing one is refused. Containers aren't a
+level (in `commerce/payments/refunds`, with `commerce` a container, `refunds` is the one nested level). A
+line from a nested component to anything outside its parent is a `nesting` warning naming the line between
+the parents to draw instead; a boundary error names that line too. In the editor, a box opened in place that
+can't be read whole offers **Focus**.
+**Why:** Big components do have structure worth checking, but each level deeper makes the map more like the
+folder tree: more to keep up to date, less that the code doesn't already say. Below one nested level, the
+structure is code. Lines between parents keep a component's inside its own business: what's nested in it
+can be reorganised without touching lines elsewhere, and a line already covers what's nested in its ends.
+**Rejected:** Unlimited depth with a hint when a level only mirrors folders (still invites the folder tree);
+making leaf-to-leaf lines an error (blocks adoption of maps that already have them).
+
 ---
 
 ## Open questions

@@ -96,6 +96,9 @@ docs/arch/
 ```
 
 - **Component ID = folder path** under `docs/arch/` (e.g. `orders/fulfilment`). Unambiguous references.
+- **Nesting stops one level below a component** (D26): a component may have nested components, and those may
+  not have their own; containers aren't a level. A nested component links to anything outside its parent
+  through the parent: the line is drawn between the parents, and covers what's nested in them.
 - `system.md` renders the C4 container view (L2), then the component view (L3) inside each codebase
   that isn't carved into containers. A container's `.md`, and any component with nested components,
   renders its own L3 view; every other component renders itself with its neighbours. The map is browsable
@@ -501,6 +504,8 @@ No AI. Same verdict for a human, an agent and CI.
 | 9 | **Lock mismatch**: port changed but `ports.lock` not updated via `codemap approve` | error |
 | 10 | **Kind rules**: per §3 (routes, table ownership, SDK imports, messages…) | error |
 | 11 | **Container ungrouped** (optional, `checks: { container-ungrouped: true }`): a top-level module outside every container once its codebase has one | warning |
+| 12 | **Nesting**: a component nested two levels below a component (D26) | error |
+| 13 | **Nesting**: a line from a nested component to anything outside its parent; names the line between the parents to draw instead | warning |
 
 Violations present in `baseline.json` are reported as **legacy** and do not fail.
 
@@ -736,6 +741,8 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
 - **Going to things:** selecting a component anywhere else (the System tree, a line in the inspector, ⌘K, a
   focus request) opens the container that holds it, and the components it's nested in, then selects it.
   Enter on a component with nothing nested, or ⌘O, opens its code (§11.7).
+- **Too big to read:** when a box opened in place can't be read whole on the canvas (it would need a zoom under
+  0.6), a pill offers **Focus** on it; ⌘↓ on a selected container, or a component with nested ones, does the same.
 - **Focus:** the container inspector's **Focus** shows the container on its own: a band naming it, its
   components inside, neighbours outside as ghosts (§11.6). Esc, Backspace, ⌘↑ or the breadcrumb goes back to
   the system canvas with that container open and selected. Double-click, Enter or ⌘↓ there drills into a

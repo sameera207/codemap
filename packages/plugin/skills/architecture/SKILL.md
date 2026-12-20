@@ -18,6 +18,10 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Line**: a declared dependency, `lines: [{ to: payments, via: ChargeCustomer }]`.
   Code in component A may reference code in component B **only** if A declares a line to B.
   `library` components may be used by anyone; `external` components may only be imported by their `adapter`.
+- **Nesting** stops one level below a component: a component may have nested components, and those may
+  not have their own (containers aren't a level). A nested component links to anything outside its parent
+  **through the parent**: propose `orders → payments`, not `orders/fulfilment → payments/refunds` (a line
+  covers what's nested in its ends; checks warn about the leaf-to-leaf line).
 - **Unmapped**: a file no component covers. A warning, not an error. Nested components own their files
   before their parent does.
 - **Container** (`container: true` on a top-level module): a big area of the system (C4 level 2), carved

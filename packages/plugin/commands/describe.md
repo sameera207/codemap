@@ -18,7 +18,9 @@ This maps what the code already is. It is not a redesign:
   and never leave one out: the proposal must keep `codemap check` clean once it's written.
 - **No ports.** Which files form a group's public interface is a design decision for the user. You
   may point out files that look like one (a hub, or the files other groups use), as a fact.
-- **One level only.** Don't nest groups inside groups in the same run.
+- **One level only.** Don't nest groups inside groups. Nesting stops one level below a component (D26):
+  describe a component at the component level (top level, or right inside a container), never one that's
+  already nested; `codemap brief --internal --grouping` refuses it.
 - **No forced structure.** If the files don't fall into groups (everything references everything,
   or there are only a handful), say so and propose nothing, or only the groups that are clear.
 
