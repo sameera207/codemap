@@ -5,6 +5,10 @@ label: language Packages
 description: Language adapters that report references and signatures to core
 kind: module
 covers: []
+lines:
+  - to: contract
+    via: AdapterContract
+    note: Each language package uses the LanguageAdaptor and the same interface
 ---
 
 # language Packages
@@ -23,8 +27,7 @@ flowchart LR
   core["Core - Cli ↗"]
   editor["Editor ↗"]
   plugin["Claude Code Plugin ↗"]
-  adapters_node -->|AdapterContract| contract
-  adapters_ruby_package -->|AdapterContract| contract
+  adapters -->|AdapterContract| contract
   core -->|AdapterContract| contract
   editor -->|CoreApi| core
   plugin -->|CoreApi| core
