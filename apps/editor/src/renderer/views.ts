@@ -292,7 +292,7 @@ export interface OpenTarget {
  * drawn in, a change at the view of its first goal with the change selected, or the component that owns the file
  * Claude changed last. Undefined when the target is gone (the editor keeps its current view).
  */
-export function openTarget(a: Analysis, focus: { change?: string; select?: string; file?: string }): OpenTarget | undefined {
+export function openTarget(a: Analysis, focus: { change?: string; select?: string; file?: string; level?: 2 }): OpenTarget | undefined {
   if (focus.change) {
     const change = a.map.changes.find((c) => c.id === focus.change);
     if (!change) return undefined;
@@ -313,5 +313,6 @@ export function openTarget(a: Analysis, focus: { change?: string; select?: strin
     const view = owner && viewOf(a, owner.id);
     return view && owner ? { view, select: { kind: "component", id: owner.id } } : undefined;
   }
+  if (focus.level === 2) return { view: SYSTEM };
   return undefined;
 }

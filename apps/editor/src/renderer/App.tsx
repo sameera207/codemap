@@ -174,6 +174,7 @@ function Editor({ state }: { state: EditorState }) {
       setSelection({ kind: "change", id: sel.id });
     } else if (sel?.kind === "container") select({ kind: "container", id: sel.id });
     else if (sel) navigate(to, sel.id);
+    else navigate(to);
   }, [focusAt, !!state.analysis]);
 
   // `codemap open --describe <component>` (Claude's proposal, or just the dialog) opens the Describe dialog.

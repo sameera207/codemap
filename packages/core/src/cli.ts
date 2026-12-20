@@ -3,7 +3,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { changeBrief, changeDoc, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief } from "./brief.js";
+import { containerSkeleton } from "./containers.js";
+import { changeBrief, changeDoc, changeExport, componentBrief, containerBrief, fileBrief, findComponent, findContainer, loadBriefInput, systemBrief } from "./brief.js";
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
 import { createChange, editNote, finishChange, updateChange, writeGrouping, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
@@ -90,6 +91,7 @@ Commands:
   adapters           Show configured adapters and where they resolve
   init               Create .codemap/config.yaml and docs/arch/system.md
   open [id]          Launch the editor for this repo (or bring it forward if it's open), on a container or component
+    --level 2          open on the containers view
     --change <id>      open on a change, with its notes and goals
     --describe <component>
                        open the Describe dialog for a component: group its files into nested
@@ -320,8 +322,15 @@ async function open(args: Args): Promise<number> {
       return 2;
     }
   }
+  // `--level 2`: the containers view.
+  const level = flag(args, "level");
+  if (level !== undefined && level !== "2") {
+    console.error("codemap: --level takes 2 (the containers view); open a component's view with `codemap open <id>`");
+    return 2;
+  }
+  const system = level === "2" && !select && !target;
   // Run from Claude Code with no target: the editor opens on the component that changed last.
-  const fromClaude = !select && !target && !!process.env.CLAUDECODE;
+  const fromClaude = !select && !target && !system && !!process.env.CLAUDECODE;
   if (wait && !changeId) {
     console.error("codemap: --wait needs --change <id> or --describe <component>");
     return 2;
@@ -342,7 +351,7 @@ async function open(args: Args): Promise<number> {
   }
   // An editor already open on this repo picks up a focus request instead of a second window starting.
   if (editorRunning(root)) {
-    writePending(root, EDITOR_FOCUS_FILE, { change: target ?? null, ...(select ? { select } : {}), ...(fromClaude ? { fromClaude } : {}) });
+    writePending(root, EDITOR_FOCUS_FILE, { change: target ?? null, ...(select ? { select } : {}), ...(system ? { level: 2 } : {}), ...(fromClaude ? { fromClaude } : {}) });
     if (!wait) {
       console.log(`brought the editor forward for ${root}${target ? ` on change ${target}` : select ? ` on ${select}` : ""}`);
       return 0;
@@ -356,7 +365,7 @@ async function open(args: Args): Promise<number> {
     );
     return 2;
   }
-  const child = spawn(editor.cmd, [...editor.args, ...(target ? ["--change", target] : []), ...(select ? ["--select", select] : []), ...(fromClaude ? ["--from-claude"] : [])], {
+  const child = spawn(editor.cmd, [...editor.args, ...(target ? ["--change", target] : []), ...(select ? ["--select", select] : []), ...(system ? ["--level", "2"] : []), ...(fromClaude ? ["--from-claude"] : [])], {
     detached: true,
     stdio: "ignore",
   });
@@ -605,9 +614,14 @@ async function brief(args: Args): Promise<number> {
   }
   if (args.flags.has("list")) {
     // A planned component's goal says what work it's for, so a request can be matched to it before any code exists.
+    // Each component's container (C4 level 2), so an index can list components under their containers.
+    const sk = containerSkeleton(input.map);
+    const containerLabel = (id: string) => sk.containers.find((c) => c.id === id)?.label ?? input.map.components.find((b) => b.id === id)?.label ?? id;
     const components = input.map.components.map((b) => ({
       id: b.id,
       label: b.label,
+      ...(sk.containerOf[b.id] ? { container: sk.containerOf[b.id], containerLabel: containerLabel(sk.containerOf[b.id]) } : {}),
+      ...(sk.containers.some((c) => c.id === b.id) ? { isContainer: true } : {}),
       ...(b.status ? { status: b.status } : {}),
       ...(b.status === "planned" && b.goal ? { goal: b.goal } : {}),
       ...(b.goals?.length ? { goals: b.goals } : {}),
@@ -625,17 +639,23 @@ async function brief(args: Args): Promise<number> {
     const hash = ref.lastIndexOf("#");
     const name = hash < 0 ? ref : ref.slice(0, hash);
     const goal = hash < 0 ? undefined : ref.slice(hash + 1);
+    // A container (a virtual container's ID, `codebase:<id>`, `ungrouped:<codebase>` or its name) gets the container
+    // brief; `<container>#<goal>` is still a goal on that component.
+    const container = goal === undefined ? findContainer(input.map, name) : undefined;
     const component = findComponent(input.map, name);
-    if (!component) {
+    if (container && (container.virtual || !component)) {
+      text = containerBrief(input, container.id);
+    } else if (!component) {
       console.error(`codemap: no component ${name}. Components: ${input.map.components.map((b) => b.id).join(", ")}`);
       return 2;
     }
-    try {
-      text = componentBrief(input, component.id, goal);
-    } catch (e) {
-      console.error(`codemap: ${(e as Error).message}`);
-      return 2;
-    }
+    else
+      try {
+        text = componentBrief(input, component.id, goal);
+      } catch (e) {
+        console.error(`codemap: ${(e as Error).message}`);
+        return 2;
+      }
   } else text = systemBrief(input);
   const out = flag(args, "out");
   if (out) {

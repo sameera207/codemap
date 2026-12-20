@@ -6,6 +6,7 @@ import { isCrossCodebaseLine, isPlannedLine } from "./connect.js";
 import { isExternalComponent } from "./codebases.js";
 import { changeDigest, changeGoals, changeLines, findChange, notesMarkdown } from "./change.js";
 import { renderChange } from "./render.js";
+import { containerSkeleton, L2_KINDS, type Container } from "./containers.js";
 import type { ChangeNote, Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
 /**
@@ -102,8 +103,8 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
     );
   }
   const planned = map.components.filter((b) => b.status === "planned");
-  const emit = (parent: string | undefined, depth: number) => {
-    for (const component of map.components.filter((b) => b.parent === parent)) {
+  const emitOne = (component: Component, depth: number) => {
+    {
       const indent = "  ".repeat(depth);
       const files = filesByComponent[component.id]?.length ?? 0;
       const tags = [
@@ -119,10 +120,25 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
       );
       if (component.status === "planned" && component.goal) out.push(`${indent}  goal: ${oneLine(component.goal, MAP_GOAL_CHARS)}`);
       for (const g of component.goals ?? []) out.push(`${indent}  open goal \`${component.id}#${g.id}\`: ${oneLine(g.text, MAP_GOAL_CHARS)}`);
-      emit(component.id, depth + 1);
+      for (const child of map.components.filter((b) => b.parent === component.id)) emitOne(child, depth + 1);
     }
   };
-  emit(undefined, 0);
+  // Once a codebase is carved into containers (C4 level 2), components are listed under their containers.
+  const { containers } = containerSkeleton(map);
+  if (containers.some((c) => c.virtual)) {
+    out.push("Containers (big areas of the system) hold the components; `codemap brief <container>` gives one container's components and the lines in and out of it.", "");
+    const byId = new Map(map.components.map((b) => [b.id, b]));
+    for (const c of containers) {
+      if (c.virtual && !c.ungrouped) {
+        emitOne(byId.get(c.id)!, 0);
+        continue;
+      }
+      if (!c.components.length) continue;
+      out.push(c.ungrouped ? `- **Ungrouped** \`${c.id}\` (top-level components not in a container yet)` : `- **${c.label}** \`${c.id}\` (a codebase that is one container)`);
+      for (const id of c.components) emitOne(byId.get(id)!, 1);
+    }
+    for (const b of map.components.filter((b) => !b.parent && L2_KINDS.includes(b.kind))) emitOne(b, 0);
+  } else for (const b of map.components.filter((b) => !b.parent)) emitOne(b, 0);
   if (planned.length) {
     out.push("", `Planned, not built yet: ${planned.map((b) => `\`${b.id}\``).join(", ")}. Build one with \`/codemap:build <id>\`, or plan it with any other skill using \`codemap brief <id>\`.`);
   }
@@ -138,6 +154,79 @@ export function systemBrief({ map, filesByComponent }: BriefInput): string {
   if (goals.length) {
     out.push("", `Open goals (agreed changes, not built yet): ${goals.join(", ")}. Build one with \`/codemap:build <component>#<goal>\`.`);
   }
+  return out.join("\n") + "\n";
+}
+
+/**
+ * A container by ID or label: a virtual container's component ID, `codebase:<id>`, `ungrouped:<codebase>`, or its
+ * name ("Billing", "Ungrouped" when there's one).
+ */
+export function findContainer(map: CodeMap, ref: string): Container | undefined {
+  const r = ref.trim().toLowerCase();
+  const { containers } = containerSkeleton(map);
+  return containers.find((c) => c.id.toLowerCase() === r) ?? containers.filter((c) => c.label.toLowerCase() === r).at(0);
+}
+
+/**
+ * One container (C4 level 2): where it sits, its components (nested ones indented), and its declared lines to and
+ * from other containers, databases, queues and externals, each with the component lines behind it. Map only, like
+ * the other briefs.
+ */
+export function containerBrief({ map, filesByComponent }: BriefInput, id: string): string {
+  const { containers, containerOf } = containerSkeleton(map);
+  const container = containers.find((c) => c.id === id);
+  if (!container) throw new Error(`no container ${id}`);
+  const byId = new Map(map.components.map((b) => [b.id, b]));
+  const inside = (cid: string) => containerOf[cid] === id && !(L2_KINDS.includes(byId.get(cid)?.kind ?? "module") && !byId.get(cid)?.parent);
+  const members = map.components.filter((b) => inside(b.id) && b.id !== container.id);
+  const files = members.reduce((n, b) => n + (filesByComponent[b.id]?.length ?? 0), 0);
+  const codebase = container.codebase === "." ? map.systemLabel : (map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
+  const home = container.codebase === "." || !!map.codebases.find((c) => c.id === container.codebase)?.home;
+  const nodeLabel = (n: string) => containers.find((c) => c.id === n)?.label ?? byId.get(n)?.label ?? n;
+  const nodeKind = (n: string) => (containers.some((c) => c.id === n) ? "container" : (byId.get(n)?.kind ?? "component"));
+
+  const out = [`# ${container.label} (container)`, ""];
+  out.push(
+    `- Container \`${container.id}\` · ${container.ungrouped ? "the top-level components of" : container.virtual ? "virtual container in" : "the whole of"} **${codebase}** (${home ? "this repo" : "another repo"}) · ${members.length} component${members.length === 1 ? "" : "s"} · ${files} file${files === 1 ? "" : "s"}`,
+  );
+  const self = byId.get(container.id);
+  if (self?.description) out.push(`- ${self.description}`);
+  if (self) out.push(`- Defined in \`${self.file}\``);
+
+  out.push("", "## Components", "");
+  const tops = container.virtual && !container.ungrouped ? map.components.filter((b) => b.parent === container.id) : container.components.map((cid) => byId.get(cid)!);
+  const emit = (b: Component, depth: number) => {
+    const indent = "  ".repeat(depth);
+    const n = filesByComponent[b.id]?.length ?? 0;
+    out.push(`${indent}- **${b.label}** \`${b.id}\`${b.kind !== "module" ? ` (${b.kind})` : ""}${b.status === "planned" ? " (planned)" : ""}${b.description ? `: ${b.description}` : ""} — ${where(b, n, map.components.some((x) => x.parent === b.id))}`);
+    for (const k of map.components.filter((x) => x.parent === b.id)) emit(k, depth + 1);
+  };
+  if (!tops.length) out.push("None yet. Move components in, or create them inside it.");
+  for (const b of tops) emit(b, 0);
+
+  // Declared lines that leave the container, grouped by the L2 node at the other end.
+  const lineText = (l: Line) => `\`${l.from}\` → \`${l.to}\`${l.via ? ` via ${l.via}` : ""}${l.note ? `: ${l.note}` : ""}${isPlannedLine(map, l) ? " (planned)" : ""}`;
+  const section = (title: string, lines: Line[], other: (l: Line) => string, none: string) => {
+    out.push("", title, "");
+    const groups = new Map<string, Line[]>();
+    for (const l of lines) groups.set(other(l), [...(groups.get(other(l)) ?? []), l]);
+    if (!groups.size) out.push(none);
+    for (const [n, ls] of groups) {
+      out.push(`- **${nodeLabel(n)}** \`${n}\` (${nodeKind(n)})`);
+      for (const l of ls) out.push(`  - ${lineText(l)}`);
+    }
+  };
+  const leaving = map.lines.filter((l) => inside(l.from) && containerOf[l.to] && !inside(l.to));
+  const arriving = map.lines.filter((l) => inside(l.to) && containerOf[l.from] && !inside(l.from));
+  section("## Uses (declared lines out)", leaving, (l) => containerOf[l.to], "None declared.");
+  section("## Used by (declared lines in)", arriving, (l) => containerOf[l.from], "No line comes in from outside.");
+
+  out.push("", "## Rules", "");
+  out.push(
+    `- ${RULES_SUMMARY}`,
+    "- A reference from this container into another needs a declared line between the two components. A new line between containers is a decision about the system's big areas: propose it to the engineer.",
+    "- Before working in one of its components, run `codemap brief <component>` for where its code goes, its ports and its own rules.",
+  );
   return out.join("\n") + "\n";
 }
 

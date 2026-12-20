@@ -12,11 +12,32 @@ import { findCli, findRoot, codemap, readInput } from "./codemap-cli.mjs";
 
 const MAX_LISTED = 10;
 
+// Core prefixes a finding that crosses two virtual containers with "<From> reaches into <To>: ".
+const CROSSING = /^(.+?) reaches into (.+?): /;
+
+/**
+ * Errors as a list. Crossings between virtual containers come first, one line per container pair (the L2 decision:
+ * a line between areas of the system, or code in the wrong area), then each finding's component-level detail.
+ */
 function report(findings) {
   const errors = findings.filter((f) => f.severity === "error");
-  const lines = errors.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${f.message}`);
-  if (errors.length > MAX_LISTED) lines.push(`- … and ${errors.length - MAX_LISTED} more (run \`codemap check\`)`);
-  return lines.join("\n");
+  const out = [];
+  const pairs = new Map();
+  for (const f of errors) {
+    const m = f.fromContainer && f.toContainer ? CROSSING.exec(f.message) : null;
+    if (!m) continue;
+    const key = `${m[1]}\u0000${m[2]}`;
+    pairs.set(key, { from: m[1], to: m[2], count: (pairs.get(key)?.count ?? 0) + 1 });
+  }
+  if (pairs.size) {
+    out.push("Container boundaries crossed (areas of the system; a new line between containers is the engineer's call):");
+    for (const p of pairs.values()) out.push(`- ${p.from} reaches into ${p.to} (${p.count} finding${p.count === 1 ? "" : "s"})`);
+    out.push("", "Details:");
+  }
+  const ordered = [...errors.filter((f) => f.fromContainer && f.toContainer), ...errors.filter((f) => !(f.fromContainer && f.toContainer))];
+  out.push(...ordered.slice(0, MAX_LISTED).map((f) => `- [${f.check}] ${pairs.size ? f.message.replace(CROSSING, "") : f.message}`));
+  if (errors.length > MAX_LISTED) out.push(`- … and ${errors.length - MAX_LISTED} more (run \`codemap check\`)`);
+  return out.join("\n");
 }
 
 const GUIDANCE =

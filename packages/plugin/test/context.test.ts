@@ -219,6 +219,18 @@ describe("matching", () => {
     expect(briefsInCommand("codemap brief orders && ~/.codemap/bin/codemap brief billing/xero-adaptor")).toEqual(["orders", "billing/xero-adaptor"]);
     expect(briefsInCommand("codemap brief --file src/x.ts; codemap brief --list")).toEqual([]);
   });
+  it("lists components under their containers once the system is carved", () => {
+    const text = sessionIndex([
+      { id: "commerce", label: "Commerce", container: "commerce", containerLabel: "Commerce", isContainer: true },
+      { id: "commerce/orders", label: "Orders", container: "commerce", containerLabel: "Commerce" },
+      { id: "legacy", label: "Legacy", container: "ungrouped:.", containerLabel: "Ungrouped" },
+      { id: "stripe", label: "Stripe", container: "stripe", containerLabel: "Stripe" },
+    ]);
+    expect(text).toContain("divided into containers (big areas of the system), each holding components: Commerce `commerce`: `commerce/orders`; Ungrouped `ungrouped:.`: `legacy`; beside them: `stripe`.");
+    expect(text).toContain("`codemap brief <container>`");
+    // Not carved: the flat list, as before.
+    expect(sessionIndex([{ id: "orders", label: "Orders", container: "codebase:.", containerLabel: "Shop" }])).toContain("divided into components: `orders`.");
+  });
   it("indexes planned components with their goals", () => {
     const text = sessionIndex([{ id: "billing", label: "Billing", status: "planned", goal: "Invoice\npaid orders" }, { id: "orders", label: "Orders" }]);
     expect(text).toContain("`billing`: Invoice paid orders.");

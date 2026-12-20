@@ -1,5 +1,5 @@
 export * from "./types.js";
-export { ARCH_MARKER, changeBrief, changeDoc, changeExport, componentBrief, fileBrief, findComponent, loadBriefInput, systemBrief, type BriefInput, type ChangeDocOptions, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
+export { ARCH_MARKER, changeBrief, changeDoc, changeExport, componentBrief, containerBrief, fileBrief, findComponent, findContainer, loadBriefInput, systemBrief, type BriefInput, type ChangeDocOptions, type ChangeExport, type ChangeLink, type ChangeGoalExport, type FileBrief } from "./brief.js";
 export { changeDigest, changeGoals, changeLines, designSnapshot, designSummary, findChange, notesMarkdown, type ChangeGoal, type DesignEnd, type DesignSnapshot } from "./change.js";
 export { checkConnect, connectComponents, connectProblem, disconnectComponents, isCrossCodebaseLine, isDrawnLine, isPlannedLine, setLineNote, type LineRef } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, isExternalComponent, normalizeRepoUrl, readLocalPaths, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";

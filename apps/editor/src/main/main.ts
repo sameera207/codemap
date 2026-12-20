@@ -124,6 +124,8 @@ function lastChangedFile(root: string): string | undefined {
 interface FocusRequest {
   change?: string | null;
   select?: string;
+  /** 2: the containers view (`codemap open --level 2`). */
+  level?: 2;
   fromClaude?: boolean;
 }
 
@@ -131,7 +133,7 @@ interface FocusRequest {
 function focusOn(req: FocusRequest): void {
   if (!state) return;
   const file = req.fromClaude && !req.change && !req.select ? lastChangedFile(state.root) : undefined;
-  state = { ...state, focus: { change: req.change ?? undefined, select: req.select, file, at: Date.now() } };
+  state = { ...state, focus: { change: req.change ?? undefined, select: req.select, file, ...(req.level === 2 ? { level: 2 as const } : {}), at: Date.now() } };
   send();
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
@@ -452,7 +454,8 @@ async function createWindow(): Promise<void> {
   const change = valueArg("change");
   const select = valueArg("select");
   const fromClaude = process.argv.includes("--from-claude");
-  if (change || select || fromClaude) focusOn({ change, select, fromClaude });
+  const level = valueArg("level") === "2" ? (2 as const) : undefined;
+  if (change || select || fromClaude || level) focusOn({ change, select, fromClaude, level });
 }
 
 ipcMain.on("codemap:ready", send);

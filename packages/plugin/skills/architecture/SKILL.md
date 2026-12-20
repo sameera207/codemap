@@ -23,6 +23,7 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
 - **Container** (`container: true` on a top-level module): a big area of the system (C4 level 2), carved
   inside a codebase; a codebase without any is one container. Its components nest inside it. A reference
   between two containers is reported as "Admin reaches into Billing" before the component detail.
+  `codemap brief <container>` gives a container's components and the lines in and out of it.
 - **Here be dragons** (`dragons: true`): risky, not yet understood. Move carefully, and ask
   before restructuring.
 - **Planned component** (`status: planned` + `goal`): agreed in the map but not built yet. The `goal`

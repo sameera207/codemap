@@ -344,7 +344,10 @@ covers: []          # usually none: its code is in the components nested in it
   every container go in an automatic **Ungrouped** box, so carving can be gradual.
 - Top-level databases, queues and externals are drawn at L2 beside the containers.
 - References between two virtual containers are boundary findings like any other; the message names the
-  containers first ("Admin reaches into Billing: …"), then the component detail.
+  containers first ("Admin reaches into Billing: …"), then the component detail. The plugin's Stop and
+  PostToolUse hooks list the container pairs crossed first, then each finding.
+- Briefs know containers: the session-start index and `codemap brief` list components under their
+  containers once a codebase is carved, and `codemap brief <container>` briefs one container.
 - Carving is by hand for now: `+ New container` in the editor, or `container: true`, then move components
   in (drag in the sidebar, or `moveComponent`).
 
@@ -594,7 +597,9 @@ breaking-change classifier, interface generators. Imported by both plugin and ed
 Commands:
 ```
 codemap init              # detect adapters, create .codemap/, bootstrap components for an existing repo
-codemap open [id]         # the editor, on a container (L2) or component (L3), or a change
+codemap open [id]         # the editor, on a container (L2) or component (L3), or a change; --level 2 for the containers view
+codemap brief [<id>]      # the map grouped by container, or one component's brief; a container's ID or name
+                          # gives its components and its declared lines in and out, by the container at the other end
 codemap check             # checks
 codemap render            # regenerate all Mermaid blocks + generated interface files
 codemap diff [ref]        # semantic map diff vs a git ref

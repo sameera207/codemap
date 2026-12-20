@@ -154,6 +154,7 @@ describe("views with virtual containers", () => {
     expect(openTarget(a, { file: "src/payments/charge.ts" })).toEqual({ view: { level: 3, focus: "commerce/payments" }, select: { kind: "component", id: "commerce/payments/refunds" } });
     expect(openTarget(a, { file: "src/orders/checkout.ts" })).toEqual({ view: { level: 3, focus: "commerce" }, select: { kind: "component", id: "commerce/orders" } });
     expect(openTarget(a, { select: "gone" })).toBeUndefined();
+    expect(openTarget(a, { level: 2 })).toEqual({ view: { level: 2 } });
     expect(openTarget(a, { change: "gone" })).toBeUndefined();
   });
 

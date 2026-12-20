@@ -12,6 +12,8 @@ import { createComponent, moveComponent, updateComponent } from "../src/edit.js"
 import { loadMap } from "../src/map.js";
 import { splitFrontmatter } from "../src/markdown.js";
 import { renderInside, renderSystem, renderSystemInsides } from "../src/render.js";
+import { containerBrief, findContainer, loadBriefInput, systemBrief } from "../src/brief.js";
+import { execFileSync, spawnSync } from "node:child_process";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
@@ -161,5 +163,35 @@ describe("virtual containers on a copy of fixtures/node-sample", () => {
     expect(l3).toContain('stripe[("Stripe ↗")]');
     expect(l3).toContain("commerce_payments -->|PaymentGateway| stripe");
     expect(l3).toMatch(/class .*codebase_billing.* ghost/);
+  });
+
+  it("briefs a container: its components, and its declared lines out and in, by the container at the other end", () => {
+    const input = loadBriefInput(root);
+    expect(findContainer(input.map, "Commerce")?.id).toBe("commerce");
+    expect(findContainer(input.map, "ungrouped")?.id).toBe("ungrouped:.");
+    expect(findContainer(input.map, "codebase:billing")?.label).toBe("Billing service");
+    const text = containerBrief(input, "commerce");
+    expect(text).toContain("# Commerce (container)");
+    expect(text).toContain("virtual container in **Node Sample** (this repo) · 2 components");
+    expect(text).toMatch(/## Components\n\n- \*\*Orders\*\* `commerce\/orders` — `src\/orders\/\*\*` \(\d+ files?\)/);
+    expect(text).toContain("- **Billing service** `codebase:billing` (container)\n  - `commerce/orders` → `invoices`: Orders posts paid orders to Billing");
+    expect(text).toContain("- **Stripe** `stripe` (external)\n  - `commerce/payments` → `stripe` via PaymentGateway");
+    expect(containerBrief(input, "codebase:billing")).toContain("## Used by (declared lines in)\n\n- **Commerce** `commerce` (container)");
+  });
+
+  it("lists components under their containers in the system brief and the list, and routes `brief <container>`", () => {
+    const text = systemBrief(loadBriefInput(root));
+    expect(text).toContain("`codemap brief <container>`");
+    expect(text).toMatch(/- \*\*Commerce\*\* `commerce`[\s\S]*\n  - \*\*Orders\*\* `commerce\/orders`/);
+    expect(text).toContain("- **Ungrouped** `ungrouped:.` (top-level components not in a container yet)\n  - **Legacy** `legacy`");
+    const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+    const list = JSON.parse(execFileSync(process.execPath, [cli, "brief", "--list", "--format", "json"], { cwd: root, encoding: "utf8" }));
+    expect(list.find((b: { id: string }) => b.id === "commerce")).toMatchObject({ container: "commerce", isContainer: true });
+    expect(list.find((b: { id: string }) => b.id === "legacy")).toMatchObject({ container: "ungrouped:.", containerLabel: "Ungrouped" });
+    expect(execFileSync(process.execPath, [cli, "brief", "Ungrouped"], { cwd: root, encoding: "utf8" })).toContain("# Ungrouped (container)");
+    expect(execFileSync(process.execPath, [cli, "brief", "commerce/orders"], { cwd: root, encoding: "utf8" })).toContain("# Orders");
+    const bad = spawnSync(process.execPath, [cli, "open", "--level", "3"], { cwd: root, encoding: "utf8" });
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("--level takes 2");
   });
 });

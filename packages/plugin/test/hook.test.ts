@@ -83,5 +83,24 @@ describe("stop hook: verify where changes landed", () => {
     expect(out.reason).toContain("- **Orders** `orders`: `src/orders/**`");
     expect(out.reason).not.toContain("checks failed");
   });
-});
 
+  it("reports a crossing between two virtual containers first, then the component detail", () => {
+    // Carve Commerce around orders; notifications stays in Ungrouped, and orders already reaches into it.
+    const core = fileURLToPath(new URL("../../core/dist/index.js", import.meta.url));
+    const carve = `import { createComponent, moveComponent } from ${JSON.stringify(core)};
+      createComponent(process.cwd(), { id: "commerce", label: "Commerce", container: true });
+      moveComponent(process.cwd(), "orders", "commerce");`;
+    execFileSync(process.execPath, ["--input-type=module", "-e", carve], { cwd: repo });
+    execFileSync(process.execPath, [cli, "render"], { cwd: repo, stdio: "ignore" });
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "carve");
+    appendFileSync(join(repo, "src/orders/checkout.ts"), "\nexport const y = 1;\n");
+    const out = stop();
+    expect(out?.decision).toBe("block");
+    expect(out.reason).toContain("Container boundaries crossed");
+    expect(out.reason).toContain("- Commerce reaches into Ungrouped (1 finding)");
+    // The detail follows, without the container prefix repeated.
+    expect(out.reason).toMatch(/Details:\n- \[boundary\] src\/orders\/checkout\.ts:2 references src\/notifications\/email\.ts/);
+    expect(out.reason.indexOf("Container boundaries crossed")).toBeLessThan(out.reason.indexOf("[boundary]"));
+  });
+});

@@ -7,7 +7,8 @@ allowed-tools: ["Bash"]
 Launch the Codemap editor for this repo by running `codemap open $ARGUMENTS`. With an ID it opens at the
 right level: a container at L2 (the containers view) with it selected, a component at L3 inside its container,
 a change where its first goal is, with the change selected (its notes, goals and design). With no ID, run from
-here it opens on the component that changed last; otherwise where the engineer left off. Use
+here it opens on the component that changed last; otherwise where the engineer left off. `codemap open --level 2`
+opens on the containers view. Use
 `~/.codemap/bin/codemap` if `codemap` is not on PATH. If an editor is already open on this repo, it's
 brought forward instead of a second one starting. (`--wait` is for Claude's design review loop: it
 keeps running until the engineer clicks Done or closes the editor; if it's stopped first, the engineer

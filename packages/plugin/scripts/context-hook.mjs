@@ -88,8 +88,26 @@ export function sessionIndex(components, changes = []) {
   const plannedList = planned.slice(0, MAX_GOALS).map(goal).join("; ") + (planned.length > MAX_GOALS ? `; … ${planned.length - MAX_GOALS} more` : "");
   const open = components.flatMap((b) => (b.goals ?? []).map((g) => `\`${b.id}#${g.id}\`: ${oneLine(g.text, MAX_GOAL_CHARS)}`));
   const openList = open.slice(0, MAX_GOALS).join("; ") + (open.length > MAX_GOALS ? `; … ${open.length - MAX_GOALS} more` : "");
+  // Once the system is carved into containers (big areas, C4 level 2), components are listed under them.
+  const carved = components.some((b) => b.isContainer && b.container === b.id);
+  const grouped = () => {
+    const groups = new Map();
+    for (const b of components) {
+      const key = b.container ?? b.id;
+      if (b.id === key) continue;
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    }
+    const label = (key) => components.find((b) => b.container === key)?.containerLabel ?? key;
+    const alone = components.filter((b) => (b.container ?? b.id) === b.id && !b.isContainer);
+    return (
+      `Codemap architecture map: this repo's code is divided into containers (big areas of the system), each holding components: ` +
+      [...groups].map(([key, bs]) => `${label(key)} \`${key}\`: ${bs.map(name).join(", ")}`).join("; ") +
+      (alone.length ? `; beside them: ${alone.map(name).join(", ")}` : "") +
+      ". `codemap brief <container>` gives a container's components and the lines in and out of it."
+    );
+  };
   return [
-    `Codemap architecture map: this repo's code is divided into components: ${components.map(name).join(", ")}.`,
+    carved ? grouped() : `Codemap architecture map: this repo's code is divided into components: ${components.map(name).join(", ")}.`,
     planned.length
       ? `Planned, not built yet (agreed, no code yet): ${plannedList}. If a request adds what a planned component's goal describes, ` +
         "build it in that component (`/codemap:build <component>`), not somewhere else."
