@@ -2,7 +2,7 @@ import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line, Layout, Position } from "@codemap/core";
 import type { EditorState } from "../shared/state";
-import { viewComponents, viewKey, type View } from "./views";
+import { containerById, ghostFor, ghostKind, isInside, nodeLabel, viewContainer, viewKey, viewRoots, type View } from "./views";
 
 /** Positions saved for one view, over any from an older flat layout file (same rule as core's `viewPositions`). */
 function viewPositions(layout: Layout, view: string): Record<string, Position> {
@@ -45,7 +45,40 @@ export interface ComponentNodeData extends Record<string, unknown> {
   usedBy?: string[];
   /** Files in the Live changes list that it (or a component inside it) owns, and when the latest changed. */
   changed?: { count: number; at: number };
+  /** How many components are nested directly inside it (the `▸ n` badge); 0 for none. */
+  nested: number;
+  /** Its nested components are shown inside it (peek). */
+  peeked: boolean;
 }
+
+/** The band an L3 view draws round its components: the container (or component) whose inside this is. */
+export interface BandNodeData extends Record<string, unknown> {
+  label: string;
+  /** `virtual container in`, `codebase`, `component in` …: what the boundary is, before the badge. */
+  what: string;
+  /** The codebase or container named after `what`. */
+  where?: string;
+  virtual: boolean;
+  ungrouped: boolean;
+  /** Codebase colour for a deployed container's solid band. */
+  color?: string;
+}
+
+/** A neighbour outside the view: a container or L2 node (or sibling component) with lines into or out of it. */
+export interface GhostNodeData extends Record<string, unknown> {
+  /** The container or component ID it stands for. */
+  target: string;
+  label: string;
+  /** `container`, `database`, `component` …, shown as `container ↗`. */
+  kind: string;
+  side: "left" | "right";
+}
+
+export type CanvasNode = Node<ComponentNodeData, "component"> | Node<BandNodeData, "band"> | Node<GhostNodeData, "ghost">;
+
+export const BAND_ID = "band";
+export const ghostId = (target: string) => `ghost:${target}`;
+export const isGhostId = (id: string) => id.startsWith("ghost:");
 
 export interface LineEdgeData extends Record<string, unknown> {
   from: string;
@@ -240,23 +273,87 @@ function autoLayout(components: Component[], links: { from: string; to: string }
   return pos;
 }
 
+/** Room round a view's boxes inside its band, and the band's header row. */
+const BAND_PAD = 32;
+const BAND_HEADER = 32;
+const GHOST_W = 200;
+const GHOST_H = 72;
+const GHOST_GAP = 80;
+const GHOST_STACK = 24;
+
 /**
- * The canvas for one view. At L3 that's the components inside the focus (its roots drawn at the top, their nested
- * components inside them); lines with an end outside the view are left out.
+ * Where the band and the ghosts go, round the view's top-level boxes: the band frames them; callers stack on its
+ * left, callees on its right. Recomputed when a box is dragged.
  */
-export function buildGraph(state: EditorState, opts: GraphOptions = { showLibraryUse: false }, view?: View): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
+export function frameLayout(rects: { x: number; y: number; w: number; h: number }[], ghosts: { id: string; side: "left" | "right" }[]) {
+  const box = rects.length
+    ? {
+        x: Math.min(...rects.map((r) => r.x)),
+        y: Math.min(...rects.map((r) => r.y)),
+        r: Math.max(...rects.map((r) => r.x + r.w)),
+        b: Math.max(...rects.map((r) => r.y + r.h)),
+      }
+    : { x: 0, y: 0, r: LEAF_W, b: 76 };
+  const band = { x: box.x - BAND_PAD, y: box.y - BAND_PAD - BAND_HEADER, w: box.r - box.x + BAND_PAD * 2, h: box.b - box.y + BAND_PAD * 2 + BAND_HEADER };
+  const at = new Map<string, { x: number; y: number }>();
+  for (const side of ["left", "right"] as const) {
+    const column = ghosts.filter((g) => g.side === side);
+    const height = column.length * GHOST_H + Math.max(0, column.length - 1) * GHOST_STACK;
+    const top = band.y + band.h / 2 - height / 2;
+    column.forEach((g, i) => at.set(g.id, { x: side === "left" ? band.x - GHOST_GAP - GHOST_W : band.x + band.w + GHOST_GAP, y: top + i * (GHOST_H + GHOST_STACK) }));
+  }
+  return { band, ghosts: at };
+}
+
+/**
+ * The canvas for one view. At L3: the view's top-level boxes inside a band naming its container, nested components
+ * collapsed behind a `▸ n` badge unless peeked, and the neighbours it has lines with drawn outside the band as
+ * ghosts (callers left, callees right). Every line is drawn between the boxes that stand for its two ends.
+ */
+export function buildGraph(
+  state: EditorState,
+  opts: GraphOptions = { showLibraryUse: false },
+  view?: View,
+  peeked: ReadonlySet<string> = new Set(),
+): { nodes: CanvasNode[]; edges: Edge<LineEdgeData>[] } {
   const a = state.analysis as Analysis;
   const all = a.map.components;
+  const focus = view?.level === 3 ? view.focus : undefined;
+  const roots = new Set(focus ? viewRoots(a, focus) : all.filter((b) => !b.parent).map((b) => b.id));
+  // A box is drawn when it's a root, or sits inside a drawn, peeked box (every component, when there's no view).
+  const drawn = new Set<string>();
+  for (const b of [...all].sort((x, y) => x.id.split("/").length - y.id.split("/").length)) {
+    if (roots.has(b.id) || (b.parent && drawn.has(b.parent) && (!focus || peeked.has(b.parent)))) drawn.add(b.id);
+  }
   // A view's roots are drawn as if top-level, so they lose their parent on this canvas.
-  const scoped = view?.level === 3 ? viewComponents(a, view.focus) : view ? [] : all;
-  const inView = new Set(scoped.map((b) => b.id));
-  const components = scoped.map((b) => (b.parent && !inView.has(b.parent) ? { ...b, parent: undefined } : b));
-  const lines = a.map.lines.filter((l) => inView.has(l.from) && inView.has(l.to));
-  const observed = a.observed.filter((o) => inView.has(o.from) && inView.has(o.to));
+  const components = all.filter((b) => drawn.has(b.id)).map((b) => (roots.has(b.id) && b.parent ? { ...b, parent: undefined } : b));
   const byId = new Map(components.map((b) => [b.id, b]));
   const parents = new Set(components.map((b) => b.parent).filter(Boolean));
+  const nestedCount = (id: string) => all.filter((b) => b.parent === id).length;
 
-  const pos = autoLayout(components, [...lines, ...observed]);
+  // The box that stands for a component on this canvas: its nearest drawn ancestor, or the ghost for it outside.
+  const boxFor = (id: string): string | undefined => {
+    if (!focus || isInside(a, focus, id)) {
+      for (let x: string | undefined = id; x; x = all.find((b) => b.id === x)?.parent) if (drawn.has(x)) return x;
+      return undefined;
+    }
+    const g = ghostFor(a, focus, id);
+    return g ? ghostId(g) : undefined;
+  };
+  const ends = (l: { from: string; to: string }) => {
+    const source = boxFor(l.from);
+    const target = boxFor(l.to);
+    // A line inside one box, or between two neighbours, isn't drawn here.
+    if (!source || !target || source === target || (isGhostId(source) && isGhostId(target))) return undefined;
+    return { source, target };
+  };
+
+  const lines = a.map.lines.filter((l) => ends(l));
+  const observed = a.observed.filter((o) => ends(o));
+  const pos = autoLayout(
+    components,
+    [...lines, ...observed].map((l) => ({ from: boxFor(l.from)!, to: boxFor(l.to)! })).filter((l) => !isGhostId(l.from) && !isGhostId(l.to)),
+  );
   // Saved positions (the view's top-level boxes) win over auto-layout.
   for (const [id, p] of Object.entries(viewPositions(state.layout, view ? viewKey(view) : "system"))) {
     const cur = pos.get(id);
@@ -271,9 +368,9 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
   };
   // Parents must come before their children for React Flow sub-flows.
   const depth = (b: Component) => b.id.split("/").length;
-  const nodes: Node<ComponentNodeData>[] = [...components]
+  const nodes: CanvasNode[] = [...components]
     .sort((x, y) => depth(x) - depth(y))
-    .map((component) => {
+    .map((component): CanvasNode => {
       const p = pos.get(component.id)!;
       const group = parents.has(component.id);
       const offset = component.parent ? { x: PAD, y: GROUP_HEADER } : { x: 0, y: 0 };
@@ -290,6 +387,8 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
           errors: count(component.id, "error"),
           warnings: count(component.id, "warning"),
           group,
+          nested: nestedCount(component.id),
+          peeked: group,
           external: isExternal(a.map.codebases, component),
           ...(component.kind === "library" ? { usedBy: usedBy(component.id) } : {}),
           ...changed(component.id),
@@ -305,12 +404,15 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
   // Thickness hints at weight without drowning the map: 1.5px to 3px.
   const width = (n: number) => 1.5 + Math.min(1.5, Math.log2(1 + n) / 2);
   const route = { type: "smoothstep", pathOptions: { borderRadius: 14, offset: 16 } } as const;
+  // A line keeps its port handle only when it's drawn on the component that has the port.
+  const handle = (box: string, id: string, via: string | undefined, side: "source" | "target") =>
+    box === id && byId.has(id) ? handles(byId.get(id)!, via, side) : side === "source" ? "out" : "in";
 
   for (const l of lines) {
-    if (!byId.has(l.to)) continue;
-    const behind = observed.filter((o) => covers(l, o));
+    const { source, target } = ends(l)!;
+    const behind = a.observed.filter((o) => covers(l, o));
     const n = behind.reduce((s, o) => s + o.count, 0);
-    const status: LineStatus = n ? "present" : isPlanned(components, l) ? "planned" : isCross(components, a.map.codebases, l) ? "cross" : "declared";
+    const status: LineStatus = n ? "present" : isPlanned(all, l) ? "planned" : isCross(all, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
     const typeOnly = isTypeOnly(behind);
     const label = name;
@@ -318,10 +420,10 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
     edges.push({
       ...route,
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,
-      source: l.from,
-      target: l.to,
-      sourceHandle: handles(byId.get(l.from)!, l.via, "source"),
-      targetHandle: handles(byId.get(l.to)!, l.via, "target"),
+      source,
+      target,
+      sourceHandle: handle(source, l.from, l.via, "source"),
+      targetHandle: handle(target, l.to, l.via, "target"),
       label,
       className: `line line-${status}${typeOnly ? " line-types" : ""}`,
       style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
@@ -334,13 +436,14 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
     if (a.map.lines.some((l) => covers(l, o))) continue;
     const status: LineStatus = o.declared ? "uses" : "violation";
     if (status === "uses" && !opts.showLibraryUse) continue;
+    const { source, target } = ends(o)!;
     const typeOnly = isTypeOnly([o]);
     const label = status === "violation" ? `${o.count} undeclared` : undefined;
     edges.push({
       ...route,
       id: `observed:${o.from}->${o.to}`,
-      source: o.from,
-      target: o.to,
+      source,
+      target,
       sourceHandle: "out",
       targetHandle: "in",
       label,
@@ -351,5 +454,59 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
       data: { from: o.from, to: o.to, status, count: o.count, observed: [o], typeOnly, label, focusLabel: label ?? String(o.count) },
     });
   }
-  return { nodes, edges };
+
+  if (!focus) return { nodes, edges };
+
+  // Ghosts: callers (lines into the view) on the left, callees on the right. A neighbour lines go both ways with
+  // sits on the side carrying more references; a tie counts it as a callee.
+  const ghostIds = [...new Set(edges.flatMap((e) => [e.source, e.target]).filter(isGhostId))].sort();
+  const weight = (es: Edge<LineEdgeData>[]) => es.reduce((n, e) => n + Math.max(1, e.data!.count), 0);
+  const ghosts = ghostIds.map((id) => ({
+    id,
+    side: weight(edges.filter((e) => e.source === id)) > weight(edges.filter((e) => e.target === id)) ? ("left" as const) : ("right" as const),
+  }));
+  const rootRects = [...roots].filter((id) => pos.has(id)).map((id) => pos.get(id)!);
+  const frame = frameLayout(rootRects, ghosts);
+  const band: CanvasNode = {
+    id: BAND_ID,
+    type: "band",
+    position: { x: frame.band.x, y: frame.band.y },
+    style: { width: frame.band.w, height: frame.band.h },
+    zIndex: -1,
+    selectable: false,
+    draggable: false,
+    focusable: false,
+    data: bandData(a, focus),
+  };
+  const ghostNodes = ghosts.map(({ id, side }): CanvasNode => {
+    const target = id.slice("ghost:".length);
+    return {
+      id,
+      type: "ghost",
+      position: frame.ghosts.get(id)!,
+      style: { width: GHOST_W, height: GHOST_H },
+      draggable: false,
+      data: { target, label: nodeLabel(a, target), kind: ghostKind(a, target), side },
+    };
+  });
+  return { nodes: [band, ...nodes, ...ghostNodes], edges };
+}
+
+/** The codebase's display name, for band headers. */
+function codebaseName(a: Analysis, codebase: string): string {
+  return codebase === "." ? a.map.systemLabel : (a.map.codebases.find((c) => c.id === codebase)?.name ?? codebase);
+}
+
+/** What the band says: `Billing  virtual container in [monolith]`, `Shop  codebase`, `Invoicing  component in [Billing]`. */
+export function bandData(a: Analysis, focus: string): BandNodeData {
+  const container = containerById(a, focus);
+  if (container) {
+    const color = container.virtual ? undefined : codebaseColor(a.map.codebases, container.codebase);
+    if (container.ungrouped) return { label: "Ungrouped", what: "not in a container, in", where: codebaseName(a, container.codebase), virtual: true, ungrouped: true };
+    if (container.virtual) return { label: container.label, what: "virtual container in", where: codebaseName(a, container.codebase), virtual: true, ungrouped: false };
+    return { label: container.label, what: container.codebase === "." || a.map.codebases.find((c) => c.id === container.codebase)?.home ? "this repo" : "codebase", virtual: false, ungrouped: false, ...(color ? { color } : {}) };
+  }
+  const c = a.map.components.find((b) => b.id === focus);
+  const vc = viewContainer(a, focus);
+  return { label: c?.label ?? focus, what: "component in", where: vc ? nodeLabel(a, vc) : undefined, virtual: !!(vc && containerById(a, vc)?.virtual), ungrouped: false };
 }

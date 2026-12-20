@@ -18,6 +18,8 @@
   --canvas: #fbfaf7;
   --dot: #d8d3c6;
   --level-chip-bg: color-mix(in srgb, var(--accent) 10%, transparent);
+  --band-fill: color-mix(in srgb, var(--panel-2) 55%, transparent);
+  --ghost-border: #c9c4b8;
   color-scheme: light;
 }
 
@@ -41,6 +43,8 @@
     --line-planned: #a596f2;
     --canvas: #171a1f;
     --dot: #2a2f38;
+    --band-fill: color-mix(in srgb, var(--panel-2) 70%, transparent);
+    --ghost-border: #3a414d;
     color-scheme: dark;
   }
 }
@@ -1902,4 +1906,111 @@ ul.adapters {
   border-radius: 2px;
   margin-right: 8px;
   vertical-align: -1px;
+}
+
+/* L3 framing: the container band, neighbour ghosts, nested-count badge and peek. */
+.band {
+  height: 100%;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line-declared);
+  background: var(--band-fill);
+  pointer-events: none;
+}
+.band-deployed {
+  border-style: solid;
+  border-color: var(--codebase, var(--muted));
+}
+.band-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+}
+.band-label {
+  font-weight: 600;
+}
+.band-ungrouped .band-label {
+  color: var(--muted);
+  font-style: italic;
+}
+.band-what {
+  color: var(--muted);
+  font-size: 11px;
+}
+.ghost {
+  position: relative;
+  height: 100%;
+  border: 1.5px dashed var(--ghost-border);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.ghost.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.ghost-label {
+  color: var(--muted);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ghost-meta {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.nested-badge {
+  background: var(--muted);
+  color: var(--panel);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.peek {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  width: 16px;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+.peek-open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek {
+    transition: none;
+  }
+}
+.inspector-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.plain-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.plain-list li {
+  padding: 3px 0;
+}
+.status-declared,
+.status-cross-codebase {
+  color: var(--muted);
+}
+/* The band names a codebase or container that may have no colour (this repo, unlisted): a neutral chip then. */
+.band-where {
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
 }

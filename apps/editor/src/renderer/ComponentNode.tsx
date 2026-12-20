@@ -1,4 +1,6 @@
 import type React from "react";
+import { useContext } from "react";
+import { PeekContext } from "./FrameNodes";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
 import { descriptionTop, SIDES, type ComponentNodeData } from "./graph";
 
@@ -20,7 +22,8 @@ const PULSE_MS = 15_000;
 const PORT_ROW = 20;
 
 export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeData>>) {
-  const { component, files, errors, warnings, group, codebase, external, usedBy, changed } = data;
+  const { component, files, errors, warnings, group, codebase, external, usedBy, changed, nested, peeked } = data;
+  const peek = useContext(PeekContext);
   const inbound = component.ports.filter((p) => p.direction === "inbound");
   const outbound = component.ports.filter((p) => p.direction === "outbound");
   const planned = component.status === "planned";
@@ -39,9 +42,29 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
         <Handle key={`out-${s}`} type="source" position={POSITION[s]} id={`out-${s}`} className="handle-anchor" isConnectable={false} />
       ))}
       <div className="component-head">
+        {nested > 0 && (
+          <button
+            className={`peek nodrag${peeked ? " peek-open" : ""}`}
+            title={peeked ? "Hide nested components (Space)" : "Peek inside (Space); double-click to open"}
+            aria-label={peeked ? "Hide nested components" : "Peek inside"}
+            aria-expanded={peeked}
+            onClick={(e) => {
+              e.stopPropagation();
+              peek(component.id);
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            ›
+          </button>
+        )}
         <span className="component-label" title={component.description}>
           {component.label}
         </span>
+        {nested > 0 && !peeked && (
+          <span className="nested-badge" title={`${nested} nested component${nested === 1 ? "" : "s"}: double-click to open`}>
+            ▸ {nested}
+          </span>
+        )}
         {codebase && (
           <span className="codebase-badge" title={`Code lives in the ${codebase.name} codebase`}>
             {codebase.name}

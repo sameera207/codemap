@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyze, createComponent, moveComponent, type Analysis } from "@codemap/core";
-import { canDrill, crumbs, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
+import { readLayout } from "@codemap/core";
+import { buildGraph, isGhostId } from "../src/renderer/graph.js";
+import type { EditorState } from "../src/shared/state.js";
+import { canDrill, crumbs, ghostFor, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
@@ -39,7 +42,7 @@ describe("views with virtual containers", () => {
     createComponent(root, { id: "commerce", label: "Commerce", container: true });
     moveComponent(root, "orders", "commerce");
     moveComponent(root, "payments", "commerce");
-    createComponent(root, { id: "commerce/payments/refunds", label: "Refunds" });
+    createComponent(root, { id: "commerce/payments/refunds", label: "Refunds", covers: ["src/payments/**"] });
     a = await analyze(root);
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -71,5 +74,35 @@ describe("views with virtual containers", () => {
     const hits = searchTargets(jumpTargets(a), "ref");
     expect(hits[0]).toMatchObject({ id: "commerce/payments/refunds", where: "Payments", view: { level: 3, focus: "commerce/payments" } });
     expect(searchTargets(jumpTargets(a), "comm")[0]).toMatchObject({ id: "commerce", kind: "container" });
+  });
+
+  it("finds the neighbour drawn for a component outside the view", () => {
+    expect(ghostFor(a, "commerce", "notifications")).toBe("ungrouped:.");
+    expect(ghostFor(a, "commerce", "stripe")).toBe("stripe");
+    expect(ghostFor(a, "commerce", "commerce/payments/refunds")).toBeUndefined();
+    // Drilled into a component: a sibling in the same container is its own neighbour.
+    expect(ghostFor(a, "commerce/payments", "commerce/orders")).toBe("commerce/orders");
+  });
+
+  it("frames an L3 view: a band, callers left and callees right, nested components behind a badge until peeked", () => {
+    const state = { root, analysis: a, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false } as EditorState;
+    const g = buildGraph(state, { showLibraryUse: false }, { level: 3, focus: "commerce" });
+    const ids = g.nodes.map((n) => n.id);
+    expect(ids).toContain("band");
+    expect(ids).not.toContain("commerce/payments/refunds");
+    expect(g.nodes.find((n) => n.id === "commerce/payments")?.data).toMatchObject({ nested: 1, peeked: false });
+    const ghosts = g.nodes.filter((n) => n.type === "ghost").map((n) => [n.id, n.data.side]);
+    // Ungrouped is both: orders reaches into notifications, and shared (a library) reaches into orders. A tie is a callee.
+    expect(Object.fromEntries(ghosts)).toMatchObject({ "ghost:ungrouped:.": "right", "ghost:stripe": "right" });
+    // The line from payments' nested refunds to stripe is drawn from payments, ending on the ghost.
+    const toStripe = g.edges.find((e) => e.target === "ghost:stripe");
+    expect(toStripe).toMatchObject({ source: "commerce/payments", data: { from: "commerce/payments", to: "stripe" } });
+    expect(g.edges.every((e) => !(isGhostId(e.source) && isGhostId(e.target)))).toBe(true);
+
+    const peeked = buildGraph(state, { showLibraryUse: false }, { level: 3, focus: "commerce" }, new Set(["commerce/payments"]));
+    expect(peeked.nodes.find((n) => n.id === "commerce/payments/refunds")).toMatchObject({ parentId: "commerce/payments" });
+    // Ghosts sit outside the band.
+    const band = peeked.nodes.find((n) => n.id === "band")!;
+    for (const n of peeked.nodes.filter((n) => n.type === "ghost")) expect(n.position.x).toBeGreaterThan(band.position.x + (band.style!.width as number));
   });
 });

@@ -169,3 +169,41 @@ export function searchTargets(targets: JumpTarget[], query: string, limit = 12):
   const starts = (t: JumpTarget) => (t.label.toLowerCase().startsWith(words[0]) ? 0 : 1);
   return hits.sort((x, y) => starts(x) - starts(y) || x.label.localeCompare(y.label)).slice(0, limit);
 }
+
+/** The container an L3 view is in: the focus itself, or the container holding the focused component. */
+export function viewContainer(a: Analysis, focus: string): string | undefined {
+  return containerById(a, focus) ? focus : a.containerOf[focus];
+}
+
+/** Whether a component is drawn in an L3 view (as a box, or nested inside one). */
+export function isInside(a: Analysis, focus: string, id: string): boolean {
+  return viewRoots(a, focus).some((r) => within(r, id));
+}
+
+/**
+ * The neighbour (ghost) drawn outside an L3 view for a component outside it: the other end's container, database,
+ * queue or external when that's another L2 node; when it's in the same container (outside a drilled-into component),
+ * the other end's component just below where the two paths split. Undefined for components inside the view.
+ */
+export function ghostFor(a: Analysis, focus: string, id: string): string | undefined {
+  if (isInside(a, focus, id)) return undefined;
+  const theirs = a.containerOf[id];
+  if (!theirs) return undefined;
+  if (theirs !== viewContainer(a, focus)) return theirs;
+  const f = focus.split("/");
+  const p = id.split("/");
+  let i = 0;
+  while (i < f.length && i < p.length - 1 && f[i] === p[i]) i++;
+  return p.slice(0, i + 1).join("/");
+}
+
+/** What a ghost is, for its meta line: a container, or the kind of the component it stands for. */
+export function ghostKind(a: Analysis, id: string): string {
+  if (containerById(a, id)) return "container";
+  return a.map.components.find((c) => c.id === id)?.kind === "module" ? "component" : (a.map.components.find((c) => c.id === id)?.kind ?? "component");
+}
+
+/** A ghost's label: the container's or component's. */
+export function nodeLabel(a: Analysis, id: string): string {
+  return containerById(a, id)?.label ?? a.map.components.find((c) => c.id === id)?.label ?? id;
+}

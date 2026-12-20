@@ -18,6 +18,8 @@ interface Props {
   analysis: Analysis;
   selection: Selection | undefined;
   onSelect(sel: Selection): void;
+  /** Open the L3 view inside a container. */
+  onOpen(id: string): void;
 }
 
 const STATUS_LABEL: Record<LineStatus, string> = {
@@ -989,6 +991,59 @@ function LineNote({
   );
 }
 
+/** A container's summary: what its boundary is, its components and its rolled-up lines. */
+function ContainerInspector({ analysis, id, onSelect, onOpen }: { analysis: Analysis; id: string; onSelect(sel: Selection): void; onOpen(id: string): void }) {
+  const container = analysis.containers.find((c) => c.id === id);
+  if (!container) return <div className="tab-body field-note">No container {id}.</div>;
+  const codebase = container.codebase === "." ? analysis.map.systemLabel : (analysis.map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
+  const description = analysis.map.components.find((c) => c.id === id)?.description;
+  const label = (node: string) => analysis.containers.find((c) => c.id === node)?.label ?? analysis.map.components.find((c) => c.id === node)?.label ?? node;
+  const lines = analysis.containerLines.filter((l) => l.from === id || l.to === id);
+  return (
+    <>
+      <header className="inspector-head">
+        <div className="inspector-title">{container.label}</div>
+        <div className="inspector-sub">{container.ungrouped ? `Not in a container, in ${codebase}` : container.virtual ? `Virtual container in ${codebase}` : `Codebase · ${codebase}`}</div>
+        {description && <div className="inspector-desc">{description}</div>}
+        <div className="inspector-actions">
+          <button className="button" onClick={() => onOpen(id)}>
+            Open components ↵
+          </button>
+        </div>
+      </header>
+      <div className="tab-body">
+        <div className="label">Boundary</div>
+        <div className="field-note">
+          {container.virtual
+            ? "Virtual: a boundary inside the codebase, checked like any component boundary. Deployed with the rest of it."
+            : "Deployed: a codebase of its own. Lines to it from other codebases are drawn by hand."}
+        </div>
+        <div className="label">Components ({container.components.length})</div>
+        <ul className="plain-list">
+          {container.components.map((c) => (
+            <li key={c}>
+              <button className="link" onClick={() => onSelect({ kind: "component", id: c })}>
+                {label(c)}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="label">Lines ({lines.length})</div>
+        <ul className="plain-list">
+          {lines.length === 0 && <li className="empty">None.</li>}
+          {lines.map((l) => (
+            <li key={`${l.from}>${l.to}`}>
+              {l.from === id ? "→ " : "← "}
+              {label(l.from === id ? l.to : l.from)} <span className={`status status-${l.status}`}>{l.status}</span>
+              {l.refs > 0 && <span className="map-path"> · {l.refs} refs</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Selection): void }) {
   const errors = analysis.findings.filter((f) => f.severity === "error");
   const warnings = analysis.findings.filter((f) => f.severity === "warning");
@@ -1316,11 +1371,12 @@ function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analys
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, onOpen, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
+      {selection?.kind === "container" && <ContainerInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} onOpen={onOpen} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (

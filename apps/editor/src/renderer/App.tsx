@@ -14,7 +14,8 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
-import { absoluteRects, buildGraph, changeScope, hasOpenGoals, lineKey, isCross, isPlanned, isWithin, nearestSides, type ComponentNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, hasOpenGoals, isGhostId, lineKey, isCross, isPlanned, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
+import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
@@ -24,7 +25,7 @@ import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
 import { DescribeDialog } from "./DescribeDialog";
 import { Breadcrumb, JumpDialog, LevelChip } from "./Navigation";
-import { canDrill, containerById, parentView, sameView, startView, viewComponents, viewExists, viewKey, viewOf, type View } from "./views";
+import { canDrill, containerById, isInside, parentView, sameView, startView, viewExists, viewKey, viewOf, viewRoots, type View } from "./views";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -33,9 +34,31 @@ declare global {
   }
 }
 
-export type Selection = { kind: "component"; id: string } | { kind: "line"; from: string; to: string } | { kind: "file"; file: string } | { kind: "change"; id: string };
+export type Selection =
+  | { kind: "component"; id: string }
+  | { kind: "container"; id: string }
+  | { kind: "line"; from: string; to: string }
+  | { kind: "file"; file: string }
+  | { kind: "change"; id: string };
 
-const nodeTypes = { component: ComponentNode };
+const nodeTypes = { component: ComponentNode, band: BandNode, ghost: GhostNode };
+
+/** Move the band and the ghosts to frame the view's top-level boxes where they are now (after a drag). */
+function reframe(nodes: CanvasNode[]): CanvasNode[] {
+  const band = nodes.find((n) => n.id === BAND_ID);
+  if (!band) return nodes;
+  const rects = absoluteRects(nodes);
+  const roots = nodes.filter((n) => n.type === "component" && !n.parentId).map((n) => rects.get(n.id)!);
+  const ghosts = nodes.filter((n) => n.type === "ghost").map((n) => ({ id: n.id, side: (n.data as GhostNodeData).side }));
+  const frame = frameLayout(roots, ghosts);
+  return nodes.map((n) =>
+    n.id === BAND_ID
+      ? { ...n, position: { x: frame.band.x, y: frame.band.y }, style: { ...n.style, width: frame.band.w, height: frame.band.h } }
+      : n.type === "ghost"
+        ? { ...n, position: frame.ghosts.get(n.id) ?? n.position }
+        : n,
+  );
+}
 
 /** A drag between two handles: the port comes from a port handle (`port:<name>`), if either end used one. */
 function connectSeed(c: Connection): ConnectSeed {
@@ -98,8 +121,15 @@ function Editor({ state }: { state: EditorState }) {
     void window.codemap.saveView(view);
   }, [viewKey(view), view.level]);
   const [jumping, setJumping] = useState(false);
-  const graph = useMemo(() => buildGraph(state, { showLibraryUse }, view), [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view)]);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node<ComponentNodeData>>(graph.nodes);
+  // Components whose nested components are shown inside them (peek), this session.
+  const [peeked, setPeeked] = useState<ReadonlySet<string>>(() => new Set());
+  const togglePeek = useCallback((id: string) => setPeeked((p) => {
+    const next = new Set(p);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
+  const graph = useMemo(() => buildGraph(state, { showLibraryUse }, view, peeked), [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), peeked]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
   // Lifted so double-clicking a component on the canvas can open the rename form in the inspector.
@@ -186,7 +216,7 @@ function Editor({ state }: { state: EditorState }) {
     if (scope) for (const id of scope.components) ends.add(id);
     // A group stays lit when anything inside it is.
     const lit = (id: string) => [...ends].some((x) => isWithin(id, x) || isWithin(x, id));
-    return nodes.map((n) => (lit(n.id) ? n : { ...n, className: "dimmed" }));
+    return nodes.map((n) => (n.id === BAND_ID || lit(n.id) ? n : { ...n, className: "dimmed" }));
   }, [nodes, shownEdges]);
 
   // Components the user dragged this session keep their spot; the rest follow the fresh auto-layout,
@@ -204,18 +234,18 @@ function Editor({ state }: { state: EditorState }) {
     setNodes((current) => {
       if (changedView) return graph.nodes.map((n) => ({ ...n, selected: n.id === pendingFit.current?.node }));
       const existing = new Map(current.map((n) => [n.id, n]));
-      return graph.nodes.map((n) => {
+      return reframe(graph.nodes.map((n) => {
         const prev = existing.get(n.id);
         if (!prev) return n;
-        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, extent: n.extent, position: dragged.current.has(`${viewKey(view)}\0${n.id}`) ? prev.position : n.position };
-      });
+        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, extent: n.extent, position: dragged.current.has(`${viewKey(view)}\0${n.id}`) ? prev.position : n.position } as CanvasNode;
+      }));
     });
     setEdges(graph.edges);
     const fit = pendingFit.current;
     if (fit) {
       pendingFit.current = undefined;
       // After React Flow has measured the new nodes.
-      requestAnimationFrame(() => void flow.fitView(fit.node ? { nodes: [{ id: fit.node }], duration: 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: 200 }));
+      requestAnimationFrame(() => void flow.fitView(fit.node ? { nodes: [{ id: fit.node }], duration: 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: 200, maxZoom: 1.2 }));
     }
   }, [graph, setNodes, setEdges]);
 
@@ -237,17 +267,22 @@ function Editor({ state }: { state: EditorState }) {
     [view, flow, setNodes, setSelection],
   );
 
-  // A component drawn in another view takes the canvas there first.
+  // A component drawn in another view takes the canvas there first; one nested out of sight here is peeked at.
   const select = useCallback(
     (sel: Selection) => {
       if (sel.kind !== "component") return setSelection(sel);
-      const here = viewComponents(analysis, view.level === 3 ? view.focus : "").some((c) => c.id === sel.id);
+      const here = view.level === 3 && isInside(analysis, view.focus, sel.id);
+      if (here && view.level === 3) {
+        const roots = viewRoots(analysis, view.focus);
+        const ancestors = analysis.map.components.filter((c) => isWithin(c.id, sel.id) && c.id !== sel.id && roots.some((r) => isWithin(r, c.id)));
+        if (ancestors.some((c) => !peeked.has(c.id))) setPeeked((p) => new Set([...p, ...ancestors.map((c) => c.id)]));
+      }
       const there = here ? view : viewOf(analysis, sel.id);
       if (there) navigate(there, sel.id);
       else if (canDrill(analysis, sel.id)) navigate({ level: 3, focus: sel.id });
       else setSelection(sel);
     },
-    [analysis, view, navigate, setSelection],
+    [analysis, view, navigate, setSelection, peeked],
   );
 
   /** Drill into a container or a component with nested components; a leaf is selected instead. */
@@ -275,12 +310,13 @@ function Editor({ state }: { state: EditorState }) {
       else if (component && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(component);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
       else if (e.key === "Delete" && component) setDeleting(component);
+      else if (e.key === " " && component && analysis.map.components.some((c) => c.parent === component)) togglePeek(component);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   const newHere = view.level === 3 && analysis.map.components.some((c) => c.id === view.focus) ? { parent: view.focus } : {};
@@ -326,24 +362,32 @@ function Editor({ state }: { state: EditorState }) {
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
       />
       <main className="canvas">
+        <PeekContext.Provider value={togglePeek}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
-          onNodeMouseEnter={(_, n) => setHovered(n.id)}
+          onNodeMouseEnter={(_, n) => n.type === "component" && setHovered(n.id)}
           onNodeMouseLeave={() => setHovered(undefined)}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={(_, n) => {
+            // A ghost selects what it stands for, here: the inspector shows its summary without leaving the view.
+            if (n.type === "ghost") {
+              const target = (n.data as GhostNodeData).target;
+              const isComponent = analysis.map.components.some((c) => c.id === target);
+              return setSelection(isComponent ? { kind: "component", id: target } : { kind: "container", id: target });
+            }
             if (selection?.kind !== "component" || selection.id !== n.id) setSelection({ kind: "component", id: n.id });
           }}
           onNodeDragStop={(_, n) => {
             dragged.current.add(`${viewKey(view)}\0${n.id}`);
+            setNodes(reframe);
             // The view's top-level boxes keep their place in .codemap/layout.json; nested ones follow auto-layout.
             if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
           }}
           // Double-click drills in; on a component with nothing nested, it selects it.
-          onNodeDoubleClick={(_, n) => drill(n.id)}
+          onNodeDoubleClick={(_, n) => drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
           zoomOnDoubleClick={false}
           onEdgeClick={(_, e) => setSelection({ kind: "line", from: e.data!.from, to: e.data!.to })}
           onPaneClick={(e) => {
@@ -356,6 +400,8 @@ function Editor({ state }: { state: EditorState }) {
           isValidConnection={(c) =>
             !!c.source &&
             !!c.target &&
+            !isGhostId(c.source) &&
+            !isGhostId(c.target) &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source) &&
             (isPlanned(analysis.map.components, { from: c.source, to: c.target }) ||
@@ -366,7 +412,7 @@ function Editor({ state }: { state: EditorState }) {
           deleteKeyCode={null}
           edgesFocusable
           fitView
-          fitViewOptions={{ padding: 0.2 }}
+          fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }}
           minZoom={0.1}
           snapToGrid
           snapGrid={[8, 8]}
@@ -377,9 +423,10 @@ function Editor({ state }: { state: EditorState }) {
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
+        </PeekContext.Provider>
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
-      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} />
+      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} onOpen={(id) => navigate({ level: 3, focus: id })} />
       {creating && (
         <NewComponentDialog
           analysis={analysis}
