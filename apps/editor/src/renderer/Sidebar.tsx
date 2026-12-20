@@ -21,6 +21,8 @@ interface Props {
   view: View;
   /** Go to a view, selecting a node there. */
   onNavigate(view: View, select?: string): void;
+  /** Open a container in place on the system canvas (or select it when it's already open). */
+  onOpenContainer(id: string): void;
 }
 
 const DRAG_TYPE = "application/x-codemap-component";
@@ -101,7 +103,7 @@ function NewChangeForm({ onCreated, onCancel }: { onCreated(id: string): void; o
 const INDENT = 18;
 const rowKey = (n: TreeNode) => `${n.kind}:${n.id}`;
 
-export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase, view, onNavigate }: Props) {
+export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase, view, onNavigate, onOpenContainer }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
   const [newChange, setNewChange] = useState(false);
   const [dragging, setDragging] = useState<string>();
@@ -166,7 +168,7 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
       const first = analysis.containers.find((c) => c.codebase === n.id);
       return onNavigate(SYSTEM, first?.id);
     }
-    if (n.kind === "container") return onNavigate({ level: 3, focus: n.id });
+    if (n.kind === "container") return onOpenContainer(n.id);
     onSelect({ kind: "component", id: n.id });
   };
 

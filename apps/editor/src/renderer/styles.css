@@ -2097,6 +2097,66 @@ ul.adapters {
   margin-top: 6px;
   font-size: 12px;
 }
+/* Expand in place: the chevron on every container, and an open container as a frame round its components. */
+.container-toggle {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--level-chip-bg);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.container-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.container-card.container-open {
+  padding: 0;
+  background: var(--band-fill);
+  box-shadow: none;
+  border-radius: 12px;
+}
+.container-open-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.container-open-head .component-label {
+  flex: none;
+}
+.container-open-head .container-meta {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* While containers open or close, boxes glide to their new places and lines wait until they land. */
+.canvas.reflowing .react-flow__node {
+  transition: transform 220ms ease-out, width 220ms ease-out, height 220ms ease-out;
+}
+.canvas.reflowing .react-flow__edges,
+.canvas.reflowing .react-flow__edgelabel-renderer {
+  opacity: 0;
+}
+.canvas .react-flow__edges,
+.canvas .react-flow__edgelabel-renderer {
+  transition: opacity 120ms ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas.reflowing .react-flow__node {
+    transition: none;
+  }
+}
 .badge-count {
   background: var(--panel-2);
   color: var(--muted);
@@ -2216,4 +2276,9 @@ ul.adapters {
   transform: translateX(-50%);
   background: var(--panel);
   color: var(--accent);
+}
+/* Expand all / Collapse all, beside the level chip on the system canvas. */
+.expand-all {
+  display: flex;
+  gap: 6px;
 }

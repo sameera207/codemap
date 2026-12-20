@@ -19,8 +19,11 @@ interface Props {
   analysis: Analysis;
   selection: Selection | undefined;
   onSelect(sel: Selection): void;
-  /** Open the L3 view inside a container. */
-  onOpen(id: string): void;
+  /** Containers open in place on the system canvas, and opening or closing one. */
+  open: ReadonlySet<string>;
+  onToggleOpen(id: string): void;
+  /** Show a container on its own (its L3 view). */
+  onFocus(id: string): void;
 }
 
 const STATUS_LABEL: Record<LineStatus, string> = {
@@ -65,8 +68,8 @@ function CodeButtons({ component, files, nested }: { component: Component; files
         </button>
       )}
       {nested && (
-        <button className="button button-quiet" onClick={() => actions.drill(component.id)} title="Open the view of its nested components (Enter)">
-          Drill in ↵
+        <button className="button button-quiet" onClick={() => actions.drill(component.id)} title="Show or hide its nested components (Enter)">
+          Nested ↵
         </button>
       )}
     </div>
@@ -1072,7 +1075,7 @@ const ROLLUP_STATUS: Record<string, string> = {
  * A container (C4 levels spec, Inspector for a container): what its boundary is, its components with their health,
  * its rolled-up lines, and the live changes inside it.
  */
-function ContainerInspector({ state, analysis, id, onSelect, onOpen }: { state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; onOpen(id: string): void }) {
+function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen, onFocus }: { state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; open: boolean; onToggleOpen(id: string): void; onFocus(id: string): void }) {
   const container = analysis.containers.find((c) => c.id === id);
   if (!container) return <div className="tab-body field-note">No container {id}.</div>;
   const codebase = container.codebase === "." ? analysis.map.systemLabel : (analysis.map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
@@ -1095,8 +1098,11 @@ function ContainerInspector({ state, analysis, id, onSelect, onOpen }: { state: 
         </div>
         {description && <div className="inspector-desc">{description}</div>}
         <div className="inspector-actions">
-          <button className="button" onClick={() => onOpen(id)}>
-            Open components ↵
+          <button className="button" onClick={() => onToggleOpen(id)} title="Show or hide its components here, on the system canvas (Enter)">
+            {open ? "Close ↵" : "Show components ↵"}
+          </button>
+          <button className="button button-quiet" onClick={() => onFocus(id)} title="Show just this container, on a canvas of its own">
+            Focus
           </button>
           {container.virtual && !container.ungrouped && (
             <button className="button button-quiet" disabled title="Comes in a later release">
@@ -1531,13 +1537,13 @@ function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analys
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, onOpen, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, open, onToggleOpen, onFocus, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
-      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} onOpen={onOpen} />}
+      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (

@@ -17,7 +17,7 @@ import { ComponentNode } from "./ComponentNode";
 import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, hasOpenGoals, isGhostId, lineKey, isCross, isPlanned, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
-import { buildSystemGraph } from "./systemGraph";
+import { buildCanvas, containerFor, type Canvas } from "./canvas";
 import { CodeActionsContext, type CodeActions } from "./CodeActions";
 import { playTransition, type TransitionKind } from "./transition";
 import { EdgePrompts } from "./EdgePrompts";
@@ -30,7 +30,7 @@ import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
 import { DescribeDialog } from "./DescribeDialog";
 import { Breadcrumb, JumpDialog, LevelChip } from "./Navigation";
-import { canDrill, containerById, isInside, openTarget, parentView, sameView, startView, viewExists, viewKey, viewOf, viewRoots, type View } from "./views";
+import { canDrill, containerById, isInside, openTarget, parentView, sameView, startView, SYSTEM, viewExists, viewKey, viewOf, viewRoots, type View } from "./views";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -137,9 +137,12 @@ function Editor({ state }: { state: EditorState }) {
     if (!next.delete(id)) next.add(id);
     return next;
   }), []);
-  const graph = useMemo(
-    () => (view.level === 2 ? buildSystemGraph(state) : buildGraph(state, { showLibraryUse }, view, peeked)),
-    [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), view.level, peeked],
+  // Containers expanded in place on the system canvas (DECISIONS D25). Everything starts closed; a focus request
+  // (Claude's change, `--select`) opens what it points at.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const graph: Canvas = useMemo(
+    () => (view.level === 2 ? buildCanvas(state, { showLibraryUse }, open, peeked) : { ...buildGraph(state, { showLibraryUse }, view, peeked), origins: new Map() }),
+    [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), view.level, peeked, open],
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
@@ -168,13 +171,24 @@ function Editor({ state }: { state: EditorState }) {
     focusDone.current = focusAt;
     const target = openTarget(state.analysis, state.focus);
     if (!target) return;
-    const { view: to, select: sel } = target;
+    const { select: sel } = target;
     if (sel?.kind === "change") {
-      navigate(to);
+      // Open the containers holding what the change touches, on the system canvas.
+      const change = state.analysis.map.changes.find((c) => c.id === sel.id);
+      const scope = changeScope(state.analysis.map.components, state.analysis.map.lines, sel.id, change?.notes);
+      const holding = [...scope.components].map((id) => containerFor(state, id)).filter((c): c is string => !!c);
+      changeOpen(new Set([...open, ...holding]));
+      if (view.level !== 2) navigate(SYSTEM);
       setSelection({ kind: "change", id: sel.id });
-    } else if (sel?.kind === "container") select({ kind: "container", id: sel.id });
-    else if (sel) navigate(to, sel.id);
-    else navigate(to);
+    } else if (sel?.kind === "container") {
+      if (!open.has(sel.id)) toggleOpen(sel.id);
+      else select({ kind: "container", id: sel.id });
+    } else if (sel) select({ kind: "component", id: sel.id });
+    else {
+      // `--level 2`: the system with everything closed.
+      changeOpen(new Set());
+      navigate(SYSTEM);
+    }
   }, [focusAt, !!state.analysis]);
 
   // `codemap open --describe <component>` (Claude's proposal, or just the dialog) opens the Describe dialog.
@@ -199,6 +213,9 @@ function Editor({ state }: { state: EditorState }) {
         : selection?.kind === "change"
           ? { change: selection.id }
           : undefined;
+  // A component is in focus when it's the focused one or inside it; for a container, also when the container holds
+  // it (Ungrouped and a codebase hold components that aren't under their ID).
+  const inFocus = (focusId: string, id: string) => isWithin(focusId, id) || analysis.containerOf[id] === focusId;
   // A selected change lights up its goals, the components its lines reach, and those lines.
   const scope = focus && "change" in focus ? changeScope(analysis.map.components, analysis.map.lines, focus.change, analysis.map.changes.find((c) => c.id === focus.change)?.notes) : undefined;
 
@@ -226,7 +243,7 @@ function Editor({ state }: { state: EditorState }) {
       "change" in focus
         ? !!scope?.lines.has(lineKey(e.data!))
         : "component" in focus
-          ? isWithin(focus.component, e.data!.from) || isWithin(focus.component, e.data!.to)
+          ? inFocus(focus.component, e.data!.from) || inFocus(focus.component, e.data!.to)
           : e.data!.from === focus.line.from && e.data!.to === focus.line.to;
     return edges.map((e) =>
       lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel, zIndex: 1000 } : { ...e, className: `${e.className} dimmed`, label: undefined },
@@ -240,7 +257,7 @@ function Editor({ state }: { state: EditorState }) {
     if ("component" in focus) ends.add(focus.component);
     if (scope) for (const id of scope.components) ends.add(id);
     // A group stays lit when anything inside it is.
-    const lit = (id: string) => [...ends].some((x) => isWithin(id, x) || isWithin(x, id));
+    const lit = (id: string) => [...ends].some((x) => isWithin(id, x) || isWithin(x, id) || inFocus(x, id) || inFocus(id, x));
     return nodes.map((n) => (n.id === BAND_ID || lit(n.id) ? n : { ...n, className: "dimmed" }));
   }, [nodes, shownEdges]);
 
@@ -252,7 +269,7 @@ function Editor({ state }: { state: EditorState }) {
   // Fit the canvas to a node (or the whole view) once the next view's nodes are in.
   // Fit the next view once it's drawn: on `node`, or the whole view. A transition asks for an instant fit and is
   // told when it's done, so it can measure the box it shrinks into.
-  const pendingFit = useRef<{ node?: string; instant?: boolean; done?: () => void } | undefined>(undefined);
+  const pendingFit = useRef<{ node?: string; instant?: boolean; padding?: number; done?: () => void } | undefined>(undefined);
   const canvasRef = useRef<HTMLElement>(null);
   const transitioning = useRef(false);
   useEffect(() => {
@@ -273,11 +290,12 @@ function Editor({ state }: { state: EditorState }) {
     const fit = pendingFit.current;
     if (fit) {
       pendingFit.current = undefined;
-      // After React Flow has measured the new nodes.
-      requestAnimationFrame(() => {
+      // After React Flow has measured the new nodes (and any boxes have finished gliding to their new places).
+      const after = (go: () => void) => (fit.padding !== undefined ? setTimeout(go, 240) : requestAnimationFrame(go));
+      after(() => {
         const duration = fit.instant ? 0 : undefined;
         void flow
-          .fitView(fit.node ? { nodes: [{ id: fit.node }], duration: duration ?? 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
+          .fitView(fit.node ? { nodes: [{ id: fit.node }], duration: duration ?? 300, padding: fit.padding ?? 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: duration ?? 200, maxZoom: 1.2 })
           .then(() => requestAnimationFrame(() => fit.done?.()));
       });
     }
@@ -329,44 +347,105 @@ function Editor({ state }: { state: EditorState }) {
     [view, flow, setNodes, setSelection, nodes, analysis],
   );
 
-  // A component drawn in another view takes the canvas there first; one nested out of sight here is peeked at.
+  // Expand in place (DECISIONS D25): while containers open or close, boxes glide to their new places.
+  const reflowTimer = useRef<ReturnType<typeof setTimeout>>();
+  const reflow = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.classList.add("reflowing");
+    clearTimeout(reflowTimer.current);
+    reflowTimer.current = setTimeout(() => canvas.classList.remove("reflowing"), 260);
+  }, []);
+  /** Set which containers are open; false when nothing changed. Boxes pushed aside win over this session's drags. */
+  const changeOpen = useCallback(
+    (next: ReadonlySet<string>) => {
+      if (next.size === open.size && [...next].every((id) => open.has(id))) return false;
+      reflow();
+      dragged.current.clear();
+      setOpen(next);
+      return true;
+    },
+    [open, reflow],
+  );
+  /** Open a container in place (and bring it into view), or close it. From a container's own view, go back to the system with it open. */
+  const toggleOpen = useCallback(
+    (id: string) => {
+      const next = new Set(open);
+      const opening = !next.delete(id);
+      if (opening) next.add(id);
+      if (view.level !== 2) {
+        changeOpen(new Set([...open, id]));
+        return navigate(SYSTEM, id);
+      }
+      setSelection({ kind: "container", id });
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })));
+      changeOpen(next);
+      if (opening) pendingFit.current = { node: id, padding: 0.3 };
+    },
+    [open, view.level, changeOpen, navigate, setSelection, setNodes],
+  );
+  /** Show a component on the system canvas: open its container and the components it's nested in, then select it. */
+  const reveal = useCallback(
+    (id: string) => {
+      const ct = containerFor(state, id);
+      const roots = ct ? viewRoots(analysis, ct) : [];
+      const missing = analysis.map.components
+        .filter((c) => c.id !== id && isWithin(c.id, id) && roots.some((r) => isWithin(r, c.id)) && !peeked.has(c.id))
+        .map((c) => c.id);
+      if (missing.length) setPeeked((p) => new Set([...p, ...missing]));
+      const changed = changeOpen(ct && !open.has(ct) ? new Set([...open, ct]) : open) || missing.length > 0;
+      if (view.level !== 2) return navigate(SYSTEM, id);
+      setSelection({ kind: "component", id });
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })));
+      if (changed) pendingFit.current = { node: id, padding: 0.6 };
+      else void flow.fitView({ nodes: [{ id }], duration: 300, padding: 0.6, maxZoom: 1.2 });
+    },
+    [state, analysis, open, peeked, view.level, changeOpen, navigate, setSelection, setNodes, flow],
+  );
+
+  // Selecting something takes the canvas to it: on the system canvas its container opens; in a container's own
+  // view, a component inside is shown (peeked at if nested) and anything else goes back to the system canvas.
   const select = useCallback(
     (sel: Selection) => {
-      // A container is a box at L2: go there and select it, unless it's already a ghost on this canvas.
       if (sel.kind === "container") {
-        const ghostHere = nodes.some((n) => n.type === "ghost" && (n.data as GhostNodeData).target === sel.id);
-        if (view.level === 2 || !ghostHere) {
-          navigate({ level: 2 }, undefined);
-          setSelection(sel);
-          setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === sel.id })));
-          pendingFit.current = { node: sel.id };
-          if (view.level === 2) void flow.fitView({ nodes: [{ id: sel.id }], duration: 300, padding: 0.6, maxZoom: 1.2 });
-          return;
-        }
-        return setSelection(sel);
+        // In a container's own view, a ghost stands for it: select it there without leaving.
+        if (view.level === 3 && nodes.some((n) => n.type === "ghost" && (n.data as GhostNodeData).target === sel.id)) return setSelection(sel);
+        if (view.level === 3) return navigate(SYSTEM, sel.id);
+        setSelection(sel);
+        setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === sel.id })));
+        void flow.fitView({ nodes: [{ id: sel.id }], duration: 300, padding: 0.3, maxZoom: 1.2 });
+        return;
       }
       if (sel.kind !== "component") return setSelection(sel);
-      const here = view.level === 3 && isInside(analysis, view.focus, sel.id);
-      if (here && view.level === 3) {
+      if (view.level === 3 && isInside(analysis, view.focus, sel.id)) {
         const roots = viewRoots(analysis, view.focus);
         const ancestors = analysis.map.components.filter((c) => isWithin(c.id, sel.id) && c.id !== sel.id && roots.some((r) => isWithin(r, c.id)));
         if (ancestors.some((c) => !peeked.has(c.id))) setPeeked((p) => new Set([...p, ...ancestors.map((c) => c.id)]));
+        return navigate(view, sel.id);
       }
-      const there = here ? view : viewOf(analysis, sel.id);
-      if (there) navigate(there, sel.id);
-      else if (canDrill(analysis, sel.id)) navigate({ level: 3, focus: sel.id });
-      else setSelection(sel);
+      reveal(sel.id);
     },
-    [analysis, view, navigate, setSelection, peeked, nodes, flow, setNodes],
+    [analysis, view, navigate, setSelection, peeked, nodes, flow, setNodes, reveal],
   );
 
-  /** Drill into a container or a component with nested components; a leaf is selected instead. */
+  /**
+   * Double-click or Enter. On the system canvas: a container opens or closes in place, a component with nested
+   * components shows them inside it. In a container's own view: drills in. A leaf is selected.
+   */
   const drill = useCallback(
     (id: string) => {
+      if (view.level === 2) {
+        if (containerById(analysis, id)) return toggleOpen(id);
+        if (analysis.map.components.some((c) => c.parent === id) && nodes.some((n) => n.id === id)) {
+          reflow();
+          return togglePeek(id);
+        }
+        return select({ kind: "component", id });
+      }
       if (canDrill(analysis, id)) navigate({ level: 3, focus: id });
       else select({ kind: "component", id });
     },
-    [analysis, navigate, select],
+    [analysis, view.level, nodes, navigate, select, toggleOpen, togglePeek, reflow],
   );
   // L4: code opens in the user's own editor; a notice (too many files, editor not found) shows as a toast.
   const [toast, setToast] = useState<string>();
@@ -385,9 +464,21 @@ function Editor({ state }: { state: EditorState }) {
     [report, drill],
   );
   const goUp = useCallback(() => {
+    if (view.level === 2) {
+      // On the system canvas: from a component up to its open container, then close the container.
+      if (selection?.kind === "component") {
+        const ct = containerFor(state, selection.id);
+        if (ct && open.has(ct)) return select({ kind: "container", id: ct });
+      }
+      if (selection?.kind === "container" && open.has(selection.id)) toggleOpen(selection.id);
+      return;
+    }
     const up = parentView(analysis, view);
-    if (up) navigate(up.view, up.select);
-  }, [analysis, view, navigate]);
+    if (!up) return;
+    // Up from a container's own view: back to the system canvas with that container open, as you left it.
+    if (up.view.level === 2 && up.select && containerById(analysis, up.select)) changeOpen(new Set([...open, up.select]));
+    navigate(up.view, up.select);
+  }, [analysis, view, navigate, selection, state, open, select, toggleOpen, changeOpen]);
 
   // Keys (never while typing or in a dialog): Enter or ⌘↓ drills in, Esc, Backspace or ⌘↑ goes up,
   // Delete asks to delete the selected component, ⌘K jumps anywhere, ⌘O (or Enter on a leaf) opens its code.
@@ -414,9 +505,27 @@ function Editor({ state }: { state: EditorState }) {
   }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
-  const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}) }), []);
-  // At L2 the primary action makes a container instead.
-  const newHere = view.level === 2 ? { container: true } : view.level === 3 && analysis.map.components.some((c) => c.id === view.focus) ? { parent: view.focus } : {};
+  const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}), toggleOpen }), [toggleOpen]);
+  // On the system canvas the primary action makes a container, unless you're working inside an open one: then a
+  // component goes in it (a virtual container is a component; a codebase or Ungrouped takes top-level ones).
+  const workingIn =
+    view.level === 2
+      ? selection?.kind === "container" && open.has(selection.id)
+        ? selection.id
+        : selection?.kind === "component"
+          ? containerFor(state, selection.id)
+          : undefined
+      : undefined;
+  const newHere =
+    view.level === 2
+      ? workingIn
+        ? analysis.map.components.some((c) => c.id === workingIn)
+          ? { parent: workingIn }
+          : {}
+        : { container: true }
+      : view.level === 3 && analysis.map.components.some((c) => c.id === view.focus)
+        ? { parent: view.focus }
+        : {};
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -428,6 +537,30 @@ function Editor({ state }: { state: EditorState }) {
         <Breadcrumb analysis={analysis} view={view} onNavigate={navigate} />
         <MapSwitcher compact label={analysis.map.systemLabel} root={state.root} mapRoot={analysis.config.mapRoot} />
         <LevelChip analysis={analysis} view={view} onNavigate={navigate} />
+        {view.level === 2 && analysis.containers.length > 1 && (
+          <div className="expand-all">
+            <button
+              className="button button-quiet button-small"
+              disabled={open.size === analysis.containers.length}
+              onClick={() => {
+                changeOpen(new Set(analysis.containers.map((c) => c.id)));
+                pendingFit.current = {};
+              }}
+            >
+              Expand all
+            </button>
+            <button
+              className="button button-quiet button-small"
+              disabled={open.size === 0}
+              onClick={() => {
+                changeOpen(new Set());
+                pendingFit.current = {};
+              }}
+            >
+              Collapse all
+            </button>
+          </div>
+        )}
         <div className="spacer" />
         <div className="chips">
           <button className={`chip ${errors ? "chip-error" : "chip-ok"}`} onClick={() => setSelection(undefined)}>
@@ -442,7 +575,7 @@ function Editor({ state }: { state: EditorState }) {
         </div>
         <div className="actions">
           <button className="button" onClick={() => setCreating(newHere)}>
-            {view.level === 2 ? "+ New container" : "+ New component"}
+            {"container" in newHere ? "+ New container" : "+ New component"}
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
@@ -459,6 +592,7 @@ function Editor({ state }: { state: EditorState }) {
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
         view={view}
         onNavigate={navigate}
+        onOpenContainer={(id) => (view.level === 2 && open.has(id) ? select({ kind: "container", id }) : toggleOpen(id))}
       />
       <main className="canvas" ref={canvasRef}>
         <SystemActionsContext.Provider value={systemActions}>
@@ -486,7 +620,10 @@ function Editor({ state }: { state: EditorState }) {
             dragged.current.add(`${viewKey(view)}\0${n.id}`);
             setNodes(reframe);
             // The view's top-level boxes keep their place in .codemap/layout.json; nested ones follow auto-layout.
-            if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
+            // A component in an open container is saved where its container's own view keeps it.
+            const origin = n.parentId ? graph.origins.get(n.parentId) : undefined;
+            if (origin) void window.codemap.savePosition(n.parentId!, n.id, { x: n.position.x + origin.x, y: n.position.y + origin.y });
+            else if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
           }}
           // Double-click drills in; on a component with nothing nested, it selects it.
           onNodeDoubleClick={(_, n) => n.type !== "frame" && drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
@@ -500,7 +637,9 @@ function Editor({ state }: { state: EditorState }) {
           // for an open goal; the dialog picks which), or across codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
-            view.level === 3 &&
+            // Between components: in a container's own view, or on the system canvas inside open containers.
+            nodes.find((n) => n.id === c.source)?.type === "component" &&
+            nodes.find((n) => n.id === c.target)?.type === "component" &&
             !!c.source &&
             !!c.target &&
             !isGhostId(c.source) &&
@@ -524,12 +663,7 @@ function Editor({ state }: { state: EditorState }) {
           onError={(code, message) => console.warn(`react-flow ${code}: ${message}`)}
         >
           <Background gap={16} />
-          <EdgePrompts
-            canvas={canvasRef}
-            level={view.level}
-            onOpen={(id) => navigate({ level: 3, focus: id })}
-            onBack={() => navigate({ level: 2 }, view.level === 3 ? (analysis.containerOf[view.focus] ?? view.focus) : undefined)}
-          />
+          <EdgePrompts canvas={canvasRef} level={view.level} onBack={goUp} />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
@@ -538,7 +672,7 @@ function Editor({ state }: { state: EditorState }) {
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
       <CodeActionsContext.Provider value={codeActions}>
-      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} onOpen={(id) => navigate({ level: 3, focus: id })} />
+      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} open={open} onToggleOpen={toggleOpen} onFocus={(id) => navigate({ level: 3, focus: id })} />
       </CodeActionsContext.Provider>
       {toast && (
         <div className="toast" role="status" onClick={() => setToast(undefined)}>
@@ -574,7 +708,10 @@ function Editor({ state }: { state: EditorState }) {
           onClose={() => setJumping(false)}
           onJump={(t) => {
             setJumping(false);
-            navigate(t.view, t.select);
+            if (t.kind === "container") {
+              if (view.level !== 2 || !open.has(t.id)) toggleOpen(t.id);
+              else select({ kind: "container", id: t.id });
+            } else select({ kind: "component", id: t.id });
           }}
         />
       )}

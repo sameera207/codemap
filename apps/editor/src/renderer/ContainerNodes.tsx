@@ -6,8 +6,8 @@ import type { ContainerNodeData, FrameNodeData } from "./systemGraph";
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
-/** Actions the L2 cards offer for the next step on a new map (adding a codebase). */
-export const SystemActionsContext = createContext<{ addCodebase(): void }>({ addCodebase() {} });
+/** Actions the L2 cards offer: the next step on a new map (adding a codebase), and opening a container in place. */
+export const SystemActionsContext = createContext<{ addCodebase(): void; toggleOpen(id: string): void }>({ addCodebase() {}, toggleOpen() {} });
 
 function Anchors() {
   return (
@@ -24,18 +24,52 @@ function Anchors() {
   );
 }
 
-/** An L2 container card: dashed for a virtual container, solid in its codebase colour for a deployed one. */
+/**
+ * An L2 container card: dashed for a virtual container, solid in its codebase colour for a deployed one. Open
+ * (expanded in place), it is a frame with its header on top and its components drawn inside it.
+ */
 export function ContainerNode({ data, selected }: NodeProps<Node<ContainerNodeData>>) {
-  const { container, meta, codebase, starting } = data;
+  const { container, meta, codebase, starting, open } = data;
   const actions = useContext(SystemActionsContext);
-  const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", selected ? "selected" : ""];
+  const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", open ? "container-open" : "", selected ? "selected" : ""];
+  const chevron = (
+    <button
+      className="container-toggle nodrag"
+      aria-label={`${open ? "Close" : "Open"} ${container.label}`}
+      aria-expanded={!!open}
+      title={open ? "Close (double-click)" : "Show its components here (double-click)"}
+      onClick={(e) => {
+        e.stopPropagation();
+        actions.toggleOpen(container.id);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {open ? "▾" : "▸"}
+    </button>
+  );
+  if (open) {
+    return (
+      <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
+        <Anchors />
+        <div className="container-open-head">
+          {chevron}
+          {container.virtual && <i className="icon-container" aria-label="virtual container" />}
+          <span className="component-label">{container.label}</span>
+          {container.errors > 0 && <span className="badge badge-error">{container.errors}</span>}
+          {container.warnings > 0 && <span className="badge badge-warning">{container.warnings}</span>}
+          {codebase && <span className="codebase-badge container-codebase">{codebase.name}</span>}
+          <span className="container-meta">{meta}</span>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined} title="Double-click to open its components">
+    <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined} title="Double-click to show its components here">
       <Anchors />
       <div className="component-head">
+        {chevron}
         {container.virtual && <i className="icon-container" aria-label="virtual container" />}
         <span className="component-label">{container.label}</span>
-        {container.ungrouped && <span className="badge badge-count">{container.components.length}</span>}
         {container.errors > 0 && <span className="badge badge-error">{container.errors}</span>}
         {container.warnings > 0 && <span className="badge badge-warning">{container.warnings}</span>}
       </div>
