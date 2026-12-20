@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import type { Config, AdapterRef } from "./types.js";
+import { OPTIONAL_CHECKS, type Config, type AdapterRef, type OptionalCheck } from "./types.js";
 
 export const STATE_DIR = ".codemap";
 export const CONFIG_FILE = `${STATE_DIR}/config.yaml`;
@@ -66,11 +66,21 @@ export function loadConfig(root: string): Config {
   }
   const mapRoot = typeof c.map_root === "string" ? c.map_root.replace(/\/+$/, "") : "docs/arch";
   const adapters = Array.isArray(c.adapters) ? c.adapters.map(parseAdapterRef) : [];
+  const checks: Config["checks"] = {};
+  if (c.checks !== undefined) {
+    if (typeof c.checks !== "object" || c.checks === null || Array.isArray(c.checks)) throw new Error(`${CONFIG_FILE}: checks must be a mapping`);
+    for (const [k, v] of Object.entries(c.checks)) {
+      if (!OPTIONAL_CHECKS.includes(k as OptionalCheck)) throw new Error(`${CONFIG_FILE}: unknown check ${k} under checks (known: ${OPTIONAL_CHECKS.join(", ")})`);
+      if (typeof v !== "boolean") throw new Error(`${CONFIG_FILE}: checks.${k} must be true or false`);
+      checks[k as OptionalCheck] = v;
+    }
+  }
   return {
     mapRoot,
     adapters,
     strict: c.strict === true,
     include: stringList(c.include, "include") ?? ["**/*"],
     exclude: [mapRoot + "/**", `${STATE_DIR}/**`, ...(stringList(c.exclude, "exclude") ?? [])],
+    checks,
   };
 }

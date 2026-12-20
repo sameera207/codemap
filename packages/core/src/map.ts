@@ -10,7 +10,7 @@ export interface LoadedMap {
   findings: Finding[];
 }
 
-const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "goals", "change", "kind", "covers", "ports", "lines", "dragons", "codebase"]);
+const KNOWN_COMPONENT_KEYS = new Set(["codemap", "id", "label", "description", "status", "goal", "goals", "change", "kind", "covers", "ports", "lines", "dragons", "codebase", "container"]);
 
 function titleCase(id: string): string {
   return basename(id)
@@ -185,6 +185,9 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
     const port = parsePort(portFile, readFileSync(join(root, portFile), "utf8"), id, findings);
     if (port) ports.push(port);
   }
+  if (fm.container !== undefined && typeof fm.container !== "boolean") {
+    findings.push({ check: "parse", severity: "error", file, component: id, message: "`container` must be true or false" });
+  }
   const extra = Object.fromEntries(Object.entries(fm).filter(([k]) => !KNOWN_COMPONENT_KEYS.has(k)));
   return {
     id,
@@ -199,6 +202,7 @@ function loadComponent(root: string, mapRoot: string, id: string, findings: Find
     ports,
     lines: goalLines(parseLines(fm.lines, id, file, findings), goals, id, file, findings),
     dragons: fm.dragons === true,
+    ...(fm.container === true ? { container: true as const } : {}),
     file,
     extra,
   };
@@ -374,6 +378,19 @@ function changeFindings(components: Component[], changes: Change[], findings: Fi
   }
 }
 
+/** `container: true` sits on top-level `module` components only (C4 levels spec, map format rules). */
+function containerRules(components: Component[], findings: Finding[]): void {
+  for (const b of components) {
+    if (!b.container) continue;
+    if (b.parent) {
+      findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `Containers sit at the top level; move \`${b.id}\` out first.` });
+    }
+    if (b.kind !== "module") {
+      findings.push({ check: "map", severity: "error", file: b.file, component: b.id, message: `container ${b.id} is a ${b.kind}: a container's kind must be \`module\`` });
+    }
+  }
+}
+
 /** Component folders under the map root: every folder holding `<name>/<name>.md`. */
 function componentIds(root: string, mapRoot: string): string[] {
   const ids: string[] = [];
@@ -424,6 +441,7 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
     }
   }
   resolveComponentCodebases(components, codebases, declaredCodebase, findings);
+  containerRules(components, findings);
   const changes = loadChanges(root, mapRoot, findings);
   changeFindings(components, changes, findings);
 

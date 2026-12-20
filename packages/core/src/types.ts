@@ -133,6 +133,11 @@ export interface Component {
    * Undefined means the repo the map lives in.
    */
   codebase?: string;
+  /**
+   * `container: true`: a virtual container, a boundary carved inside a codebase and drawn at L2 (C4 levels spec).
+   * Top-level `module` components only; its nested components are the L3 components inside it.
+   */
+  container?: true;
 }
 
 /** A codebase (repo) that components can live in; declared in `system.md` (SPEC §5.1.2). */
@@ -183,7 +188,8 @@ export type CheckId =
   | "stale-cover"
   | "mermaid"
   | "adapter"
-  | "skipped";
+  | "skipped"
+  | "container-ungrouped";
 
 /** One check result. */
 export interface Finding {
@@ -196,6 +202,9 @@ export interface Finding {
   component?: string;
   /** Target component, for reference checks. */
   target?: string;
+  /** For a reference that crosses a container boundary: the containers it goes from and to. */
+  fromContainer?: string;
+  toContainer?: string;
 }
 
 export interface AdapterRef {
@@ -214,4 +223,10 @@ export interface Config {
   include: string[];
   /** Globs excluded from mapping entirely. */
   exclude: string[];
+  /** Checks that are off by default and switched on in `checks:` (e.g. `container-ungrouped: true`). */
+  checks: Partial<Record<OptionalCheck, boolean>>;
 }
+
+/** Checks a team switches on in `.codemap/config.yaml` under `checks:`. */
+export const OPTIONAL_CHECKS = ["container-ungrouped"] as const;
+export type OptionalCheck = (typeof OPTIONAL_CHECKS)[number];

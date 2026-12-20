@@ -5,6 +5,7 @@ import { listRepoFiles } from "./files.js";
 import { isAncestor, related, resolveOwnership } from "./ownership.js";
 import { Adapter, resolveAdapter } from "./adapters.js";
 import { mermaidFindings, renderMap } from "./render.js";
+import { containerModel, containerSkeleton, ungroupedFindings, type Container, type ContainerLine } from "./containers.js";
 import type { Component, CodeMap, Config, Finding } from "./types.js";
 
 /** An actual dependency between two components, aggregated from adapter edges. */
@@ -37,6 +38,12 @@ export interface Analysis {
   adapters: AdapterStatus[];
   /** Files the check was scoped to (`--changed` / `--files`); undefined for a full check. */
   scope?: string[];
+  /** L2 containers (C4 levels spec): codebases, virtual containers and Ungrouped boxes. */
+  containers: Container[];
+  /** L3 lines rolled up between L2 nodes (containers, and top-level databases, queues and externals). */
+  containerLines: ContainerLine[];
+  /** Component ID → the L2 node it's drawn in. Use `levelOf(analysis, id)` for a node's level. */
+  containerOf: Record<string, string>;
   durationMs: number;
 }
 
@@ -130,6 +137,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
   const byId = new Map(map.components.map((b) => [b.id, b]));
   const observed = new Map<string, ObservedLine>();
   const externals = map.components.filter((b) => b.kind === "external");
+  const externalUses = new Map<string, { from: string; to: string; count: number }>();
 
   for (const e of edges) {
     const fromComponent = ownership.owner.get(e.from);
@@ -139,7 +147,14 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
       for (const ext of externals) {
         const adapter = typeof ext.extra.adapter === "string" ? ext.extra.adapter : undefined;
         if (!externalPackages(ext).some((p) => packageMatches(e.package!, p))) continue;
-        if (related(fromComponent, ext.id) || (adapter && related(fromComponent, adapter))) continue;
+        if (related(fromComponent, ext.id)) continue;
+        if (adapter && related(fromComponent, adapter)) {
+          const key = `${fromComponent}\0${ext.id}`;
+          const u = externalUses.get(key) ?? { from: fromComponent, to: ext.id, count: 0 };
+          u.count++;
+          externalUses.set(key, u);
+          continue;
+        }
         findings.push({
           check: "external",
           severity: "error",
@@ -187,6 +202,21 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     }
   }
 
+  // A reference across a container boundary names the two containers first, then the component detail.
+  const skeleton = containerSkeleton(map);
+  const label = new Map(skeleton.containers.map((c) => [c.id, c.label]));
+  for (const f of findings) {
+    if ((f.check !== "boundary" && f.check !== "library") || !f.component || !f.target) continue;
+    const from = skeleton.containerOf[f.component];
+    const to = skeleton.containerOf[f.target];
+    const virtual = (id: string) => skeleton.containers.find((c) => c.id === id)?.virtual;
+    if (!from || !to || from === to || !virtual(from) || !virtual(to)) continue;
+    f.fromContainer = from;
+    f.toContainer = to;
+    f.message = `${label.get(from)} reaches into ${label.get(to)}: ${f.message}`;
+  }
+  if (config.checks["container-ungrouped"] && !inScope) findings.push(...ungroupedFindings(map, skeleton.containers));
+
   findings.push(...mermaidFindings(renderMap(root, map)));
 
   if (opts.strict ?? config.strict) {
@@ -195,6 +225,8 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
       if (f.severity === "warning" && !dragons) f.severity = "error";
     }
   }
+
+  const { containers, containerLines, containerOf } = containerModel({ map, filesByComponent: Object.fromEntries(ownership.filesByComponent), observed: [...observed.values()], externalUses: [...externalUses.values()], findings });
 
   return {
     root,
@@ -207,6 +239,9 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     findings,
     adapters,
     scope,
+    containers,
+    containerLines,
+    containerOf,
     durationMs: Date.now() - started,
   };
 }

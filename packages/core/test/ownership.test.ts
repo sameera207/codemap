@@ -15,7 +15,7 @@ const component = (id: string, covers: string[], parent?: string): Component => 
   extra: {},
 });
 const map = (components: Component[]): CodeMap => ({ mapRoot: "docs/arch", systemLabel: "S", codebases: [], components, lines: [], ports: [] });
-const config: Config = { mapRoot: "docs/arch", adapters: [], strict: false, include: ["app/**"], exclude: ["docs/arch/**"] };
+const config: Config = { mapRoot: "docs/arch", adapters: [], strict: false, include: ["app/**"], exclude: ["docs/arch/**"], checks: {} };
 
 describe("resolveOwnership", () => {
   it("applies globs, single files and negations", () => {

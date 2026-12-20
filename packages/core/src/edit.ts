@@ -24,6 +24,8 @@ export interface ComponentUpdate {
   codebase?: string | null;
   /** For a planned component: the change it's part of; null takes it out. */
   change?: string | null;
+  /** True makes a top-level module a virtual container (C4 levels spec); false or null makes it a plain component. */
+  container?: boolean | null;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -99,6 +101,10 @@ export function applyComponentUpdate(text: string, update: ComponentUpdate): str
     if (update.change) setKey(doc, "change", update.change, doc.has("status") ? "status" : doc.has("description") ? "description" : "label");
     else doc.delete("change");
   }
+  if (update.container !== undefined) {
+    if (update.container) setKey(doc, "container", new Scalar(true), "kind");
+    else doc.delete("container");
+  }
   if (update.covers !== undefined) {
     const seq = new YAMLSeq();
     for (const c of normalizeCovers(update.covers)) {
@@ -121,12 +127,19 @@ export function updateComponent(root: string, id: string, update: ComponentUpdat
   if (!component) throw new Error(`no component ${id}`);
   if (update.codebase !== undefined) checkCodebaseChoice(root, component.parent, update.codebase);
   if (update.change) checkChangeExists(root, update.change);
+  if (update.container) checkContainerChoice(component.parent, component.kind);
   const path = join(root, component.file);
   const before = readFileSync(path, "utf8");
   const after = applyComponentUpdate(before, update);
   if (after !== before) writeFileSync(path, after);
   const { map } = loadMap(root, config.mapRoot);
   return [...new Set([...(after !== before ? [component.file] : []), ...writeRendered(root, renderMap(root, map))])];
+}
+
+/** Only a top-level module can be a container. */
+function checkContainerChoice(parent: string | undefined, kind: ComponentKind): void {
+  if (parent) throw new Error("Containers sit at the top level; move it out first.");
+  if (kind !== "module") throw new Error(`a container's kind must be module, not ${kind}`);
 }
 
 /** A top-level component can name any declared codebase; a nested component always uses its parent's. */
@@ -452,6 +465,8 @@ export interface NewComponent {
   codebase?: string;
   /** For a planned component: the change it's part of. */
   change?: string;
+  /** Make it a virtual container (top-level modules only). */
+  container?: boolean;
 }
 
 const ID_SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
@@ -492,6 +507,7 @@ function writeNewComponent(root: string, spec: NewComponent, outLines: { to: str
   const covers = normalizeCovers(spec.covers ?? []);
   const parentId = posix.dirname(spec.id) === "." ? undefined : posix.dirname(spec.id);
   if (spec.codebase) checkCodebaseChoice(root, parentId, spec.codebase);
+  if (spec.container) checkContainerChoice(parentId, kind);
   if (spec.change) {
     if (spec.status !== "planned") throw new Error("only a planned component can be part of a change");
     checkChangeExists(root, spec.change);
@@ -507,6 +523,7 @@ function writeNewComponent(root: string, spec: NewComponent, outLines: { to: str
   const goal = spec.goal === undefined ? "" : cleanGoal(spec.goal);
   if (goal) lines.push(goal.includes("\n") ? `goal: |\n${goal.split("\n").map((l) => (l ? `  ${l}` : "")).join("\n")}` : `goal: ${scalar(goal)}`);
   lines.push(`kind: ${kind}`);
+  if (spec.container) lines.push("container: true");
   lines.push(covers.length ? "covers:" : "covers: []", ...covers.map((c) => `  - ${JSON.stringify(c)}`));
   if (outLines.length) lines.push("lines:", ...outLines.map((l) => `  - { to: ${l.to} }`));
   lines.push("---", "", `# ${label}`, "");
@@ -820,7 +837,7 @@ export function checkMoveComponent(root: string, id: string, parent: string | un
  * moves to match, and every reference to the old IDs follows: `id` fields, lines in all components,
  * the moved ports' `component`, and saved layout positions. Returns the new ID and the files written.
  */
-export function moveComponent(root: string, id: string, parent: string | undefined): { id: string; changed: string[] } {
+export function moveComponent(root: string, id: string, parent: string | undefined): { id: string; changed: string[]; notice?: string } {
   const problem = checkMoveComponent(root, id, parent);
   if (problem) throw new Error(problem);
   const to = movedId(id, parent);
@@ -860,7 +877,9 @@ export function moveComponent(root: string, id: string, parent: string | undefin
   const movedFile = join(root, config.mapRoot, to, `${basename(to)}.md`);
   const codebase = map.components.find((b) => b.id === id)?.codebase;
   const text = readFileSync(movedFile, "utf8");
-  const fixed = applyComponentUpdate(text, { codebase: parent ? null : (codebase ?? null) });
+  // Containers sit at the top level: one moved inside another component becomes a plain component.
+  const wasContainer = !!parent && !!map.components.find((b) => b.id === id)?.container;
+  const fixed = applyComponentUpdate(text, { codebase: parent ? null : (codebase ?? null), ...(wasContainer ? { container: null } : {}) });
   if (fixed !== text) writeFileSync(movedFile, fixed);
 
   editLayout(root, (layout) => {
@@ -874,5 +893,5 @@ export function moveComponent(root: string, id: string, parent: string | undefin
 
   const reloaded = loadMap(root, config.mapRoot).map;
   for (const f of writeRendered(root, renderMap(root, reloaded))) changed.add(f);
-  return { id: to, changed: [...changed] };
+  return { id: to, changed: [...changed], ...(wasContainer ? { notice: `${to} is no longer a container: containers sit at the top level` } : {}) };
 }
