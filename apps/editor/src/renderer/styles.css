@@ -515,6 +515,42 @@ button.chip {
 .swatch-planned {
   border-top: 2px dotted var(--line-planned);
 }
+.swatch-goal-chip {
+  display: inline-block;
+  background: var(--line-planned);
+  color: #fff;
+  border-radius: 999px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 13px;
+  padding: 0 5px;
+  margin-right: 4px;
+}
+/* Open goals planned on a line that already works (or beside another planned line). */
+.goal-chip {
+  position: absolute;
+  /* Above lit edges, which React Flow raises to the boxes' level; small and off the handles. */
+  z-index: 3000;
+  pointer-events: all;
+  background: var(--line-planned);
+  color: #fff;
+  border: 2px solid var(--canvas);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.goal-chip:hover {
+  filter: brightness(1.1);
+}
+.goal-chip.dimmed {
+  opacity: 0.35;
+}
 .swatch-violation {
   border-top: 2px dashed var(--error);
 }
@@ -2337,4 +2373,40 @@ ul.adapters {
 .inline-add input {
   flex: 1;
   min-width: 0;
+}
+
+/* A line's goals: work planned on a line that already works, each with what it adds. */
+.label-goals {
+  color: var(--line-planned);
+}
+.line-goals {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.line-goals > li {
+  border: 1px dashed var(--line-planned);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--line-planned) 5%, transparent);
+}
+.line-goal-head {
+  font-weight: 600;
+}
+.goal-fold .fold-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.fold-notes {
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }

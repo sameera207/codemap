@@ -102,6 +102,10 @@ export interface LineEdgeData extends Record<string, unknown> {
   /** An L2 line: the roll-up of L3 lines between two containers (`lines`). */
   rollup?: boolean;
   lines?: string[];
+  /** Open goals planned on this line beside the one it draws: shown as a chip (`+1 goal`). */
+  goals?: { goal: string; note?: string }[];
+  /** Dimmed while something else is in focus (set by the canvas, for the chip). */
+  dimmed?: boolean;
 }
 
 export type Side = "top" | "right" | "bottom" | "left";
@@ -229,6 +233,30 @@ export function changeScope(components: Component[], lines: Line[], id: string, 
 }
 
 export const lineKey = (l: { from: string; to: string; via?: string }) => `${l.from}>${l.to}>${l.via ?? ""}`;
+
+/**
+ * The lines between two components, split the way the canvas shows them: the line that works today (or, with none,
+ * the first one planned) and the lines planned for open goals beside it.
+ */
+export function pairLines(components: Component[], lines: Line[], from: string, to: string): { today?: Line; goals: Line[] } {
+  const pair = lines.filter((l) => l.from === from && l.to === to);
+  const open = (l: Line) => !!l.goal && isPlanned(components, l);
+  const today = pair.find((l) => !open(l));
+  return { today, goals: pair.filter(open) };
+}
+
+/**
+ * The lines planned for goal `goal` of `from` that a line working today already covers (same ends and port), as
+ * core's `goalMerges`: once the goal is built each merges into that line, and its note can be folded in.
+ */
+export function goalMerges(lines: Line[], from: string, goal: string): { to: string; via?: string; note?: string; existingNote?: string }[] {
+  return lines
+    .filter((l) => l.from === from && l.goal === goal)
+    .flatMap((l) => {
+      const twin = lines.find((o) => o.from === from && o.to === l.to && (o.via ?? "") === (l.via ?? "") && !o.goal);
+      return twin ? [{ to: l.to, via: l.via, note: l.note, existingNote: twin.note }] : [];
+    });
+}
 
 /** Either end has open goals: a new connection between built components can be planned for one of them. */
 export const hasOpenGoals = (components: Component[], l: { from: string; to: string }) =>
@@ -483,11 +511,18 @@ export function lineEdges(
   // Thickness hints at weight without drowning the map: 1.5px to 3px.
   const width = (n: number) => 1.5 + Math.min(1.5, Math.log2(1 + n) / 2);
   const route = { type: "smoothstep", pathOptions: { borderRadius: 14, offset: 16 } } as const;
+  // Lines with the same ends and port are one edge: the line that works today (or the first one planned), with the
+  // lines planned for open goals beside it as a chip.
+  const groups = new Map<string, Line[]>();
+  for (const l of lines) groups.set(lineKey(l), [...(groups.get(lineKey(l)) ?? []), l]);
+  const open = (l: Line) => !!l.goal && isPlanned(all, l);
   // A line keeps its port handle only when it's drawn on the component that has the port.
   const handle = (box: string, id: string, via: string | undefined, side: "source" | "target") =>
     box === id && byId.has(id) ? handles(byId.get(id)!, via, side) : side === "source" ? "out" : "in";
 
-  for (const l of lines) {
+  for (const group of groups.values()) {
+    const l = group.find((x) => !open(x)) ?? group[0];
+    const goals = group.filter((x) => x !== l && open(x)).map((x) => ({ goal: x.goal!, ...(x.note ? { note: x.note } : {}) }));
     const { source, target } = ends(l)!;
     const behind = a.observed.filter((o) => covers(l, o));
     const n = behind.reduce((s, o) => s + o.count, 0);
@@ -498,6 +533,7 @@ export function lineEdges(
     const focusLabel = name ? (n ? `${name} · ${n}` : name) : n ? String(n) : undefined;
     edges.push({
       ...route,
+      type: "line",
       id: `line:${l.from}->${l.to}:${l.via ?? ""}`,
       source,
       target,
@@ -507,7 +543,7 @@ export function lineEdges(
       className: `line line-${status}${typeOnly ? " line-types" : ""}`,
       style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel, ...(goals.length ? { goals } : {}) },
     });
   }
 

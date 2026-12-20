@@ -237,6 +237,18 @@ can be reorganised without touching lines elsewhere, and a line already covers w
 **Rejected:** Unlimited depth with a hint when a level only mirrors folders (still invites the folder tree);
 making leaf-to-leaf lines an error (blocks adoption of maps that already have them).
 
+### D27. A goal can plan work on a line that already works
+**Decision:** A line's identity is its ends, its port and its goal. What works today is a line with no goal;
+what's to build is a line with one, and both can join the same two components. The canvas draws one line per
+pair and port: solid when it works, dotted when it's only planned, and solid with a `+N goals` chip when goals
+plan more on a line that works. A built goal's line merges into the line that works; its note is folded in
+only if the engineer says so.
+**Why:** Two components often need to talk for a second reason after the first is built. Refusing a second
+line hid that work; replacing the line lost how it works today. Notes say what to build until the goal is
+built, then what the line does, so folding one in is a judgement the engineer makes.
+**Rejected:** Two parallel lines on the canvas (noise on busy maps); always appending the note (a note about
+what to build rarely reads well as what the line does); dropping it silently.
+
 ---
 
 ## Open questions

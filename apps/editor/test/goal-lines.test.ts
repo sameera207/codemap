@@ -1,0 +1,45 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { analyze, connectComponents, editGoal, readLayout, type Analysis } from "@codemap/core";
+import { buildGraph, goalMerges, pairLines } from "../src/renderer/graph.js";
+import type { EditorState } from "../src/shared/state.js";
+
+const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+
+// A goal planned on a line that already works: one edge on the canvas, with the goal as a chip.
+describe("goals on a line that already works", () => {
+  let root: string;
+  let a: Analysis;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-goal-lines-"));
+    cpSync(fixture, root, { recursive: true });
+    const config = join(root, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    editGoal(root, "orders", { add: { text: "Refund cancelled orders", id: "refunds" } });
+    connectComponents(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: "refunds", note: "Refunds a cancelled order" });
+    a = await analyze(root);
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("splits the pair into the line that works today and the goals on it", () => {
+    const { today, goals } = pairLines(a.map.components, a.map.lines, "orders", "payments");
+    expect(today).toMatchObject({ from: "orders", to: "payments", via: "ChargeCustomer" });
+    expect(today!.goal).toBeUndefined();
+    expect(goals.map((l) => l.goal)).toEqual(["refunds"]);
+    expect(goalMerges(a.map.lines, "orders", "refunds")).toEqual([{ to: "payments", via: "ChargeCustomer", note: "Refunds a cancelled order", existingNote: undefined }]);
+  });
+
+  it("draws one edge for the pair, carrying the goal for its chip", () => {
+    const state = { root, analysis: a, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false } as unknown as EditorState;
+    const g = buildGraph(state, { showLibraryUse: false }, { level: 3, focus: "codebase:." });
+    const edges = g.edges.filter((e) => e.data!.from === "orders" && e.data!.to === "payments");
+    expect(edges).toHaveLength(1);
+    expect(edges[0].type).toBe("line");
+    expect(edges[0].data!.status).not.toBe("planned");
+    expect(edges[0].data!.goals).toEqual([{ goal: "refunds", note: "Refunds a cancelled order" }]);
+  });
+});

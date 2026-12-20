@@ -14,6 +14,7 @@ import {
 } from "@xyflow/react";
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
+import { LineEdge, PickLine } from "./LineEdge";
 import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
@@ -49,6 +50,7 @@ export type Selection =
   | { kind: "change"; id: string };
 
 const nodeTypes = { component: ComponentNode, band: BandNode, ghost: GhostNode, container: ContainerNode, frame: FrameNode };
+const edgeTypes = { line: LineEdge };
 
 /** Move the band and the ghosts to frame the view's top-level boxes where they are now (after a drag). */
 function reframe(nodes: CanvasNode[]): CanvasNode[] {
@@ -121,6 +123,9 @@ function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolea
       </span>
       <span>
         <i className="swatch swatch-planned" /> planned connection
+      </span>
+      <span>
+        <i className="swatch-goal-chip">+1</i> goal planned
       </span>
       <span>
         <i className="swatch swatch-cross" /> other codebase
@@ -269,6 +274,8 @@ function Editor({ state }: { state: EditorState }) {
     });
   }, [edges, nodes]);
 
+  const pickLine = useCallback((from: string, to: string) => setSelection({ kind: "line", from, to }), [setSelection]);
+
   const shownEdges = useMemo(() => {
     const edges = routedEdges;
     if (!focus) return edges;
@@ -281,7 +288,9 @@ function Editor({ state }: { state: EditorState }) {
     // Lit lines are drawn last, so they sit above the dimmed ones; never above the boxes, or they'd cover
     // the handles that new connections are dragged from.
     const shown = edges.map((e) =>
-      lit(e) ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel } : { ...e, className: `${e.className} dimmed`, label: undefined },
+      lit(e)
+        ? { ...e, className: `${e.className} focused`, label: e.data!.focusLabel }
+        : { ...e, className: `${e.className} dimmed`, label: undefined, data: { ...e.data!, dimmed: true } },
     );
     return [...shown.filter((e) => e.className.includes("dimmed")), ...shown.filter((e) => !e.className.includes("dimmed"))];
   }, [routedEdges, focus && JSON.stringify(focus)]);
@@ -663,12 +672,14 @@ function Editor({ state }: { state: EditorState }) {
       <main className="canvas" ref={canvasRef}>
         <SystemActionsContext.Provider value={systemActions}>
         <PeekContext.Provider value={togglePeek}>
+        <PickLine.Provider value={pickLine}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
           onNodeMouseEnter={(_, n) => (n.type === "component" || n.type === "container") && setHovered(n.id)}
           onNodeMouseLeave={() => setHovered(undefined)}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={(_, n) => {
@@ -737,6 +748,7 @@ function Editor({ state }: { state: EditorState }) {
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
+        </PickLine.Provider>
         </PeekContext.Provider>
         </SystemActionsContext.Provider>
         <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />

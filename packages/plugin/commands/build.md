@@ -29,7 +29,10 @@ what it needs first; don't build those on your own.
 - Steps 3–5: build only that goal. The connections the brief lists as planned for it are approved: build
   each one as its note says. Other open goals in the brief are for later.
 - Step 6: `codemap mark-built <component>#<goal>` removes the goal; the lines planned for it stay as
-  ordinary lines. If it was its change's last goal, the change is closed too.
+  ordinary lines. If it was its change's last goal, the change is closed too. A line planned for the goal
+  beside a line that already works merges into it: if `mark-built` stops to ask about notes, show the user
+  both notes, ask whether to fold the goal's note into the line's note, and run it again with `--fold-notes`
+  or `--keep-notes`.
 
 1. **Read the brief.** Run `codemap brief $ARGUMENTS`: the goal, where the code goes, nested
    components, the ports it can use and the rules. Confirm the component is planned and has a goal; if not,

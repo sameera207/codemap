@@ -130,7 +130,8 @@ uncommitted changes before you finish. When they report errors, fix them before 
    that goal (`codemap brief <component>#<goal>` for its brief). Its planned connections are approved:
    build each as its note says. Propose any other lines and ports it needs and wait for approval, as for
    a planned component. Once your changes add no check errors, run `codemap mark-built <component>#<goal>`: it removes the
-   goal, and its lines stay as ordinary lines. Don't add goals for ordinary tasks; suggest one only when
+   goal, and its lines stay as ordinary lines (one beside a line that already works merges into it; if it
+   asks, let the user choose `--fold-notes` or `--keep-notes`). Don't add goals for ordinary tasks; suggest one only when
    agreed work would change the architecture and won't be built right away.
 10. **Check the architecture impact while planning.** Whenever a plan, epic, spec or proposal is taking
    shape (in chat, an epic planner, OpenSpec or any other tool), before anyone slices it into tasks:

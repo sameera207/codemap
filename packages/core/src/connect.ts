@@ -16,12 +16,15 @@ import type { CodeMap } from "./types.js";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
-/** Which line: the component it starts in, the component it goes to and the port it goes through, if any. */
+/**
+ * Which line: the component it starts in, the component it goes to, the port it goes through, if any, and the
+ * goal it's planned for, if any. A pair can have a line that works today and lines planned for new goals beside it.
+ */
 export interface LineRef {
   from: string;
   to: string;
   via?: string;
-  /** Connecting only: the open goal on `from` the new line is planned for. */
+  /** The open goal on `from` the line is planned for; none for a line that works today. */
   goal?: string;
 }
 
@@ -50,7 +53,23 @@ export function isDrawnLine(map: Pick<CodeMap, "components" | "codebases">, line
   return isPlannedLine(map, line) || isCrossCodebaseLine(map, line);
 }
 
-const sameLine = (a: LineRef, b: LineRef) => a.from === b.from && a.to === b.to && (a.via || undefined) === (b.via || undefined);
+const sameLine = (a: LineRef, b: LineRef) =>
+  a.from === b.from && a.to === b.to && (a.via || undefined) === (b.via || undefined) && (a.goal || undefined) === (b.goal || undefined);
+
+const describe = (line: LineRef) => `${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}${line.goal ? ` for goal ${line.goal}` : ""}`;
+
+/**
+ * The lines planned for goal `goal` of `from` that a line which works today already covers (same ends and port):
+ * once the goal is built each merges into that line, and its note can be folded into the line's note.
+ */
+export function goalMerges(map: Pick<CodeMap, "lines">, from: string, goal: string): { to: string; via?: string; note?: string; existingNote?: string }[] {
+  return map.lines
+    .filter((l) => l.from === from && l.goal === goal)
+    .flatMap((l) => {
+      const twin = map.lines.find((o) => sameLine(o, { from, to: l.to, via: l.via }));
+      return twin ? [{ to: l.to, ...(l.via ? { via: l.via } : {}), ...(l.note ? { note: l.note } : {}), ...(twin.note ? { existingNote: twin.note } : {}) }] : [];
+    });
+}
 
 function cleanNote(note: string): string {
   const t = note.trim();
@@ -87,7 +106,10 @@ export function connectProblem(map: CodeMap, line: LineRef): string | undefined 
     const known = to.ports.some((p) => p.name === line.via) || from.ports.some((p) => p.name === line.via && p.direction === "outbound");
     if (!known) return `${line.via} is neither a port of ${to.id} nor an outbound port of ${from.id}`;
   }
-  if (map.lines.some((l) => sameLine(l, line))) return `${from.label} already connects to ${to.label}${line.via ? ` via ${line.via}` : ""}`;
+  if (map.lines.some((l) => sameLine(l, line)))
+    return line.goal
+      ? `${from.label} already has a line to ${to.label}${line.via ? ` via ${line.via}` : ""} planned for goal ${line.goal}`
+      : `${from.label} already connects to ${to.label}${line.via ? ` via ${line.via}` : ""}`;
   return undefined;
 }
 
@@ -108,11 +130,12 @@ function editLines(text: string, edit: (lines: YAMLSeq, doc: Document) => void):
   return `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${text.slice(m[0].length)}`;
 }
 
-/** The index of the item for `to` (and `via`) in a `lines` list: `- billing` or `- { to: billing, via: X }`. */
-function findItem(lines: YAMLSeq, to: string, via: string | undefined): number {
+/** The index of the item for `to` (and `via`, and `goal`) in a `lines` list: `- billing` or `- { to: billing, via: X, goal: Y }`. */
+export function findItem(lines: YAMLSeq, to: string, via: string | undefined, goal?: string): number {
   return lines.items.findIndex((item) => {
-    if (isScalar(item)) return item.value === to && !via;
-    if (isMap(item)) return item.get("to") === to && ((item.get("via") as string | undefined) || undefined) === (via || undefined);
+    if (isScalar(item)) return item.value === to && !via && !goal;
+    if (isMap(item))
+      return item.get("to") === to && ((item.get("via") as string | undefined) || undefined) === (via || undefined) && ((item.get("goal") as string | undefined) || undefined) === (goal || undefined);
     return false;
   });
 }
@@ -160,10 +183,10 @@ export function connectComponents(root: string, line: LineRef & { note: string }
 /** Change (or, with an empty string, remove) the note on any declared line. */
 export function setLineNote(root: string, line: LineRef, note: string): string[] {
   const clean = cleanNote(note);
-  if (!loaded(root).lines.some((l) => sameLine(l, line))) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
+  if (!loaded(root).lines.some((l) => sameLine(l, line))) throw new Error(`no line ${describe(line)}`);
   return writeComponent(root, line.from, (text) =>
     editLines(text, (lines, doc) => {
-      const i = findItem(lines, line.to, line.via);
+      const i = findItem(lines, line.to, line.via, line.goal);
       if (i < 0) throw new Error(`no line to ${line.to} in ${line.from}`);
       let item = lines.items[i];
       if (isScalar(item)) {
@@ -184,11 +207,11 @@ export function setLineNote(root: string, line: LineRef, note: string): string[]
 export function disconnectComponents(root: string, line: LineRef): string[] {
   const map = loaded(root);
   const existing = map.lines.find((l) => sameLine(l, line));
-  if (!existing) throw new Error(`no line ${line.from} → ${line.to}${line.via ? ` via ${line.via}` : ""}`);
+  if (!existing) throw new Error(`no line ${describe(line)}`);
   if (!isDrawnLine(map, existing)) throw new Error("only planned connections and connections to another codebase are removed here; this line is between built components in this repo");
   return writeComponent(root, line.from, (text) =>
     editLines(text, (lines) => {
-      const i = findItem(lines, line.to, line.via);
+      const i = findItem(lines, line.to, line.via, line.goal);
       if (i >= 0) lines.items.splice(i, 1);
     }),
   );

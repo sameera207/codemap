@@ -235,6 +235,13 @@ within the component), a `text` saying what to build, and optionally the `change
   It's planned (dashed, and not expected in the code) while that goal is open. When the goal is built,
   `goal:` is removed from the line and it becomes an ordinary line, checked against the code; when a goal
   is dropped, its lines go with it. A line naming a goal its component doesn't have is an error.
+- **Goals on a line that works.** A line is identified by its ends, its port and its goal, so a goal line can
+  sit beside a line that already works between the same components, and several goals can each plan one.
+  The editor draws them as one line with a chip (`+1 goal`); its inspector shows how the line works today and
+  what each goal adds. When such a goal is built its line merges into the one that works, and the engineer
+  chooses whether its note is folded into that line's note: in the editor when marking it built, and from
+  the CLI with `codemap mark-built <component>#<goal> --fold-notes` or `--keep-notes` (it stops and asks
+  when neither is given and the goal line has a note).
 
 ### 5.1.4 Changes
 

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { componentBrief, fileBrief, loadBriefInput } from "../src/brief.js";
 import { loadMap } from "../src/map.js";
 import { checkConnect, connectComponents, disconnectComponents, isPlannedLine, setLineNote } from "../src/connect.js";
-import { createComponent } from "../src/edit.js";
+import { createComponent, editGoal } from "../src/edit.js";
+import { markBuilt, NotesChoiceError } from "../src/built.js";
 import { loadConfig } from "../src/config.js";
 import { analyze } from "../src/analyze.js";
 
@@ -78,5 +79,42 @@ describe("planned connections", () => {
     expect(fileBrief(input, loadConfig(root), "src/orders/checkout.ts")!.text).toContain("(Orders asks Billing to invoice a paid order)");
     const a = await analyze(root);
     expect(a.findings.filter((f) => f.severity === "error" && f.component === "orders")).toEqual([]);
+  });
+
+  describe("a goal on a line that already works", () => {
+    const plan = () => {
+      const { id } = editGoal(root, "orders", { add: { text: "Refund cancelled orders", id: "refunds" } });
+      connectComponents(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: id, note: "Refunds a cancelled order" });
+    };
+
+    it("plans a second line beside it, told apart by its goal", () => {
+      plan();
+      const lines = map().lines.filter((l) => l.from === "orders" && l.to === "payments");
+      expect(lines).toHaveLength(2);
+      expect(lines.find((l) => l.goal)).toMatchObject({ goal: "refunds", note: "Refunds a cancelled order" });
+      expect(checkConnect(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: "refunds" })).toMatch(/planned for goal refunds/);
+      setLineNote(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: "refunds" }, "Refunds before shipping");
+      expect(map().lines.find((l) => l.goal === "refunds")!.note).toBe("Refunds before shipping");
+      expect(map().lines.find((l) => l.to === "payments" && !l.goal)!.note).toBeUndefined();
+      disconnectComponents(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: "refunds" });
+      expect(map().lines.filter((l) => l.from === "orders" && l.to === "payments")).toHaveLength(1);
+    });
+
+    it("asks whether to fold the goal's note in when the goal is built", async () => {
+      plan();
+      await expect(markBuilt(root, "orders#refunds", { force: true })).rejects.toBeInstanceOf(NotesChoiceError);
+      const r = await markBuilt(root, "orders#refunds", { force: true, notes: "fold" });
+      expect(r.merged).toEqual([{ to: "payments", via: "ChargeCustomer", note: "Refunds a cancelled order", folded: true }]);
+      expect(read("docs/arch/orders/orders.md")).toContain("  - { to: payments, via: ChargeCustomer, note: Refunds a cancelled order }");
+      expect(map().lines.filter((l) => l.from === "orders" && l.to === "payments")).toEqual([{ from: "orders", to: "payments", via: "ChargeCustomer", note: "Refunds a cancelled order" }]);
+    });
+
+    it("keeps the line's note when told to", async () => {
+      setLineNote(root, { from: "orders", to: "payments", via: "ChargeCustomer" }, "Charges the card");
+      plan();
+      const r = await markBuilt(root, "orders#refunds", { force: true, notes: "keep" });
+      expect(r.merged[0].folded).toBe(false);
+      expect(map().lines.filter((l) => l.from === "orders" && l.to === "payments")).toEqual([{ from: "orders", to: "payments", via: "ChargeCustomer", note: "Charges the card" }]);
+    });
   });
 });

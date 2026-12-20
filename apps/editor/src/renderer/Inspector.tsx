@@ -6,7 +6,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewComponentSeed } from "./NewComponentDialog";
-import { changeScope, codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, nestingParent, parentLine, type LineStatus } from "./graph";
+import { changeScope, codebaseColor, covers, goalMerges, isCross, isExternal, isPlanned, isTypeOnly, nestingParent, pairLines, parentLine, type LineStatus } from "./graph";
 
 interface Props {
   onNewComponent(seed: NewComponentSeed): void;
@@ -400,6 +400,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string>();
   const [removing, setRemoving] = useState<string>();
+  const [folding, setFolding] = useState<string>();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -409,6 +410,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
     setAdding(false);
     setEditingId(undefined);
     setRemoving(undefined);
+    setFolding(undefined);
     setError(undefined);
   }, [component.id]);
 
@@ -420,6 +422,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
       setAdding(false);
       setEditingId(undefined);
       setRemoving(undefined);
+      setFolding(undefined);
       setDraft("");
     } catch (e) {
       setError(ipcMessage(e));
@@ -552,13 +555,51 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
             {removing === g.id &&
               (() => {
                 const n = component.lines.filter((l) => l.goal === g.id).length;
-                const remove = (lines: "keep" | "drop") => void run(() => window.codemap.removeGoal(component.id, g.id, lines));
+                const remove = (lines: "keep" | "drop", notes?: "fold" | "keep") => void run(() => window.codemap.removeGoal(component.id, g.id, lines, notes));
+                // Lines planned for the goal that a line working today already covers: they merge into it, and the
+                // engineer chooses whether the goal's note is folded into that line's note.
+                const merges = goalMerges(component.lines, component.id, g.id).filter((m) => m.note);
+                if (folding === g.id && merges.length)
+                  return (
+                    <div className="goal-confirm goal-fold">
+                      {merges.map((m) => (
+                        <div key={`${m.to}>${m.via ?? ""}`} className="fold-line">
+                          <span>
+                            {component.id} → {label(m.to)}
+                            {m.via ? ` via ${m.via}` : ""} already works. Fold this goal's note into how it works?
+                          </span>
+                          <div className="fold-notes">
+                            <div>
+                              <span className="field-note">Today:</span> {m.existingNote ?? <em>no note</em>}
+                            </div>
+                            <div>
+                              <span className="field-note">Goal adds:</span> {m.note}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                      <button className="button" onClick={() => remove("keep", "fold")} disabled={busy}>
+                        Fold {merges.length === 1 ? "the note" : "the notes"} in
+                      </button>
+                      <button className="button button-quiet" onClick={() => remove("keep", "keep")} disabled={busy}>
+                        Keep {merges.length === 1 ? "the line's note" : "the lines' notes"}
+                      </button>
+                      <button className="button button-quiet" onClick={() => setFolding(undefined)} disabled={busy}>
+                        Back
+                      </button>
+                    </div>
+                  );
                 return (
                   <div className="goal-confirm">
                     <span>Remove this goal from the map?</span>
                     {n ? (
                       <>
-                        <button className="button" onClick={() => remove("keep")} disabled={busy} title="Its connections become ordinary lines, checked against the code">
+                        <button
+                          className="button"
+                          onClick={() => (merges.length ? setFolding(g.id) : remove("keep"))}
+                          disabled={busy}
+                          title="Its connections become ordinary lines, checked against the code"
+                        >
                           It's built: keep {n === 1 ? "its connection" : `its ${n} connections`}
                         </button>
                         <button className="button button-danger" onClick={() => remove("drop")} disabled={busy}>
@@ -570,7 +611,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
                         Remove
                       </button>
                     )}
-                    <button className="button button-quiet" onClick={() => setRemoving(undefined)} disabled={busy}>
+                    <button className="button button-quiet" onClick={() => { setRemoving(undefined); setFolding(undefined); }} disabled={busy}>
                       Cancel
                     </button>
                   </div>
@@ -900,7 +941,11 @@ function ComponentInspector({
 }
 
 function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
-  const line = analysis.map.lines.find((l) => l.from === from && l.to === to);
+  // The line that works today (or, with none, the first one planned), and the lines planned for open goals beside it.
+  const pair = pairLines(analysis.map.components, analysis.map.lines, from, to);
+  const line = pair.today ?? pair.goals[0];
+  const goalLines = pair.goals.filter((l) => l !== line);
+  const fromComponent = analysis.map.components.find((b) => b.id === from);
   const observed = line ? analysis.observed.filter((o) => covers(line, o)) : analysis.observed.filter((o) => o.from === from && o.to === to);
   const target = analysis.map.components.find((b) => b.id === to);
   const status: LineStatus = line
@@ -975,7 +1020,47 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           </p>
         )}
         {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
-        {line && <LineNote key={`${from}>${to}>${line.via ?? ""}`} from={from} to={to} via={line.via} note={line.note} planned={planned} cross={status === "cross"} onRemoved={() => onSelect({ kind: "component", id: from })} />}
+        {line && (
+          <LineNote
+            key={`${from}>${to}>${line.via ?? ""}>${line.goal ?? ""}`}
+            from={from}
+            to={to}
+            via={line.via}
+            goal={line.goal}
+            note={line.note}
+            planned={planned}
+            cross={status === "cross"}
+            label={goalLines.length && pair.today ? "How it works today" : undefined}
+            onRemoved={() => onSelect({ kind: "component", id: from })}
+          />
+        )}
+        {goalLines.length > 0 && (
+          <>
+            <div className="label label-goals">
+              {pair.today ? "Planned on this line" : "Also planned"} ({goalLines.length})
+            </div>
+            <ul className="line-goals">
+              {goalLines.map((g) => (
+                <li key={`${g.via ?? ""}>${g.goal}`}>
+                  <div className="line-goal-head">
+                    <button className="link" onClick={() => onSelect({ kind: "component", id: from })}>
+                      {from}#{g.goal}
+                    </button>
+                    {g.via && (
+                      <span className="field-note">
+                        {" "}
+                        via <code>{g.via}</code>
+                      </span>
+                    )}
+                  </div>
+                  <div className="goal-text">{fromComponent?.goals?.find((x) => x.id === g.goal)?.text}</div>
+                  <LineNote from={from} to={to} via={g.via} goal={g.goal} note={g.note} planned label="What it adds" onRemoved={() => undefined} />
+                </li>
+              ))}
+            </ul>
+            {pair.today && <p className="field-note">Once a goal is built, its line merges into this one; you choose whether its note is folded in.</p>}
+          </>
+        )}
         <div className="label">References ({refs.length})</div>
         <ul className="refs">
           {refs.map((r, i) => (
@@ -996,24 +1081,29 @@ function LineNote({
   from,
   to,
   via,
+  goal,
   note,
   planned,
   cross,
+  label,
   onRemoved,
 }: {
   from: string;
   to: string;
   via?: string;
+  /** The goal the line is planned for: it tells this line apart from others between the same components. */
+  goal?: string;
   note?: string;
   planned: boolean;
   cross?: boolean;
+  label?: string;
   onRemoved(): void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note ?? "");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const line = { from, to, via };
+  const line = { from, to, via, ...(goal ? { goal } : {}) };
   const run = async (action: () => Promise<void>, after?: () => void) => {
     setBusy(true);
     setError(undefined);
@@ -1030,7 +1120,7 @@ function LineNote({
 
   return (
     <>
-      <div className="label">What it means</div>
+      <div className="label">{label ?? "What it means"}</div>
       {editing ? (
         <div className="edit-form">
           <input
@@ -1075,7 +1165,7 @@ function LineNote({
           </div>
         </>
       )}
-      {planned && !editing && !cross && <p className="field-note">Planned: building the planned component makes this connection real in the code, as the note says.</p>}
+      {planned && !editing && !cross && !goal && <p className="field-note">Planned: building the planned component makes this connection real in the code, as the note says.</p>}
       {error && <div className="text-error field-note">{error}</div>}
     </>
   );

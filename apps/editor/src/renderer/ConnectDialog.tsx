@@ -75,11 +75,10 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     let live = true;
     setUpProblem(undefined);
     const end = (id: string) => analysis.map.components.find((b) => b.id === id);
-    // Between built components it needs a goal, which this dialog can add: only an existing line stops it.
+    // Between built components it needs a goal, which this dialog can add; a line planned for a goal can sit beside
+    // one that already works, so nothing else stops it.
     const upNeedsGoal = up && end(up.from)?.status !== "planned" && end(up.to)?.status !== "planned" && (end(up.from)?.codebase ?? "") === (end(up.to)?.codebase ?? "");
-    if (up && upNeedsGoal) {
-      if (analysis.map.lines.some((l) => l.from === up.from && l.to === up.to && !l.via)) setUpProblem(`${up.from} already connects to ${up.to}`);
-    } else if (up) void window.codemap.checkConnect({ ...up, goal: undefined }).then((p) => live && setUpProblem(p));
+    if (up && !upNeedsGoal) void window.codemap.checkConnect({ ...up, goal: undefined }).then((p) => live && setUpProblem(p));
     return () => {
       live = false;
     };

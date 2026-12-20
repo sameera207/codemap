@@ -151,7 +151,8 @@ export interface CodemapBridge {
    * Remove a goal from the map. Its planned connections stay as ordinary lines (`keep`: it's built) or go
    * with it (`drop`: it's no longer wanted).
    */
-  removeGoal(componentId: string, goalId: string, lines?: "keep" | "drop"): Promise<void>;
+  /** `notes`: when a kept line merges into one that already works, fold its note in or keep that line's note. */
+  removeGoal(componentId: string, goalId: string, lines?: "keep" | "drop", notes?: "fold" | "keep"): Promise<void>;
   /** How a component's own code is organised today: references, hubs, loops, layers, entry points, tests. */
   componentStructure(id: string): Promise<ComponentStructure>;
   /** What these nested components would take and the lines the code needs between them; nothing changes. */

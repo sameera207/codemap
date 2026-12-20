@@ -10,7 +10,7 @@ import { createChange, editNote, finishChange, updateChange, writeGrouping, type
 import { loadMap } from "./map.js";
 import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
 import { BaseRefError, changedFiles, toPosix } from "./files.js";
-import { markBuilt, NotBuiltError } from "./built.js";
+import { markBuilt, NotBuiltError, NotesChoiceError } from "./built.js";
 import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
@@ -78,6 +78,8 @@ Commands:
                      once its files pass checks; closes its change if that was the last goal
     --force            even if its files have check errors
     --keep-change      keep the change file when its last goal is built
+    --fold-notes       a goal line that merges into a line that already works adds its note to that line's
+    --keep-notes       ... or leaves that line's note as it is (one is required when such a line has a note)
   workflow           Workflow steps (\`workflow:\` and \`presets:\` in .codemap/config.yaml): when Codemap
                      tells Claude what, and what it checks
     list               each step: when it runs, what Claude is told, what's checked; --format json
@@ -866,19 +868,25 @@ function liveLink(root: string, changeId: string, input: ReturnType<typeof loadB
   return `https://github.com/${m[1]}/${m[2]}/blob/HEAD/${path}`;
 }
 
-/** `codemap mark-built <component|component#goal> [--force] [--keep-change]` */
+/** `codemap mark-built <component|component#goal> [--force] [--keep-change] [--fold-notes|--keep-notes]` */
 async function markBuiltCommand(args: Args): Promise<number> {
   const root = repoRoot(args);
   const ref = args.positional[0];
   if (!ref) {
-    console.error("usage: codemap mark-built <component> | <component>#<goal> [--force] [--keep-change]");
+    console.error("usage: codemap mark-built <component> | <component>#<goal> [--force] [--keep-change] [--fold-notes|--keep-notes]");
     return 2;
   }
+  if (args.flags.has("fold-notes") && args.flags.has("keep-notes")) {
+    console.error("codemap: pass --fold-notes or --keep-notes, not both");
+    return 2;
+  }
+  const notes = args.flags.has("fold-notes") ? "fold" : args.flags.has("keep-notes") ? "keep" : undefined;
   try {
-    const r = await markBuilt(root, ref, { force: args.flags.has("force"), keepChange: args.flags.has("keep-change") });
+    const r = await markBuilt(root, ref, { force: args.flags.has("force"), keepChange: args.flags.has("keep-change"), ...(notes ? { notes } : {}) });
     if (flag(args, "format") === "json") console.log(JSON.stringify(r));
     else {
       console.log(`✔ ${r.ref} marked built${r.kind === "goal" ? " (goal removed; its planned lines stay as ordinary lines)" : ""}`);
+      for (const m of r.merged) console.log(`  ${r.ref.split("#")[0]} → ${m.to}${m.via ? ` via ${m.via}` : ""} already worked: merged into it${m.note ? (m.folded ? ", note folded in" : ", its note unchanged") : ""}`);
       if (r.changeDone) console.log(`✔ change ${r.change} had no goals left: removed`);
       else if (r.change) console.log(`  change ${r.change} still has goals to build`);
       for (const f of r.files) console.log(`wrote ${f}`);
@@ -886,6 +894,10 @@ async function markBuiltCommand(args: Args): Promise<number> {
     }
     return 0;
   } catch (e) {
+    if (e instanceof NotesChoiceError) {
+      console.error(`codemap: ${e.message}`);
+      return 1;
+    }
     if (!(e instanceof NotBuiltError)) throw e;
     console.error(`codemap: ${e.message}`);
     for (const f of e.findings.slice(0, MAX_PER_CHECK)) console.error(`  [${f.check}] ${f.message}`);

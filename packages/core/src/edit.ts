@@ -356,15 +356,16 @@ export function goalIdFor(text: string, taken: string[]): string {
   return id;
 }
 
-/** What to do to a component's `goals` list. */
 /**
  * What to do to a component's `goals` list. Removing a goal also settles the lines planned for it:
  * `keep` (the default: it's built) leaves them as ordinary lines, `drop` (it's abandoned) removes them.
+ * A kept line that a line working today already covers (same ends and port) merges into it: `notes: "fold"`
+ * adds the goal line's note to that line's note, `"keep"` (the default) leaves that note as it is.
  */
 export type GoalEdit =
   | { add: { text: string; id?: string; change?: string } }
   | { update: { id: string; text?: string; change?: string | null } }
-  | { remove: string; lines?: "keep" | "drop" };
+  | { remove: string; lines?: "keep" | "drop"; notes?: "fold" | "keep" };
 
 /**
  * Apply `edit` to one component file's `goals` list, leaving the rest of the frontmatter and the notes intact.
@@ -419,7 +420,33 @@ export function applyGoalEdit(text: string, edit: GoalEdit): { text: string; id:
     if (isSeq(lines)) {
       const planned = (item: unknown) => isMap(item) && item.get("goal") === id;
       if (edit.lines === "drop") lines.items = lines.items.filter((item) => !planned(item));
-      else for (const item of lines.items) if (planned(item)) (item as YAMLMap).delete("goal");
+      else {
+        const viaOf = (item: YAMLMap) => (item.get("via") as string | undefined) || undefined;
+        // The line that works today with the same ends and port, if there is one.
+        const twin = (p: YAMLMap) =>
+          lines.items.findIndex((o) => (isScalar(o) ? o.value === p.get("to") && !viaOf(p) : isMap(o) && !o.get("goal") && o.get("to") === p.get("to") && viaOf(o) === viaOf(p)));
+        for (const item of [...lines.items]) {
+          if (!planned(item)) continue;
+          const p = item as YAMLMap;
+          const t = twin(p);
+          if (t < 0) {
+            p.delete("goal");
+            continue;
+          }
+          const added = p.get("note") as string | undefined;
+          if (edit.notes === "fold" && added) {
+            let target = lines.items[t];
+            if (isScalar(target)) {
+              target = doc.createNode({ to: p.get("to") }) as YAMLMap;
+              if (lines.flow) (target as YAMLMap).flow = true;
+              lines.items[t] = target;
+            }
+            const m = target as YAMLMap;
+            m.set("note", [String(m.get("note") ?? "").trim(), added.trim()].filter(Boolean).join(" "));
+          }
+          lines.items.splice(lines.items.indexOf(item), 1);
+        }
+      }
       if (!lines.items.length) doc.delete("lines");
     }
   }

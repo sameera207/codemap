@@ -6,6 +6,7 @@ import { findComponent, loadBriefInput } from "./brief.js";
 import { changeGoals } from "./change.js";
 import { editGoal, finishChange, updateComponent } from "./edit.js";
 import { changedFiles } from "./files.js";
+import { goalMerges } from "./connect.js";
 import type { Finding } from "./types.js";
 
 export interface MarkBuiltOptions {
@@ -13,6 +14,29 @@ export interface MarkBuiltOptions {
   force?: boolean;
   /** Keep the change file even when this was its last goal. */
   keepChange?: boolean;
+  /**
+   * A goal whose planned line meets a line that works today (same ends and port) merges into it: `fold` adds the
+   * goal line's note to that line's note, `keep` leaves it. Required when such a line has a note: the engineer decides.
+   */
+  notes?: "fold" | "keep";
+}
+
+/** The planned line merged into a line that works today, and its note when it wasn't folded in. */
+export interface MergedLine {
+  to: string;
+  via?: string;
+  note?: string;
+  folded: boolean;
+}
+
+/** Marking a goal built would merge lines with notes, and no `notes` choice was given: ask the engineer. */
+export class NotesChoiceError extends Error {
+  constructor(
+    message: string,
+    readonly merges: { to: string; via?: string; note?: string; existingNote?: string }[],
+  ) {
+    super(message);
+  }
 }
 
 export interface MarkBuiltResult {
@@ -27,6 +51,8 @@ export interface MarkBuiltResult {
   files: string[];
   /** Map files removed: the change file, when this was its last goal. */
   removed: string[];
+  /** A goal's planned lines that merged into lines that already worked. */
+  merged: MergedLine[];
 }
 
 export class NotBuiltError extends Error {
@@ -90,7 +116,16 @@ export async function markBuilt(root: string, ref: string, opts: MarkBuiltOption
     }
   }
 
-  const written = goalId ? editGoal(root, id, { remove: goalId, lines: "keep" }).files : updateComponent(root, id, { status: null, ...(component.change ? { change: null } : {}) });
+  const merges = goalId ? goalMerges(input.map, id, goalId) : [];
+  if (merges.some((m) => m.note) && !opts.notes) {
+    const list = merges.filter((m) => m.note).map((m) => `${id} → ${m.to}${m.via ? ` via ${m.via}` : ""}: "${m.note}"${m.existingNote ? ` (its note today: "${m.existingNote}")` : ""}`);
+    throw new NotesChoiceError(
+      `${ref}'s planned line${list.length === 1 ? "" : "s"} merge${list.length === 1 ? "s" : ""} into ${list.length === 1 ? "a line that already works" : "lines that already work"}. ` +
+        `Ask the engineer whether to fold the goal's note into the line's note, then run again with --fold-notes or --keep-notes:\n  ${list.join("\n  ")}`,
+      merges,
+    );
+  }
+  const written = goalId ? editGoal(root, id, { remove: goalId, lines: "keep", notes: opts.notes ?? "keep" }).files : updateComponent(root, id, { status: null, ...(component.change ? { change: null } : {}) });
   const removed: string[] = [];
   let changeDone = false;
   if (change && !opts.keepChange) {
@@ -100,5 +135,5 @@ export async function markBuilt(root: string, ref: string, opts: MarkBuiltOption
       changeDone = true;
     }
   }
-  return { ref: goalId ? `${id}#${goalId}` : id, kind: goalId ? "goal" : "component", ...(change ? { change } : {}), changeDone, files: [...new Set(written)].filter((f) => !removed.includes(f)), removed };
+  return { ref: goalId ? `${id}#${goalId}` : id, kind: goalId ? "goal" : "component", ...(change ? { change } : {}), changeDone, files: [...new Set(written)].filter((f) => !removed.includes(f)), removed, merged: merges.map((m) => ({ to: m.to, ...(m.via ? { via: m.via } : {}), ...(m.note ? { note: m.note } : {}), folded: opts.notes === "fold" && !!m.note })) };
 }
