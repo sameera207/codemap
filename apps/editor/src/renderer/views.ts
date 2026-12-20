@@ -208,3 +208,75 @@ export function ghostKind(a: Analysis, id: string): string {
 export function nodeLabel(a: Analysis, id: string): string {
   return containerById(a, id)?.label ?? a.map.components.find((c) => c.id === id)?.label ?? id;
 }
+
+/** A row of the sidebar's System tree: codebases, then their containers, then components. */
+export interface TreeNode {
+  kind: "codebase" | "container" | "component";
+  /** Codebase key (`.` for this repo, unlisted), container ID or component ID. */
+  id: string;
+  label: string;
+  children: TreeNode[];
+  /** For a container: virtual (dashed icon). */
+  virtual?: boolean;
+}
+
+/**
+ * The System tree (C4 levels spec, Sidebar): each codebase, then its containers when it's carved (a codebase that
+ * is one container lists its components directly), then components with their nested ones. Top-level databases,
+ * queues and externals sit under their codebase, after its containers.
+ */
+export function systemTree(a: Analysis): TreeNode[] {
+  const kids = new Map<string | undefined, Component[]>();
+  for (const c of a.map.components) kids.set(c.parent, [...(kids.get(c.parent) ?? []), c]);
+  const componentNode = (c: Component): TreeNode => ({ kind: "component", id: c.id, label: c.label, children: (kids.get(c.id) ?? []).map(componentNode) });
+  const byId = new Map(a.map.components.map((c) => [c.id, c]));
+  const keys = [...new Set(a.containers.map((c) => c.codebase))];
+  const homeKey = a.map.codebases.find((cb) => cb.home)?.id ?? ".";
+  return keys.map((key) => {
+    const containers = a.containers.filter((c) => c.codebase === key);
+    const carved = containers.some((c) => c.virtual);
+    const children: TreeNode[] = carved
+      ? containers.map((c) => ({
+          kind: "container" as const,
+          id: c.id,
+          label: c.label,
+          virtual: true,
+          // A virtual container is a component: list what's inside it. Ungrouped lists its top-level components.
+          children: (c.ungrouped ? c.components.map((id) => byId.get(id)!) : (kids.get(c.id) ?? [])).map(componentNode),
+        }))
+      : containers.flatMap((c) => c.components.map((id) => componentNode(byId.get(id)!)));
+    const outside = (kids.get(undefined) ?? []).filter((c) => a.containerOf[c.id] === c.id && !containerById(a, c.id) && (c.codebase ?? homeKey) === key);
+    return { kind: "codebase" as const, id: key, label: codebaseLabel(a, key), children: [...children, ...outside.map(componentNode)] };
+  });
+}
+
+/** The tree rows from the root down to `id` (a container or component), for expanding the tree to it. */
+export function treePath(tree: TreeNode[], id: string): string[] {
+  const walk = (nodes: TreeNode[], path: string[]): string[] | undefined => {
+    for (const n of nodes) {
+      const here = [...path, `${n.kind}:${n.id}`];
+      if (n.id === id && n.kind !== "codebase") return here;
+      const found = walk(n.children, here);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return walk(tree, []) ?? [];
+}
+
+/**
+ * Unmapped files in an L3 view: those in a folder that holds files of the view's components (nothing at L3 for a
+ * container with no files yet). At L2, or for a codebase that is one container, every unmapped file.
+ */
+export function unmappedIn(a: Analysis, v: View): string[] {
+  if (v.level === 2) return a.unmapped;
+  const container = containerById(a, v.focus);
+  if (container && !container.virtual) return a.unmapped;
+  const dirs = new Set(
+    viewComponents(a, v.focus)
+      .flatMap((c) => a.filesByComponent[c.id] ?? [])
+      .concat(a.filesByComponent[v.focus] ?? [])
+      .map((f) => f.slice(0, f.lastIndexOf("/") + 1)),
+  );
+  return a.unmapped.filter((f) => dirs.has(f.slice(0, f.lastIndexOf("/") + 1)));
+}

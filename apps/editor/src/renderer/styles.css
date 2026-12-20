@@ -2101,3 +2101,45 @@ ul.adapters {
   background: var(--panel-2);
   color: var(--muted);
 }
+
+/* Sidebar System tree: codebases, containers, components. */
+.tree-item.current {
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.tree-chevron {
+  flex: none;
+  width: 14px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+.tree-chevron.open {
+  transform: rotate(90deg);
+}
+.tree-chevron-space {
+  flex: none;
+  width: 14px;
+}
+.tree-mark {
+  margin-left: 0;
+}
+.tree-item .icon-container {
+  margin-right: 0;
+}
+.tree-codebase .tree-label {
+  font-weight: 600;
+}
+.tree-ungrouped {
+  color: var(--muted);
+  font-style: italic;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-chevron {
+    transition: none;
+  }
+}

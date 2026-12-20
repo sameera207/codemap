@@ -385,6 +385,8 @@ function Editor({ state }: { state: EditorState }) {
         onNewComponent={() => setCreating(newHere)}
         onMoved={(id) => select({ kind: "component", id })}
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
+        view={view}
+        onNavigate={navigate}
       />
       <main className="canvas">
         <SystemActionsContext.Provider value={systemActions}>

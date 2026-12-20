@@ -8,6 +8,7 @@ import { readLayout } from "@codemap/core";
 import { buildGraph, isGhostId } from "../src/renderer/graph.js";
 import { buildSystemGraph } from "../src/renderer/systemGraph.js";
 import type { EditorState } from "../src/shared/state.js";
+import { systemTree, treePath, unmappedIn } from "../src/renderer/views.js";
 import { canDrill, crumbs, ghostFor, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -123,5 +124,25 @@ describe("views with virtual containers", () => {
     const line = (from: string, to: string) => g.edges.find((e) => e.source === from && e.target === to);
     expect(line("commerce", "ungrouped:.")).toMatchObject({ label: "✕ 1", className: "line line-violation" });
     expect(line("commerce", "stripe")).toMatchObject({ className: "line line-present", data: { rollup: true } });
+  });
+
+  it("builds the sidebar's System tree: codebase, containers, components, then externals", () => {
+    const tree = systemTree(a);
+    const shape = (n: { kind: string; id: string; children: unknown[] }): unknown => [n.kind, n.id, ...(n.children as never[]).map(shape)];
+    expect(tree.map(shape)).toEqual([
+      [
+        "codebase",
+        ".",
+        ["container", "commerce", ["component", "commerce/orders"], ["component", "commerce/payments", ["component", "commerce/payments/refunds"]]],
+        ["container", "ungrouped:.", ["component", "legacy"], ["component", "notifications"], ["component", "shared"]],
+        ["component", "stripe"],
+      ],
+    ]);
+    expect(treePath(tree, "commerce/payments/refunds")).toEqual(["codebase:.", "container:commerce", "component:commerce/payments", "component:commerce/payments/refunds"]);
+  });
+
+  it("scopes Unmapped to the view's folders at L3, and to the system at L2", () => {
+    expect(unmappedIn(a, { level: 2 })).toEqual(["src/unmapped.ts"]);
+    expect(unmappedIn(a, { level: 3, focus: "commerce" })).toEqual([]);
   });
 });

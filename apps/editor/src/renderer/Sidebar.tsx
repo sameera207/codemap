@@ -1,9 +1,10 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import type { Analysis, Component, Codebase } from "@codemap/core";
 import { changeScope, codebaseColor, isExternal } from "./graph";
 import type { Selection } from "./App";
 import type { FileChange } from "../shared/state";
 import { LiveChanges } from "./LiveChanges";
+import { containerById, nodeLabel, SYSTEM, systemTree, treePath, unmappedIn, type TreeNode, type View } from "./views";
 
 interface Props {
   analysis: Analysis;
@@ -16,6 +17,10 @@ interface Props {
   onMoved(id: string): void;
   /** Open the codebase dialog: edit `codebase`, or add one when undefined. */
   onCodebase(codebase?: Codebase): void;
+  /** The view on the canvas: the tree expands to its focus and highlights it. */
+  view: View;
+  /** Go to a view, selecting a node there. */
+  onNavigate(view: View, select?: string): void;
 }
 
 const DRAG_TYPE = "application/x-codemap-component";
@@ -92,7 +97,11 @@ function NewChangeForm({ onCreated, onCancel }: { onCreated(id: string): void; o
   );
 }
 
-export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase }: Props) {
+/** Indent per tree level (C4 levels spec: 18 px). */
+const INDENT = 18;
+const rowKey = (n: TreeNode) => `${n.kind}:${n.id}`;
+
+export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase, view, onNavigate }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
   const [newChange, setNewChange] = useState(false);
   const [dragging, setDragging] = useState<string>();
@@ -132,56 +141,126 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
   const { components } = analysis.map;
   const errors = (id: string) => analysis.findings.some((f) => f.component === id && f.severity === "error");
 
-  const tree = (parent: string | undefined, depth: number): JSX.Element[] =>
-    components
-      .filter((b: Component) => b.parent === parent)
-      .flatMap((b) => [
-        <button
-          key={b.id}
-          draggable
+  const systemNodes = useMemo(() => systemTree(analysis), [analysis]);
+  // Rows shown open. Codebases and containers start open; the path to the current view and the selection always is.
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(systemNodes.flatMap((n) => [rowKey(n), ...n.children.filter((c) => c.kind === "container").map(rowKey)])));
+  const focusId = view.level === 3 ? view.focus : undefined;
+  const selectedId = selection?.kind === "component" || selection?.kind === "container" ? selection.id : undefined;
+  useEffect(() => {
+    const path = [...(focusId ? treePath(systemNodes, focusId) : []), ...(selectedId ? treePath(systemNodes, selectedId).slice(0, -1) : [])];
+    if (path.some((k) => !open.has(k))) setOpen((o) => new Set([...o, ...path]));
+  }, [focusId, selectedId, systemNodes]);
+  const toggle = (key: string) =>
+    setOpen((o) => {
+      const next = new Set(o);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  // Where dropping a component on a row moves it: inside a component or virtual container, or to the top level.
+  const dropTarget = (n: TreeNode) => (n.kind === "component" || (n.kind === "container" && !n.id.includes(":")) ? n.id : "");
+
+  const click = (n: TreeNode) => {
+    if (n.kind === "codebase") {
+      // A codebase goes to L2 with its first container selected.
+      const first = analysis.containers.find((c) => c.codebase === n.id);
+      return onNavigate(SYSTEM, first?.id);
+    }
+    if (n.kind === "container") return onNavigate({ level: 3, focus: n.id });
+    onSelect({ kind: "component", id: n.id });
+  };
+
+  const rows = (nodes: TreeNode[], depth: number): JSX.Element[] =>
+    nodes.flatMap((n) => {
+      const key = rowKey(n);
+      const component = n.kind === "component" ? components.find((b) => b.id === n.id) : undefined;
+      const container = n.kind === "container" ? containerById(analysis, n.id) : undefined;
+      const isOpen = open.has(key);
+      const current = n.id === focusId && n.kind !== "codebase";
+      const active = n.id === selectedId && n.kind !== "codebase";
+      const target = dropTarget(n);
+      const codebase = n.kind === "codebase" ? analysis.map.codebases.find((c) => c.id === n.id) : undefined;
+      const row = (
+        <div
+          key={key}
+          role="treeitem"
+          aria-expanded={n.children.length ? isOpen : undefined}
+          aria-current={current ? "location" : undefined}
+          tabIndex={0}
+          draggable={!!component}
           onDragStart={(e) => {
-            e.dataTransfer.setData(DRAG_TYPE, b.id);
+            if (!component) return;
+            e.dataTransfer.setData(DRAG_TYPE, n.id);
             e.dataTransfer.effectAllowed = "move";
-            setDragging(b.id);
+            setDragging(n.id);
             setMoveError(undefined);
           }}
           onDragEnd={() => {
             setDragging(undefined);
             setOver(undefined);
           }}
-          {...dropProps(b.id)}
-          className={`tree-item ${selection?.kind === "component" && selection.id === b.id ? "active" : ""} ${over === b.id ? "drop-target" : ""} ${dragging === b.id ? "drag-source" : ""}`}
-          style={{ paddingLeft: 12 + depth * 14 }}
-          onClick={() => onSelect({ kind: "component", id: b.id })}
-          title={b.id}
+          {...dropProps(target)}
+          className={["tree-item", `tree-${n.kind}`, active ? "active" : "", current ? "current" : "", over === target && n.kind !== "codebase" && target ? "drop-target" : "", dragging === n.id ? "drag-source" : ""].filter(Boolean).join(" ")}
+          style={{ paddingLeft: 12 + depth * INDENT }}
+          onClick={() => click(n)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") click(n);
+            else if (e.key === "ArrowRight" && n.children.length && !isOpen) toggle(key);
+            else if (e.key === "ArrowLeft" && isOpen) toggle(key);
+            else return;
+            e.preventDefault();
+          }}
+          title={n.kind === "codebase" ? n.label : n.id}
         >
-          <span className={`dot ${errors(b.id) ? "dot-error" : "dot-ok"}`} />
-          <span className="tree-label">{b.label}</span>
-          {!b.parent && isExternal(analysis.map.codebases, b) && (
-            <span className="codebase-mark" style={{ background: codebaseColor(analysis.map.codebases, b.codebase) }} title={`In ${analysis.map.codebases.find((c) => c.id === b.codebase)?.name}`} />
+          {n.children.length ? (
+            <button
+              className={`tree-chevron${isOpen ? " open" : ""}`}
+              aria-label={isOpen ? "Collapse" : "Expand"}
+              tabIndex={-1}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle(key);
+              }}
+            >
+              ›
+            </button>
+          ) : (
+            <span className="tree-chevron-space" />
           )}
-          {b.dragons && <span className="dragons-mark">⚠</span>}
-          {b.status === "planned" && (
+          {n.kind === "codebase" && <span className="codebase-mark tree-mark" style={{ background: codebase && !codebase.home ? codebaseColor(analysis.map.codebases, codebase.id) : "var(--muted)" }} />}
+          {n.kind === "container" && <i className="icon-container" aria-label="virtual container" />}
+          {component && <span className={`dot ${errors(n.id) ? "dot-error" : "dot-ok"}`} />}
+          <span className={`tree-label${container?.ungrouped ? " tree-ungrouped" : ""}`}>{n.label}</span>
+          {component?.dragons && <span className="dragons-mark">⚠</span>}
+          {component?.status === "planned" && (
             <span className="planned-mark" title="Planned: not built yet">
               planned
             </span>
           )}
-          <span className="count">{analysis.filesByComponent[b.id]?.length ?? 0}</span>
-        </button>,
-        ...tree(b.id, depth + 1),
-      ]);
+          {codebase?.home || n.id === "." ? <span className="count">this repo</span> : null}
+          <span className="count">{component ? (analysis.filesByComponent[n.id]?.length ?? 0) : container ? container.files : ""}</span>
+        </div>
+      );
+      return [row, ...(isOpen ? rows(n.children, depth + 1) : [])];
+    });
+
+  // Unmapped is scoped to the view's focus at L3, and to the whole system at L2.
+  const unmapped = unmappedIn(analysis, view);
+  const scopeLabel = view.level === 3 && unmapped !== analysis.unmapped ? nodeLabel(analysis, view.focus) : undefined;
 
   return (
     <aside className="sidebar">
       <LiveChanges analysis={analysis} changes={changes} selection={selection} onSelect={onSelect} />
       <div className={`section-title section-row ${over === "" ? "drop-target" : ""}`} {...dropProps("")}>
-        <span>Components</span>
-        <button className="icon-button" onClick={onNewComponent} title="New component">
+        <span>System</span>
+        <button className="icon-button" onClick={onNewComponent} title={view.level === 2 ? "New container" : "New component"}>
           +
         </button>
       </div>
-      <nav className="tree">{tree(undefined, 0)}</nav>
-      {dragging && <div className="drop-hint tree-hint">Drop on a component to nest it there, or on “Components” for the top level.</div>}
+      <nav className="tree" role="tree" aria-label="System">
+        {rows(systemNodes, 0)}
+      </nav>
+      {dragging && <div className="drop-hint tree-hint">Drop on a component or container to move it inside, or on “System” for the top level.</div>}
       {moveError && <div className="text-error tree-hint">{moveError}</div>}
       <div className="section-title section-row">
         <span>Changes</span>
@@ -235,13 +314,15 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
         ))}
       </div>
       <button className="section-title section-toggle" onClick={() => setShowUnmapped(!showUnmapped)}>
-        <span>{showUnmapped ? "▾" : "▸"} Unmapped</span>
-        <span className="count">{analysis.unmapped.length}</span>
+        <span>
+          {showUnmapped ? "▾" : "▸"} Unmapped{scopeLabel ? ` in ${scopeLabel}` : ""}
+        </span>
+        <span className="count">{unmapped.length}</span>
       </button>
       {showUnmapped && (
         <div className="unmapped">
-          {analysis.unmapped.length === 0 && <div className="empty">Every file is mapped.</div>}
-          {analysis.unmapped.slice(0, MAX_UNMAPPED).map((f) => (
+          {unmapped.length === 0 && <div className="empty">{scopeLabel ? `Every file here is mapped.` : "Every file is mapped."}</div>}
+          {unmapped.slice(0, MAX_UNMAPPED).map((f) => (
             <button
               key={f}
               className={`file ${selection?.kind === "file" && selection.file === f ? "active" : ""}`}
@@ -251,7 +332,7 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
               {f}
             </button>
           ))}
-          {analysis.unmapped.length > MAX_UNMAPPED && <div className="empty">… {analysis.unmapped.length - MAX_UNMAPPED} more</div>}
+          {unmapped.length > MAX_UNMAPPED && <div className="empty">… {unmapped.length - MAX_UNMAPPED} more</div>}
         </div>
       )}
     </aside>
