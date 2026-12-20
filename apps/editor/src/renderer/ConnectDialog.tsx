@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis } from "@codemap/core";
+import { parentLine } from "./graph";
 
 export interface ConnectSeed {
   from: string;
@@ -57,6 +58,18 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
     };
   }, [from, to, via, goal]);
 
+  // Nested components link through their parents (D26): offer that line; this one can still be drawn, with a warning.
+  const up = parentLine(analysis.map.components, from, to);
+  // Why the parents' line can't be drawn as it stands (it may need a goal on the parent), if it can't.
+  const [upProblem, setUpProblem] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    setUpProblem(undefined);
+    if (up) void window.codemap.checkConnect({ ...up, goal: undefined }).then((p) => live && setUpProblem(p));
+    return () => {
+      live = false;
+    };
+  }, [up?.from, up?.to]);
   const canSave = !problem && !!note.trim() && !saving;
   const save = async () => {
     if (!canSave) return;
@@ -137,6 +150,30 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
                   ))}
                 </select>
               </>
+            )}
+            {up && (
+              <div className="field-note hint-warning">
+                {from} → {to} links a nested component past its parent, and checks warn about it. Nested components link through their parents:{" "}
+                {upProblem ? (
+                  <>
+                    {up.from} → {up.to} covers it, but can't be drawn yet: {upProblem}.
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="link"
+                      disabled={saving}
+                      onClick={() => {
+                        setFrom(up.from);
+                        setTo(up.to);
+                      }}
+                    >
+                      connect {up.from} → {up.to} instead
+                    </button>
+                    , which covers it.
+                  </>
+                )}
+              </div>
             )}
             <div className={problem ? "text-error field-note" : "field-note"}>
               {problem ??

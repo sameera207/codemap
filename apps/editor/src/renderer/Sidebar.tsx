@@ -116,7 +116,11 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
     if (!dragging) return false;
     if (target === dragging || target.startsWith(dragging + "/")) return false;
     const parent = components.find((b) => b.id === dragging)?.parent ?? "";
-    return target !== parent;
+    if (target === parent) return false;
+    // Nesting stops one level below a component (D26): containers aren't a level.
+    const depth = components.filter((b) => (b.id === target || target.startsWith(b.id + "/")) && !b.container).length;
+    const below = components.some((b) => b.id.startsWith(dragging + "/") && !b.container) ? 1 : 0;
+    return !target || depth + below <= 1;
   };
   const dropProps = (target: string) => ({
     onDragOver: (e: DragEvent) => {

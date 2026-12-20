@@ -763,6 +763,9 @@ ul.adapters {
   color: var(--muted);
   line-height: 1.5;
 }
+.hint-warning {
+  color: var(--warning);
+}
 
 /* Bottom bar */
 .bottombar {

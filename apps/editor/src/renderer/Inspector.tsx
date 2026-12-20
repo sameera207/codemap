@@ -6,7 +6,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { CoversEditor } from "./CoversEditor";
 import type { NewComponentSeed } from "./NewComponentDialog";
-import { changeScope, codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, type LineStatus } from "./graph";
+import { changeScope, codebaseColor, covers, isCross, isExternal, isPlanned, isTypeOnly, nestingParent, parentLine, type LineStatus } from "./graph";
 
 interface Props {
   onNewComponent(seed: NewComponentSeed): void;
@@ -787,6 +787,10 @@ function ComponentInspector({
                 </button>
               </div>
             )}
+            {/* Nesting stops one level below a component (D26): a nested component's structure is its code. */}
+            {nestingParent(analysis.map.components, id) ? (
+              <div className="field-note">Nested in {analysis.map.components.find((b) => b.id === nestingParent(analysis.map.components, id))?.label}: components nest one level deep, so its structure is its code.</div>
+            ) : (
             <div className="nested-actions">
               <button className="button button-quiet nested-button" onClick={() => onNewComponent({ parent: id })}>
                 + Nested component inside {component.label}
@@ -801,6 +805,7 @@ function ComponentInspector({
                 </button>
               )}
             </div>
+            )}
             <div className="label">Lines</div>
             {outLines.length + inLines.length === 0 && <div className="empty">None declared.</div>}
             <ul className="lines">
@@ -912,6 +917,8 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
   const refs = observed.flatMap((o) => o.refs);
   // Drawn by hand (planned, or across codebases): its note can be required and it can be removed here.
   const planned = !!line && (isPlanned(analysis.map.components, line) || isCross(analysis.map.components, analysis.map.codebases, line));
+  // Nested components link through their parents (D26): the line to declare, or to draw instead of this one.
+  const up = parentLine(analysis.map.components, from, to);
 
   return (
     <>
@@ -939,7 +946,21 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           <p className="hint">
             {from} references {to}
             {target?.ports.length ? `, but not through a declared line to one of its ports` : ""}. Refactor through a declared line, or
-            propose adding <code>{`{ to: ${to} }`}</code> to {from}'s lines.
+            propose adding <code>{`{ to: ${up?.to ?? to} }`}</code> to {up?.from ?? from}'s lines
+            {up ? " (nested components link through their parents)" : ""}.
+          </p>
+        )}
+        {line && up && (
+          <p className="hint hint-warning">
+            This line links a nested component past its parent. Draw{" "}
+            <button className="link" onClick={() => onSelect({ kind: "component", id: up.from })}>
+              {up.from}
+            </button>{" "}
+            →{" "}
+            <button className="link" onClick={() => onSelect({ kind: "component", id: up.to })}>
+              {up.to}
+            </button>{" "}
+            instead: a line covers what's nested in its ends.
           </p>
         )}
         {isTypeOnly(observed) && <p className="hint">Types only: every reference is a type import, so there's no runtime dependency.</p>}

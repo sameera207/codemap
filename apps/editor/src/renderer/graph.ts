@@ -165,6 +165,24 @@ const GROUP_HEADER = 36;
 
 export const isWithin = (ancestor: string, id: string) => id === ancestor || id.startsWith(ancestor + "/");
 
+/** The component a nested component is nested in (not a container), or undefined at the component level (same rule as core's `nestingParent`, D26). */
+export function nestingParent(components: Pick<Component, "id" | "container">[], id: string): string | undefined {
+  let best: Pick<Component, "id" | "container"> | undefined;
+  for (const c of components) if (id.startsWith(c.id + "/") && (!best || c.id.length > best.id.length)) best = c;
+  return best && !best.container ? best.id : undefined;
+}
+
+/** The line to draw instead when an end is nested and the other end is outside its parent (same rule as core's `parentLine`, D26). */
+export function parentLine(components: Pick<Component, "id" | "container">[], from: string, to: string): { from: string; to: string } | undefined {
+  const up = (end: string, other: string) => {
+    let id = end;
+    for (let p = nestingParent(components, id); p && !isWithin(p, other); p = nestingParent(components, id)) id = p;
+    return id;
+  };
+  const line = { from: up(from, to), to: up(to, from) };
+  return line.from === from && line.to === to ? undefined : line;
+}
+
 /**
  * A line is planned while either end is a planned component, or while the goal it's planned for is open on
  * the component it starts from (same rule as core's `isPlannedLine`).
