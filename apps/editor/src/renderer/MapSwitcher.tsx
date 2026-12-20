@@ -15,7 +15,7 @@ const shortPath = (p: string) => p.split("/").filter(Boolean).slice(-2).join("/"
  * The open map's name in the top bar. Clicking it lists recently opened maps and "Open map…",
  * so switching maps lives in one place instead of a button that's rarely needed.
  */
-export function MapSwitcher({ label, root, mapRoot }: Props) {
+export function MapSwitcher({ label, root, mapRoot, compact }: Props & { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const [recent, setRecent] = useState<RecentMap[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -39,11 +39,18 @@ export function MapSwitcher({ label, root, mapRoot }: Props) {
 
   return (
     <div className="map-switcher" ref={ref}>
-      <button className="map-switcher-button" onClick={() => setOpen(!open)} title={`${root}/${mapRoot}`} aria-haspopup="menu" aria-expanded={open}>
-        <span className="map-name">{label}</span>
-        <span className="map-path">{shortPath(root)}</span>
-        <span className="caret">▾</span>
-      </button>
+      {compact ? (
+        // Beside the breadcrumb: the map's name is already its first part.
+        <button className="map-switcher-button map-switcher-compact" onClick={() => setOpen(!open)} title={`Switch map · ${root}/${mapRoot}`} aria-label="Switch map" aria-haspopup="menu" aria-expanded={open}>
+          <span className="caret">▾</span>
+        </button>
+      ) : (
+        <button className="map-switcher-button" onClick={() => setOpen(!open)} title={`${root}/${mapRoot}`} aria-haspopup="menu" aria-expanded={open}>
+          <span className="map-name">{label}</span>
+          <span className="map-path">{shortPath(root)}</span>
+          <span className="caret">▾</span>
+        </button>
+      )}
       {open && (
         <div className="menu" role="menu">
           <div className="menu-section">Recent maps</div>

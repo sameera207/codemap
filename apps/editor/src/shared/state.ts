@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
+import type { Analysis, ComponentKind, Layout, Position, SavedView, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -6,8 +6,10 @@ export interface EditorState {
   analysis?: Analysis;
   /** Per component: each `covers` entry and how many repo files it matches (live match count). */
   coverStats: Record<string, { glob: string; count: number }[]>;
-  /** Component positions from `.codemap/layout.json`, if any. */
-  layout: Record<string, { x: number; y: number }>;
+  /** Saved positions per view, from `.codemap/layout.json`. */
+  layout: Layout;
+  /** The view last open on this machine (`.codemap/view.json`), read when the map opens. */
+  savedView?: SavedView;
   ranAt: number;
   running: boolean;
   error?: string;
@@ -103,6 +105,10 @@ export interface CodemapBridge {
   recentMaps(): Promise<RecentMap[]>;
   /** Open the map at `root` in this window; false if it isn't a Codemap repo. */
   openMap(root: string): Promise<boolean>;
+  /** Save where a node sits in a view (`system`, or the container or component the view is inside). */
+  savePosition(view: string, id: string, p: Position): Promise<void>;
+  /** Remember the open view for next time, on this machine. */
+  saveView(view: SavedView): Promise<void>;
   /** Open a folder in Finder. */
   openFolder(path: string): Promise<void>;
   revealFile(file: string): Promise<void>;

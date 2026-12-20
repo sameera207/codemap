@@ -7,6 +7,7 @@ import { loadConfig, STATE_DIR } from "./config.js";
 import { listRepoFiles, toPosix } from "./files.js";
 import { isAncestor, matcher, resolveOwnership } from "./ownership.js";
 import { renderMap, writeRendered } from "./render.js";
+import { remapLayout } from "./layout.js";
 import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type ChangeNoteKind, type ComponentKind, type Line } from "./types.js";
 
 /** Fields of a component the editor can change. Component IDs are folder paths and are not renamed here. */
@@ -723,28 +724,10 @@ export function deleteComponent(root: string, id: string): string[] {
   }
   rmSync(join(root, config.mapRoot, id), { recursive: true, force: true });
 
-  editLayout(root, (layout) => {
-    delete layout[id];
-  });
+  remapLayout(root, (x) => (x === id || isAncestor(id, x) ? undefined : x));
 
   const reloaded = loadMap(root, config.mapRoot).map;
   return [...new Set([...plan.mapFiles, ...changed, ...writeRendered(root, renderMap(root, reloaded))])];
-}
-
-/** Apply `edit` to `.codemap/layout.json` if it exists; writes only when something changed. */
-function editLayout(root: string, edit: (layout: Record<string, unknown>) => void): void {
-  const path = join(root, STATE_DIR, "layout.json");
-  if (!existsSync(path)) return;
-  try {
-    const before = readFileSync(path, "utf8");
-    const layout = JSON.parse(before);
-    if (!layout || typeof layout !== "object" || Array.isArray(layout)) return;
-    edit(layout);
-    const after = JSON.stringify(layout, null, 2) + "\n";
-    if (JSON.stringify(JSON.parse(before)) !== JSON.stringify(layout)) writeFileSync(path, after);
-  } catch {
-    // A broken layout file isn't ours to fix here.
-  }
 }
 
 /** Component `id`, or one nested in it, mapped to where it lives after `id` becomes `to`. */
@@ -882,14 +865,7 @@ export function moveComponent(root: string, id: string, parent: string | undefin
   const fixed = applyComponentUpdate(text, { codebase: parent ? null : (codebase ?? null), ...(wasContainer ? { container: null } : {}) });
   if (fixed !== text) writeFileSync(movedFile, fixed);
 
-  editLayout(root, (layout) => {
-    for (const key of Object.keys(layout)) {
-      if (remap(key) !== key) {
-        layout[remap(key)] = layout[key];
-        delete layout[key];
-      }
-    }
-  });
+  remapLayout(root, remap);
 
   const reloaded = loadMap(root, config.mapRoot).map;
   for (const f of writeRendered(root, renderMap(root, reloaded))) changed.add(f);

@@ -23,6 +23,8 @@ import { Sidebar } from "./Sidebar";
 import { CodebaseDialog } from "./CodebaseDialog";
 import { MapSwitcher } from "./MapSwitcher";
 import { DescribeDialog } from "./DescribeDialog";
+import { Breadcrumb, JumpDialog, LevelChip } from "./Navigation";
+import { canDrill, containerById, parentView, sameView, startView, viewComponents, viewExists, viewKey, viewOf, type View } from "./views";
 import type { Codebase } from "@codemap/core";
 
 declare global {
@@ -86,7 +88,17 @@ function Editor({ state }: { state: EditorState }) {
     localStorage.setItem(LIBRARY_USE_KEY, v ? "1" : "0");
     setShowLibraryUseRaw(v);
   }, []);
-  const graph = useMemo(() => buildGraph(state, { showLibraryUse }), [state.analysis, state.layout, state.changes, showLibraryUse]);
+  // The view on the canvas (C4 levels): the saved one, else where the editor opens first.
+  const [view, setViewRaw] = useState<View>(() => startView(analysis, state.savedView));
+  // A view whose focus went away (deleted, moved) falls back to the start view.
+  useEffect(() => {
+    if (!viewExists(analysis, view)) setViewRaw(startView(analysis));
+  }, [analysis]);
+  useEffect(() => {
+    void window.codemap.saveView(view);
+  }, [viewKey(view), view.level]);
+  const [jumping, setJumping] = useState(false);
+  const graph = useMemo(() => buildGraph(state, { showLibraryUse }, view), [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view)]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<ComponentNodeData>>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
@@ -179,45 +191,99 @@ function Editor({ state }: { state: EditorState }) {
 
   // Components the user dragged this session keep their spot; the rest follow the fresh auto-layout,
   // so a newly created component doesn't land on top of one still sitting at its old position.
+  // Keyed by view, since a component can be a box in one view and nested in another.
   const dragged = useRef(new Set<string>());
+  const shownView = useRef(viewKey(view));
+  // Fit the canvas to a node (or the whole view) once the next view's nodes are in.
+  const pendingFit = useRef<{ node?: string } | undefined>(undefined);
   useEffect(() => {
+    const changedView = shownView.current !== viewKey(view);
+    shownView.current = viewKey(view);
     // Reuse existing node objects so React Flow keeps their measured size and handle bounds;
-    // replacing them outright drops every edge until the nodes are re-measured.
+    // replacing them outright drops every edge until the nodes are re-measured. A new view starts fresh.
     setNodes((current) => {
+      if (changedView) return graph.nodes.map((n) => ({ ...n, selected: n.id === pendingFit.current?.node }));
       const existing = new Map(current.map((n) => [n.id, n]));
       return graph.nodes.map((n) => {
         const prev = existing.get(n.id);
         if (!prev) return n;
-        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, position: dragged.current.has(n.id) ? prev.position : n.position };
+        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, extent: n.extent, position: dragged.current.has(`${viewKey(view)}\0${n.id}`) ? prev.position : n.position };
       });
     });
     setEdges(graph.edges);
+    const fit = pendingFit.current;
+    if (fit) {
+      pendingFit.current = undefined;
+      // After React Flow has measured the new nodes.
+      requestAnimationFrame(() => void flow.fitView(fit.node ? { nodes: [{ id: fit.node }], duration: 300, padding: 0.6, maxZoom: 1.2 } : { padding: 0.2, duration: 200 }));
+    }
   }, [graph, setNodes, setEdges]);
 
-  const select = useCallback(
-    (sel: Selection) => {
-      setSelection(sel);
-      if (sel.kind === "component") {
-        setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === sel.id })));
-        void flow.fitView({ nodes: [{ id: sel.id }], duration: 300, padding: 0.6, maxZoom: 1.2 });
+  /** Go to a view, selecting a node there on arrival (going up ends with the box you came from selected). */
+  const navigate = useCallback(
+    (to: View, node?: string) => {
+      setHovered(undefined);
+      setSelection(node ? { kind: "component", id: node } : undefined);
+      if (sameView(to, view)) {
+        if (node) {
+          setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === node })));
+          void flow.fitView({ nodes: [{ id: node }], duration: 300, padding: 0.6, maxZoom: 1.2 });
+        }
+        return;
       }
+      pendingFit.current = { node };
+      setViewRaw(to);
     },
-    [flow, setNodes, setSelection],
+    [view, flow, setNodes, setSelection],
   );
 
-  // Delete/Backspace on a selected component asks to delete it (never while typing).
+  // A component drawn in another view takes the canvas there first.
+  const select = useCallback(
+    (sel: Selection) => {
+      if (sel.kind !== "component") return setSelection(sel);
+      const here = viewComponents(analysis, view.level === 3 ? view.focus : "").some((c) => c.id === sel.id);
+      const there = here ? view : viewOf(analysis, sel.id);
+      if (there) navigate(there, sel.id);
+      else if (canDrill(analysis, sel.id)) navigate({ level: 3, focus: sel.id });
+      else setSelection(sel);
+    },
+    [analysis, view, navigate, setSelection],
+  );
+
+  /** Drill into a container or a component with nested components; a leaf is selected instead. */
+  const drill = useCallback(
+    (id: string) => {
+      if (canDrill(analysis, id)) navigate({ level: 3, focus: id });
+      else select({ kind: "component", id });
+    },
+    [analysis, navigate, select],
+  );
+  const goUp = useCallback(() => {
+    const up = parentView(analysis, view);
+    if (up) navigate(up.view, up.select);
+  }, [analysis, view, navigate]);
+
+  // Keys (never while typing or in a dialog): Enter or ⌘↓ drills in, Esc, Backspace or ⌘↑ goes up,
+  // Delete asks to delete the selected component, ⌘K jumps anywhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing || describing) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && selection?.kind === "component") {
-        e.preventDefault();
-        setDeleting(selection.id);
-      }
+      if (t.closest("input, textarea, select, [contenteditable]") || creating || deleting || connecting || editing || describing || jumping || editingCodebase) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const component = selection?.kind === "component" ? selection.id : undefined;
+      if (mod && e.key.toLowerCase() === "k") setJumping(true);
+      else if (component && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(component);
+      else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
+      else if (e.key === "Delete" && component) setDeleting(component);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp]);
+
+  // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
+  const newHere = view.level === 3 && analysis.map.components.some((c) => c.id === view.focus) ? { parent: view.focus } : {};
 
   const errors = analysis.findings.filter((f) => f.severity === "error").length;
   const warnings = analysis.findings.filter((f) => f.severity === "warning").length;
@@ -226,7 +292,9 @@ function Editor({ state }: { state: EditorState }) {
     <div className="app">
       <header className="topbar">
         <div className="brand">Codemap</div>
-        <MapSwitcher label={analysis.map.systemLabel} root={state.root} mapRoot={analysis.config.mapRoot} />
+        <Breadcrumb analysis={analysis} view={view} onNavigate={navigate} />
+        <MapSwitcher compact label={analysis.map.systemLabel} root={state.root} mapRoot={analysis.config.mapRoot} />
+        <LevelChip analysis={analysis} view={view} onNavigate={navigate} />
         <div className="spacer" />
         <div className="chips">
           <button className={`chip ${errors ? "chip-error" : "chip-ok"}`} onClick={() => setSelection(undefined)}>
@@ -240,7 +308,7 @@ function Editor({ state }: { state: EditorState }) {
           <span className="chip">{analysis.unmapped.length} unmapped</span>
         </div>
         <div className="actions">
-          <button className="button" onClick={() => setCreating({})}>
+          <button className="button" onClick={() => setCreating(newHere)}>
             + New component
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
@@ -253,7 +321,7 @@ function Editor({ state }: { state: EditorState }) {
         changes={state.changes ?? []}
         selection={selection}
         onSelect={select}
-        onNewComponent={() => setCreating({})}
+        onNewComponent={() => setCreating(newHere)}
         onMoved={(id) => select({ kind: "component", id })}
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
       />
@@ -269,15 +337,17 @@ function Editor({ state }: { state: EditorState }) {
           onNodeClick={(_, n) => {
             if (selection?.kind !== "component" || selection.id !== n.id) setSelection({ kind: "component", id: n.id });
           }}
-          onNodeDragStop={(_, n) => dragged.current.add(n.id)}
-          onNodeDoubleClick={(_, n) => {
-            setSelection({ kind: "component", id: n.id });
-            setEditing(true);
+          onNodeDragStop={(_, n) => {
+            dragged.current.add(`${viewKey(view)}\0${n.id}`);
+            // The view's top-level boxes keep their place in .codemap/layout.json; nested ones follow auto-layout.
+            if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
           }}
+          // Double-click drills in; on a component with nothing nested, it selects it.
+          onNodeDoubleClick={(_, n) => drill(n.id)}
           zoomOnDoubleClick={false}
           onEdgeClick={(_, e) => setSelection({ kind: "line", from: e.data!.from, to: e.data!.to })}
           onPaneClick={(e) => {
-            if (e.detail === 2) setCreating({});
+            if (e.detail === 2) setCreating(newHere);
             else setSelection(undefined);
           }}
           // Connections are drawn by hand only while planning (one end is a planned component, or the line is
@@ -317,7 +387,7 @@ function Editor({ state }: { state: EditorState }) {
           onClose={() => setCreating(undefined)}
           onCreated={(id) => {
             setCreating(undefined);
-            setSelection({ kind: "component", id });
+            select({ kind: "component", id });
           }}
         />
       )}
@@ -330,6 +400,16 @@ function Editor({ state }: { state: EditorState }) {
           onWritten={() => {
             setDescribing(undefined);
             select({ kind: "component", id: describing });
+          }}
+        />
+      )}
+      {jumping && (
+        <JumpDialog
+          analysis={analysis}
+          onClose={() => setJumping(false)}
+          onJump={(t) => {
+            setJumping(false);
+            navigate(t.view, t.select);
           }}
         />
       )}

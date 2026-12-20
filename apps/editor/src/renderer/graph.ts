@@ -1,7 +1,13 @@
 import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
-import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line } from "@codemap/core";
+import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line, Layout, Position } from "@codemap/core";
 import type { EditorState } from "../shared/state";
+import { viewComponents, viewKey, type View } from "./views";
+
+/** Positions saved for one view, over any from an older flat layout file (same rule as core's `viewPositions`). */
+function viewPositions(layout: Layout, view: string): Record<string, Position> {
+  return { ...layout.legacy, ...layout.views[view] };
+}
 
 export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
 
@@ -234,20 +240,30 @@ function autoLayout(components: Component[], links: { from: string; to: string }
   return pos;
 }
 
-export function buildGraph(state: EditorState, opts: GraphOptions = { showLibraryUse: false }): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
+/**
+ * The canvas for one view. At L3 that's the components inside the focus (its roots drawn at the top, their nested
+ * components inside them); lines with an end outside the view are left out.
+ */
+export function buildGraph(state: EditorState, opts: GraphOptions = { showLibraryUse: false }, view?: View): { nodes: Node<ComponentNodeData>[]; edges: Edge<LineEdgeData>[] } {
   const a = state.analysis as Analysis;
-  const { components, lines } = a.map;
+  const all = a.map.components;
+  // A view's roots are drawn as if top-level, so they lose their parent on this canvas.
+  const scoped = view?.level === 3 ? viewComponents(a, view.focus) : view ? [] : all;
+  const inView = new Set(scoped.map((b) => b.id));
+  const components = scoped.map((b) => (b.parent && !inView.has(b.parent) ? { ...b, parent: undefined } : b));
+  const lines = a.map.lines.filter((l) => inView.has(l.from) && inView.has(l.to));
+  const observed = a.observed.filter((o) => inView.has(o.from) && inView.has(o.to));
   const byId = new Map(components.map((b) => [b.id, b]));
   const parents = new Set(components.map((b) => b.parent).filter(Boolean));
 
-  const pos = autoLayout(components, [...lines, ...a.observed]);
-  // Saved positions (top-level components) win over auto-layout.
-  for (const [id, p] of Object.entries(state.layout)) {
+  const pos = autoLayout(components, [...lines, ...observed]);
+  // Saved positions (the view's top-level boxes) win over auto-layout.
+  for (const [id, p] of Object.entries(viewPositions(state.layout, view ? viewKey(view) : "system"))) {
     const cur = pos.get(id);
     if (cur && !byId.get(id)?.parent) pos.set(id, { ...cur, ...p });
   }
 
-  const usedBy = (id: string) => [...new Set(a.observed.filter((o) => isWithin(id, o.to) && isLibraryUse(lines, o)).map((o) => o.from))].sort();
+  const usedBy = (id: string) => [...new Set(a.observed.filter((o) => isWithin(id, o.to) && isLibraryUse(a.map.lines, o)).map((o) => o.from))].sort();
   const count = (id: string, severity: string) => a.findings.filter((f) => f.component === id && f.severity === severity).length;
   const changed = (id: string) => {
     const mine = (state.changes ?? []).filter((c) => c.component && isWithin(id, c.component));
@@ -292,11 +308,11 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
 
   for (const l of lines) {
     if (!byId.has(l.to)) continue;
-    const observed = a.observed.filter((o) => covers(l, o));
-    const n = observed.reduce((s, o) => s + o.count, 0);
+    const behind = observed.filter((o) => covers(l, o));
+    const n = behind.reduce((s, o) => s + o.count, 0);
     const status: LineStatus = n ? "present" : isPlanned(components, l) ? "planned" : isCross(components, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
-    const typeOnly = isTypeOnly(observed);
+    const typeOnly = isTypeOnly(behind);
     const label = name;
     const focusLabel = name ? (n ? `${name} · ${n}` : name) : n ? String(n) : undefined;
     edges.push({
@@ -310,12 +326,12 @@ export function buildGraph(state: EditorState, opts: GraphOptions = { showLibrar
       className: `line line-${status}${typeOnly ? " line-types" : ""}`,
       style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed, typeOnly, label, focusLabel },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel },
     });
   }
 
-  for (const o of a.observed) {
-    if (lines.some((l) => covers(l, o))) continue;
+  for (const o of observed) {
+    if (a.map.lines.some((l) => covers(l, o))) continue;
     const status: LineStatus = o.declared ? "uses" : "violation";
     if (status === "uses" && !opts.showLibraryUse) continue;
     const typeOnly = isTypeOnly([o]);

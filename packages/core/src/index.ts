@@ -17,4 +17,5 @@ export { mermaidFindings, renderChange, renderChangeGoals, renderComponent, rend
 export { analyze, whichComponent, type Analysis, type AnalyzeOptions, type ObservedLine, type AdapterStatus } from "./analyze.js";
 export { commonFolder, componentStructure, coversForFiles, folderView, FOLDER_VIEW_OVER, groupingBrief, groupingClean, isTestFile, structureBrief, tryGrouping, type ComponentStructure, type FileFacts, type FileRef, type FolderNode, type FolderView, type GroupSpec, type GroupingResult } from "./structure.js";
 export { codebaseContainerId, containerModel, containerSkeleton, L2_KINDS, levelOf, THIS_REPO, ungroupedContainerId, type Container, type ContainerLine, type ContainerLineStatus, type ContainerModel } from "./containers.js";
+export { LAYOUT_FILE, parseLayout, readLayout, readSavedView, remapLayout, saveLayoutPosition, saveView, SYSTEM_VIEW, VIEW_FILE, viewPositions, type Layout, type Position, type SavedView } from "./layout.js";
 export { VERSION } from "./version.js";

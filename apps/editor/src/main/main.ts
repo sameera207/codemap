@@ -49,7 +49,16 @@ import {
   writeGrouping,
   type Analysis,
   type GroupSpec,
-  listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR } from "@codemap/core";
+  listRepoFiles, loadMap, loadConfig, matcher, STATE_DIR,
+  LAYOUT_FILE,
+  VIEW_FILE,
+  readLayout,
+  readSavedView,
+  saveLayoutPosition,
+  saveView,
+  type Position,
+  type SavedView,
+} from "@codemap/core";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
 import { startAutoUpdate } from "./update.js";
 import { ownerIndex, recordChanges, type Snapshot } from "./changes.js";
@@ -226,15 +235,6 @@ function releaseRepo(root: string | undefined): void {
   }
 }
 
-function readLayout(root: string): EditorState["layout"] {
-  const path = join(root, STATE_DIR, "layout.json");
-  try {
-    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-  } catch {
-    return {};
-  }
-}
-
 function coverStats(root: string, files: string[]): EditorState["coverStats"] {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
@@ -302,7 +302,7 @@ async function refresh(): Promise<void> {
     // The first run after opening has nothing to compare against, so it records nothing.
     const changes = known && seen.size ? recordChanges(state.changes ?? [], seen, known, after) : (state.changes ?? []);
     known = after;
-    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
+    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), savedView: state?.savedView, ranAt: Date.now(), running: false, ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -315,9 +315,12 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** Dev aid: `CODEMAP_SCREENSHOT=out.png` captures the window after the first check run, then quits. */
+/**
+ * Dev aid: `CODEMAP_SCREENSHOT=out.png` captures the window after the first check run, then quits.
+ * `CODEMAP_SCREENSHOT_DELAY=<ms>` waits longer first (default 1500), for slower machines.
+ */
 async function screenshot(path: string): Promise<void> {
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, Number(process.env.CODEMAP_SCREENSHOT_DELAY) || 1500));
   const image = await win!.webContents.capturePage();
   writeFileSync(path, image.toPNG());
   app.quit();
@@ -329,7 +332,15 @@ function watchRepo(root: string): void {
     if (file && IGNORED.test(file.toString())) return;
     const name = file?.toString().split("\\").join("/");
     if (name === EDITOR_FOCUS_FILE) return takeFocusRequest(root);
-    if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE || name === EDITOR_DESCRIBED_FILE) return;
+    if (name === EDITOR_PID_FILE || name === EDITOR_DONE_FILE || name === EDITOR_DESCRIBED_FILE || name === VIEW_FILE) return;
+    // Positions don't change what the checks say: send the new layout without a check run.
+    if (name === LAYOUT_FILE) {
+      if (state) {
+        state = { ...state, layout: readLayout(root) };
+        send();
+      }
+      return;
+    }
     if (name === EDITOR_WAITING_FILE) return updateWaiting(root);
     if (name === EDITOR_DESCRIBE_FILE) return updateDescribe(root);
     if (name) touched.set(name, Date.now());
@@ -344,7 +355,7 @@ function openRepo(dir: string): boolean {
     return false;
   }
   if (state?.root !== root) releaseRepo(state?.root);
-  state = { root, coverStats: {}, layout: {}, ranAt: 0, running: false, changes: [] };
+  state = { root, coverStats: {}, layout: readLayout(root), ranAt: 0, running: false, changes: [], savedView: readSavedView(root) };
   resetChanges();
   claimRepo(root);
   rmSync(join(root, EDITOR_FOCUS_FILE), { force: true });
@@ -415,6 +426,11 @@ ipcMain.handle("codemap:clear-changes", () => {
 ipcMain.handle("codemap:open-repo", () => pickRepo());
 ipcMain.handle("codemap:recent-maps", () => readRecent());
 ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));
+ipcMain.handle("codemap:save-position", (_e, view: string, id: string, p: Position) => saveLayoutPosition(repoRoot(), view, id, p));
+ipcMain.handle("codemap:save-view", (_e, view: SavedView) => {
+  saveView(repoRoot(), view);
+  if (state) state = { ...state, savedView: view };
+});
 ipcMain.handle("codemap:open-folder", (_e, path: string) => shell.openPath(path));
 ipcMain.handle("codemap:copy-text", (_e, text: string) => clipboard.writeText(text));
 ipcMain.handle("codemap:copy-brief", (_e, id: string) => clipboard.writeText(componentBrief(loadBriefInput(repoRoot()), id)));

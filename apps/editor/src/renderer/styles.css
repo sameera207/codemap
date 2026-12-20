@@ -17,6 +17,7 @@
   --line-planned: #7a68d8;
   --canvas: #fbfaf7;
   --dot: #d8d3c6;
+  --level-chip-bg: color-mix(in srgb, var(--accent) 10%, transparent);
   color-scheme: light;
 }
 
@@ -1799,4 +1800,106 @@ ul.adapters {
     opacity: 0;
     transform: scale(1.04);
   }
+}
+
+/* C4 levels: breadcrumb, level chip and ⌘K jump in the top bar. */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.crumb {
+  font: inherit;
+  color: var(--muted);
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumb-link {
+  color: var(--accent);
+  cursor: pointer;
+}
+.crumb-link:hover {
+  text-decoration: underline;
+}
+.crumb-current {
+  color: var(--text);
+  font-weight: 600;
+}
+.crumb-sep {
+  color: var(--muted);
+}
+.map-switcher-compact {
+  padding: 2px 6px;
+}
+.level {
+  position: relative;
+  flex: none;
+}
+.level-chip {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--level-chip-bg);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.menu-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.menu-item-current {
+  font-weight: 600;
+}
+.menu-item-active {
+  background: var(--panel-2);
+}
+.jump {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 520px;
+  max-width: calc(100vw - 32px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  padding: 8px;
+}
+.jump-input {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+.jump-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+.icon-container {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1.5px dashed var(--line-declared);
+  border-radius: 2px;
+  margin-right: 8px;
+  vertical-align: -1px;
 }
