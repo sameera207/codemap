@@ -211,6 +211,18 @@ few big areas. Virtual containers let those areas be named and checked without s
 adopted gradually (the rest stays Ungrouped). A container is a component with one flag, so checks, briefs
 and nesting need no new rules. A code-level diagram would duplicate what the editor already shows better.
 
+### D25. Containers expand in place on one canvas
+**Decision:** The editor's system canvas is the main view at every level. A container opens where it sits,
+with its components inside it, and closes again; several can be open at once, and lines run between the
+components on screen, or to the container card when it's closed. A container's own view stays, as **Focus**,
+for a container too big to work on beside the rest. Everything starts closed; a focus request (Claude's
+change, `--select`) opens what it points at. Positions inside an open container are the ones its own view
+keeps in `layout.json`, so the file's format is unchanged. Refines D24's "one level at a time" for the
+editor; the Mermaid in `system.md` and each container's file still renders one level each.
+**Why:** Drilling into a container hid the rest of the system, and getting to a sibling container meant
+going up and back down. Lines to other containers ended on ghosts instead of the components they reach. On
+one canvas you never lose your place, and a line between two containers can be followed end to end.
+
 ---
 
 ## Open questions

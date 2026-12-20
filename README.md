@@ -31,8 +31,8 @@ flowchart LR
   to make a check pass. It refactors, or asks you to approve the map change.
 - **The editor** (`codemap open`) shows the map as a live canvas: components, the files they cover,
   their connections and any violations. It opens on the whole system (L2: your codebases and the
-  **containers** carved inside them) and drills down: double-click a container to see its components
-  (L3), and ⌘O on a component opens its code in your own editor. `system.md` and each container's file
+  **containers** carved inside them); double-click a container to open it in place and see its components
+  (L3) beside the rest of the system, and ⌘O on a component opens its code in your own editor. `system.md` and each container's file
   render the same levels as Mermaid on GitHub. Its **Live changes** list shows files as they're written, by
   any Claude session, with the component each one landed in.
 

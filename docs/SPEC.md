@@ -700,7 +700,8 @@ Mockups: three directions on the design canvas
   planned connection (labelled with its port, else its note);
   red dashed = violation (undeclared dependency, with ref count); orange = breaking change pending;
   blue = non-breaking change pending; line thickness = number of references.
-- **Drill down:** double-click a container or a component with nested components to open its view (§11.5).
+- **Expand in place:** double-click a container to show its components inside it; double-click a component
+  with nested components to show those inside it (§11.5).
 
 ### 11.3 Contract change review (B)
 - Counts: breaking changes, non-breaking changes, impacted call sites.
@@ -719,36 +720,50 @@ Mockups: three directions on the design canvas
 
 ### 11.5 Levels and navigation
 
-The canvas shows one view at a time: `{ level: 2 }` (the system's containers) or `{ level: 3, focus }`
-(the components inside a container or a component with nested ones).
+The canvas is the system (L2), with containers expanded in place (D25): an open container grows where it
+sits and holds its components (L3), laid out as its own view would lay them out. Several can be open at once.
+A container can also be shown on its own, `{ level: 3, focus }`, for one too big to work on beside the rest.
 
-- **Top bar:** a breadcrumb (`System › monolith › Billing › Invoicing`; every part but the last is a link)
-  and a level chip (`L2 · Containers` / `L3 · Components`) whose menu jumps between levels. The primary
-  action follows the level: **+ New container** at L2, **+ New component** at L3.
-- **Moving:** double-click, Enter or ⌘↓ drills into the selected box; Esc, Backspace, ⌘↑ or a breadcrumb
-  link goes up, ending with the box you came from selected; Space peeks inside a box without drilling;
-  ⌘K jumps to anything. Drilling into a component with nothing nested selects it; Enter again opens its
-  code. Drilling grows the box to fill the canvas (220 ms), then fades the inner view in (120 ms); going up
-  reverses it; reduced motion crossfades.
-- **Sidebar:** **System** lists codebases, their containers (dashed icon for virtual ones), then components;
-  it expands to and marks the current view. **Unmapped** is scoped to the view at L3.
-- **Starting view:** a target from `codemap open <id>` (a change opens where its first goal is); else, from
-  a Claude session, the component that changed last; else the last view (`.codemap/view.json`, per machine);
-  else L2.
-- **Layout:** `.codemap/layout.json` keeps positions per view, keyed `system` for L2 and by focus ID for L3.
+- **Top bar:** a breadcrumb (`System › monolith › Billing › Invoicing` in a container's own view; every part
+  but the last is a link), a level chip (`L2 · Containers` / `L3 · Components`), and **Expand all** /
+  **Collapse all** on the system canvas. The primary action is **+ New container**, or **+ New component**
+  while you work inside an open container (it goes in that container) or in a container's own view.
+- **Opening and closing:** double-click, Enter or the card's ▸ opens a container in place and brings it into
+  view; ▾, double-click or Enter closes it. Esc goes from a selected component up to its container, then
+  closes the container. Neighbouring cards make room and other boxes are pushed aside, keeping their order;
+  boxes glide to their new places (220 ms) and lines reappear once they land; reduced motion jumps. A
+  component with nested components shows them inside it the same way (double-click, Enter or Space).
+- **Going to things:** selecting a component anywhere else (the System tree, a line in the inspector, ⌘K, a
+  focus request) opens the container that holds it, and the components it's nested in, then selects it.
+  Enter on a component with nothing nested, or ⌘O, opens its code (§11.7).
+- **Focus:** the container inspector's **Focus** shows the container on its own: a band naming it, its
+  components inside, neighbours outside as ghosts (§11.6). Esc, Backspace, ⌘↑ or the breadcrumb goes back to
+  the system canvas with that container open and selected. Double-click, Enter or ⌘↓ there drills into a
+  component with nested components.
+- **Sidebar:** **System** lists codebases, their containers (dashed icon for virtual ones), then components.
+  Clicking a container opens it in place; clicking a component goes to it. **Unmapped** is scoped to the
+  view in a container's own view.
+- **Starting view:** everything closed. A target from `codemap open <id>` opens its container and selects
+  it (a change opens the containers holding what it touches); else, from a Claude session, the component
+  that changed last; else the last view (`.codemap/view.json`, per machine); `--level 2` is the system with
+  everything closed.
+- **Layout:** `.codemap/layout.json` keeps positions per view, keyed `system` for the system canvas and by
+  container (or component) ID inside it. A component dragged in an open container is saved under its
+  container's key, in that view's coordinates, so it sits in the same place in both.
 - **Zoom** never changes level. Below 0.5, cards show labels and badges only and lines lose their labels;
-  from 1.2 they add ports and descriptions. At L2 a container filling the canvas offers `Open <name> ↵`; at
-  L3, zooming out past fit offers `↑ Back to system`.
+  from 1.2 they add ports and descriptions. In a container's own view, zooming out past fit offers
+  `↑ Back to system`.
 
 ### 11.6 L2 and L3 views
 
-- **L2:** a carved codebase is a frame in its codebase colour holding dashed virtual container cards and
+- **System canvas (L2):** a carved codebase is a frame in its codebase colour holding dashed virtual container cards and
   Ungrouped; a codebase that is one container is a solid card (a new map's offers `+ Add codebase`). Other
   codebases, externals and queues sit to the right, databases below. Lines are the roll-up: one per
   container pair, thickness by references, labelled with the count, a single line's `via`, or `✕ n` for
-  undeclared references. Selecting a container shows its boundary, components, rolled-up lines and live
-  changes; selecting a line lists the L3 lines behind it.
-- **L3:** the focus is drawn as a band (its name, `virtual container in <codebase>`), its components inside,
+  undeclared references. A line with an end inside an open container is drawn to that component instead,
+  as at L3. Selecting a container shows its boundary, components, rolled-up lines and live changes, with
+  **Show components** / **Close** and **Focus**; selecting a rolled-up line lists the L3 lines behind it.
+- **A container's own view (L3, Focus):** the focus is drawn as a band (its name, `virtual container in <codebase>`), its components inside,
   and neighbours outside as ghosts: callers on the left, callees on the right, each the other end's
   container, database, queue or external (or, inside the same container, the component where the paths
   split). Clicking a ghost selects it; double-clicking drills there. A box with nested components shows
