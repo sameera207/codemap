@@ -50,7 +50,7 @@ export function buildCanvas(state: EditorState, opts: GraphOptions, open: Readon
     // The view's top boxes move into the container; nested ones stay inside their parent component.
     inner.set(
       id,
-      comps.map((n) => (n.parentId ? n : ({ ...n, parentId: id, extent: "parent", position: { x: n.position.x - origin.x, y: n.position.y - origin.y } } as CanvasNode))),
+      comps.map((n) => (n.parentId ? n : ({ ...n, parentId: id, expandParent: true, position: { x: n.position.x - origin.x, y: n.position.y - origin.y } } as CanvasNode))),
     );
   }
 

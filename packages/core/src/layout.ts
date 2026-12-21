@@ -11,10 +11,18 @@ export const LAYOUT_FILE = `${STATE_DIR}/layout.json`;
 export const VIEW_FILE = `${STATE_DIR}/view.json`;
 /** Layout key for the L2 view. */
 export const SYSTEM_VIEW = "system";
+/** Layout key for the sizes boxes were resized to, by component ID (the same in every view). */
+export const SIZES_KEY = "@sizes";
 
 export interface Position {
   x: number;
   y: number;
+}
+
+/** A box's size, as resized by hand. */
+export interface Size {
+  w: number;
+  h: number;
 }
 
 export interface Layout {
@@ -22,10 +30,15 @@ export interface Layout {
   views: Record<string, Record<string, Position>>;
   /** Positions from a file written before views, by component ID. */
   legacy: Record<string, Position>;
+  /** Sizes boxes were resized to, by component ID. */
+  sizes: Record<string, Size>;
 }
 
 /** A view of the editor: L2 (the system), or L3 inside a container or component. */
 export type SavedView = { level: 2 } | { level: 3; focus: string };
+
+const isSize = (v: unknown): v is Size =>
+  typeof v === "object" && v !== null && typeof (v as Size).w === "number" && typeof (v as Size).h === "number";
 
 const isPosition = (v: unknown): v is Position =>
   typeof v === "object" && v !== null && typeof (v as Position).x === "number" && typeof (v as Position).y === "number";
@@ -42,9 +55,11 @@ function readRaw(root: string): Record<string, unknown> {
 
 /** Split a raw layout object into per-view positions and legacy flat positions. */
 export function parseLayout(raw: Record<string, unknown>): Layout {
-  const layout: Layout = { views: {}, legacy: {} };
+  const layout: Layout = { views: {}, legacy: {}, sizes: {} };
   for (const [key, value] of Object.entries(raw)) {
-    if (isPosition(value)) layout.legacy[key] = { x: value.x, y: value.y };
+    if (key === SIZES_KEY) {
+      if (typeof value === "object" && value !== null) for (const [id, s] of Object.entries(value)) if (isSize(s)) layout.sizes[id] = { w: s.w, h: s.h };
+    } else if (isPosition(value)) layout.legacy[key] = { x: value.x, y: value.y };
     else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
       const view: Record<string, Position> = {};
       for (const [id, p] of Object.entries(value)) if (isPosition(p)) view[id] = { x: p.x, y: p.y };
@@ -75,6 +90,20 @@ export function saveLayoutPosition(root: string, view: string, id: string, p: Po
   writeFileSync(path, JSON.stringify(raw, null, 2) + "\n");
 }
 
+/** Save the size `id` was resized to, or forget it (`undefined`: back to the size its content gives it). */
+export function saveLayoutSize(root: string, id: string, size: Size | undefined): void {
+  const raw = readRaw(root);
+  const current = raw[SIZES_KEY];
+  const sizes = typeof current === "object" && current !== null && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : {};
+  if (size) sizes[id] = { w: Math.round(size.w), h: Math.round(size.h) };
+  else delete sizes[id];
+  if (Object.keys(sizes).length) raw[SIZES_KEY] = sizes;
+  else delete raw[SIZES_KEY];
+  const path = join(root, LAYOUT_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(raw, null, 2) + "\n");
+}
+
 /**
  * Apply `rename` to every node ID and view key in the layout file, if it exists: an ID mapped to undefined is
  * removed (with the view keyed by it). Writes only when something changed.
@@ -98,7 +127,7 @@ export function remapLayout(root: string, rename: (id: string) => string | undef
       if (to !== undefined) out[to] = value;
       continue;
     }
-    const viewKey = key === SYSTEM_VIEW ? key : rename(key);
+    const viewKey = key === SYSTEM_VIEW || key === SIZES_KEY ? key : rename(key);
     if (viewKey === undefined || typeof value !== "object" || value === null || Array.isArray(value)) continue;
     const view: Record<string, unknown> = {};
     for (const [id, p] of Object.entries(value)) {

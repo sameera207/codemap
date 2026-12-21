@@ -16,6 +16,7 @@ const bridge: CodemapBridge = {
   openCode: (id) => ipcRenderer.invoke("codemap:open-code", id),
   openFile: (file, line) => ipcRenderer.invoke("codemap:open-file", file, line),
   savePosition: (view, id, p) => ipcRenderer.invoke("codemap:save-position", view, id, p),
+  saveSize: (id, size) => ipcRenderer.invoke("codemap:save-size", id, size),
   saveView: (view) => ipcRenderer.invoke("codemap:save-view", view),
   openFolder: (path) => ipcRenderer.invoke("codemap:open-folder", path),
   revealFile: (file) => ipcRenderer.invoke("codemap:reveal-file", file),

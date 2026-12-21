@@ -55,8 +55,10 @@ import {
   readLayout,
   readSavedView,
   saveLayoutPosition,
+  saveLayoutSize,
   saveView,
   type Position,
+  type Size,
   type SavedView,
   editorCommand,
   openPlan,
@@ -511,6 +513,7 @@ ipcMain.handle("codemap:open-file", async (_e, file: string, line?: number): Pro
   return notice ? { notice } : {};
 });
 ipcMain.handle("codemap:save-position", (_e, view: string, id: string, p: Position) => saveLayoutPosition(repoRoot(), view, id, p));
+ipcMain.handle("codemap:save-size", (_e, id: string, size: Size | null) => saveLayoutSize(repoRoot(), id, size ?? undefined));
 ipcMain.handle("codemap:save-view", (_e, view: SavedView) => {
   saveView(repoRoot(), view);
   if (state) state = { ...state, savedView: view };

@@ -15,6 +15,7 @@ import {
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
 import { LineEdge, PickLine } from "./LineEdge";
+import { ResizedContext } from "./resize";
 import { absoluteRects, BAND_ID, buildGraph, changeScope, nowAnalysis, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
@@ -303,6 +304,22 @@ function Editor({ state }: { state: EditorState }) {
     });
   }, [edges, nodes]);
 
+  // Keep a box where it was dragged or pushed to. The view's top-level boxes keep their place in
+  // .codemap/layout.json; nested ones follow auto-layout. A component in an open container is saved where its
+  // container's own view keeps it.
+  const place = (n: Node) => {
+    if (n.type === "band" || n.type === "ghost") return;
+    dragged.current.add(`${viewKey(view)}\0${n.id}`);
+    const origin = n.parentId ? graph.origins.get(n.parentId) : undefined;
+    if (origin) void window.codemap.savePosition(n.parentId!, n.id, { x: n.position.x + origin.x, y: n.position.y + origin.y });
+    else if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
+  };
+  // A resize moved the boxes beside it: keep them there, and redraw the band round the view.
+  const resized = (moved: Node[]) => {
+    moved.forEach(place);
+    setNodes(reframe);
+  };
+
   const pickLine = useCallback((from: string, to: string) => setSelection({ kind: "line", from, to }), [setSelection]);
 
   const shownEdges = useMemo(() => {
@@ -360,7 +377,8 @@ function Editor({ state }: { state: EditorState }) {
       return reframe(graph.nodes.map((n) => {
         const prev = existing.get(n.id);
         if (!prev) return n;
-        return { ...prev, data: n.data, style: n.style, parentId: n.parentId, extent: n.extent, position: dragged.current.has(`${viewKey(view)}\0${n.id}`) ? prev.position : n.position } as CanvasNode;
+        // A resize sets the box's width and height directly; the rebuilt style (from the saved size) takes over.
+        return { ...prev, width: undefined, height: undefined, data: n.data, style: n.style, parentId: n.parentId, extent: n.extent, expandParent: n.expandParent, position: dragged.current.has(`${viewKey(view)}\0${n.id}`) ? prev.position : n.position } as CanvasNode;
       }));
     });
     setEdges(graph.edges);
@@ -702,6 +720,7 @@ function Editor({ state }: { state: EditorState }) {
         <SystemActionsContext.Provider value={systemActions}>
         <PeekContext.Provider value={togglePeek}>
         <PickLine.Provider value={pickLine}>
+        <ResizedContext.Provider value={resized}>
         <ReactFlow
           nodes={shownNodes}
           edges={shownEdges}
@@ -723,13 +742,8 @@ function Editor({ state }: { state: EditorState }) {
             if (selection?.kind !== "component" || selection.id !== n.id) setSelection({ kind: "component", id: n.id });
           }}
           onNodeDragStop={(_, n) => {
-            dragged.current.add(`${viewKey(view)}\0${n.id}`);
             setNodes(reframe);
-            // The view's top-level boxes keep their place in .codemap/layout.json; nested ones follow auto-layout.
-            // A component in an open container is saved where its container's own view keeps it.
-            const origin = n.parentId ? graph.origins.get(n.parentId) : undefined;
-            if (origin) void window.codemap.savePosition(n.parentId!, n.id, { x: n.position.x + origin.x, y: n.position.y + origin.y });
-            else if (!n.parentId) void window.codemap.savePosition(viewKey(view), n.id, n.position);
+            place(n);
           }}
           // Double-click drills in; on a component with nothing nested, it selects it.
           onNodeDoubleClick={(_, n) => n.type !== "frame" && drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
@@ -781,6 +795,7 @@ function Editor({ state }: { state: EditorState }) {
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable className="minimap" />
         </ReactFlow>
+        </ResizedContext.Provider>
         </PickLine.Provider>
         </PeekContext.Provider>
         </SystemActionsContext.Provider>

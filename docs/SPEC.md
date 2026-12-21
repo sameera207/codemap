@@ -775,6 +775,12 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
 - **Layout:** `.codemap/layout.json` keeps positions per view, keyed `system` for the system canvas and by
   container (or component) ID inside it. A component dragged in an open container is saved under its
   container's key, in that view's coordinates, so it sits in the same place in both.
+- **Resizing:** a selected component's box can be resized by its right edge, bottom edge or corner grip. The
+  size is kept per component in `layout.json` under `@sizes`, the same in every view, and a box is never drawn
+  smaller than its content or what's nested in it. While a box is resized, the boxes to its right and below
+  move to make room, and the box it sits in grows to hold it, which makes room round that box in turn, up to an
+  open container. Moved top-level boxes keep their new places. Double-clicking the corner grip goes back to
+  the size its content gives it.
 - **Zoom** never changes level. Below 0.5, cards show labels and badges only and lines lose their labels;
   from 1.2 they add ports and descriptions. In a container's own view, zooming out past fit offers
   `↑ Back to system`.

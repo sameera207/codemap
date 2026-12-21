@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createComponent, deleteComponent, moveComponent } from "../src/edit.js";
-import { LAYOUT_FILE, readLayout, readSavedView, saveLayoutPosition, saveView, viewPositions } from "../src/layout.js";
+import { LAYOUT_FILE, readLayout, readSavedView, saveLayoutPosition, saveLayoutSize, saveView, viewPositions } from "../src/layout.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 
@@ -43,5 +43,18 @@ describe("per-view layout and the saved view", () => {
     saveView(root, { level: 3, focus: "orders" });
     expect(readSavedView(root)).toEqual({ level: 3, focus: "orders" });
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".codemap/view.json");
+  });
+
+  it("keeps resized sizes by component, beside the views, and follows moves", () => {
+    saveLayoutPosition(root, "system", "orders", { x: 1, y: 2 });
+    saveLayoutSize(root, "orders", { w: 300.4, h: 140 });
+    expect(readLayout(root).sizes).toEqual({ orders: { w: 300, h: 140 } });
+    expect(readLayout(root).views["@sizes"]).toBeUndefined();
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    moveComponent(root, "orders", "commerce");
+    expect(readLayout(root).sizes).toEqual({ "commerce/orders": { w: 300, h: 140 } });
+    saveLayoutSize(root, "commerce/orders", undefined);
+    expect(raw()["@sizes"]).toBeUndefined();
+    expect(viewPositions(readLayout(root), "system")).toEqual({ "commerce/orders": { x: 1, y: 2 } });
   });
 });

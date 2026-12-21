@@ -1,9 +1,10 @@
 import type React from "react";
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import { PeekContext } from "./FrameNodes";
-import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
+import { Handle, NodeResizeControl, Position, ResizeControlVariant, useReactFlow, type NodeProps, type Node, type OnResize, type OnResizeEnd, type OnResizeStart } from "@xyflow/react";
 import { descriptionTop, SIDES, type ComponentNodeData } from "./graph";
 import { entryNoun } from "./nouns";
+import { movedSince, ResizedContext, resizeLayout, resizeStart, type ResizeStart } from "./resize";
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
@@ -22,8 +23,45 @@ const PORT_TOP = 52;
 const PULSE_MS = 15_000;
 const PORT_ROW = 20;
 
-export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeData>>) {
-  const { component, files, errors, warnings, group, codebase, external, usedBy, changed, nested, peeked } = data;
+/**
+ * Grips on a selected box's right edge, bottom edge and corner. While it's resized, the boxes beside it make room
+ * and the boxes it sits in grow to keep holding it; when it's let go the size and the moved boxes' places are
+ * saved (layout.json), and the layout round it is rebuilt. Double-click the corner for the size its content needs.
+ */
+function ResizeGrips({ id, min }: { id: string; min: { w: number; h: number } }) {
+  const flow = useReactFlow();
+  const resized = useContext(ResizedContext);
+  const start = useRef<ResizeStart>(undefined);
+  const onResizeStart: OnResizeStart = () => {
+    start.current = resizeStart(flow.getNodes());
+  };
+  const onResize: OnResize = (_, p) => {
+    if (start.current) flow.setNodes((ns) => resizeLayout(ns, id, { w: p.width, h: p.height }, start.current!));
+  };
+  const onResizeEnd: OnResizeEnd = (_, p) => {
+    // It keeps its own place too: otherwise auto-layout re-centres it at its new size.
+    if (start.current) resized([...movedSince(flow.getNodes(), start.current), ...flow.getNodes().filter((n) => n.id === id)]);
+    start.current = undefined;
+    void window.codemap.saveSize(id, { w: p.width, h: p.height });
+  };
+  const reset = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void window.codemap.saveSize(id, null);
+  };
+  const common = { minWidth: min.w, minHeight: min.h, onResizeStart, onResize, onResizeEnd };
+  return (
+    <>
+      <NodeResizeControl {...common} variant={ResizeControlVariant.Line} position="right" resizeDirection="horizontal" className="resize-line" />
+      <NodeResizeControl {...common} variant={ResizeControlVariant.Line} position="bottom" resizeDirection="vertical" className="resize-line" />
+      <NodeResizeControl {...common} position="bottom-right" className="resize-grip">
+        <span className="resize-grip-mark" title="Drag to resize; double-click for the size its content needs" onDoubleClick={reset} />
+      </NodeResizeControl>
+    </>
+  );
+}
+
+export function ComponentNode({ id, data, selected }: NodeProps<Node<ComponentNodeData>>) {
+  const { component, files, errors, warnings, group, codebase, external, usedBy, changed, nested, peeked, minSize } = data;
   const peek = useContext(PeekContext);
   const inbound = component.ports.filter((p) => p.direction === "inbound");
   const outbound = component.ports.filter((p) => p.direction === "outbound");
@@ -33,6 +71,7 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
   return (
     <div className={classes.filter(Boolean).join(" ")} style={codebase ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
       {changed && Date.now() - changed.at < PULSE_MS && <span key={changed.at} className="change-pulse" />}
+      {selected && minSize && <ResizeGrips id={id} min={minSize} />}
       <Handle type="target" position={Position.Left} id="in" className="handle-default" style={{ top: 26 }} />
       <Handle type="source" position={Position.Right} id="out" className="handle-default" style={{ top: 26 }} />
       {/* Anchors for lines, one pair per side; the canvas picks the side facing the other end. */}

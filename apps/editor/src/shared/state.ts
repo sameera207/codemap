@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, Layout, Position, SavedView, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
+import type { Analysis, ComponentKind, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -116,6 +116,8 @@ export interface CodemapBridge {
   openFile(file: string, line?: number): Promise<{ notice?: string }>;
   /** Save where a node sits in a view (`system`, or the container or component the view is inside). */
   savePosition(view: string, id: string, p: Position): Promise<void>;
+  /** Save the size a box was resized to; `null` forgets it. */
+  saveSize(id: string, size: Size | null): Promise<void>;
   /** Remember the open view for next time, on this machine. */
   saveView(view: SavedView): Promise<void>;
   /** Open a folder in Finder. */

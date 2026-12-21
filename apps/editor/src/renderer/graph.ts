@@ -50,6 +50,8 @@ export interface ComponentNodeData extends Record<string, unknown> {
   nested: number;
   /** Its nested components are shown inside it (peek). */
   peeked: boolean;
+  /** Set where the box can be resized: the smallest it may be (what its content, or what's nested in it, needs). */
+  minSize?: { w: number; h: number };
 }
 
 /** The band an L3 view draws round its components: the container (or component) whose inside this is. */
@@ -326,10 +328,11 @@ function handles(component: Component, via: string | undefined, side: "source" |
 }
 
 /** Compound auto-layout: lay out each component's children, then the level above, using the children's sizes. */
-function autoLayout(components: Component[], links: { from: string; to: string }[]) {
+function autoLayout(components: Component[], links: { from: string; to: string }[], sizes: Record<string, { w: number; h: number }> = {}) {
   const children = new Map<string | undefined, Component[]>();
   for (const b of components) children.set(b.parent, [...(children.get(b.parent) ?? []), b]);
   const pos = new Map<string, { x: number; y: number; w: number; h: number }>();
+  const mins = new Map<string, { w: number; h: number }>();
 
   const level = (parent: string | undefined): { w: number; h: number } => {
     const kids = children.get(parent) ?? [];
@@ -338,7 +341,11 @@ function autoLayout(components: Component[], links: { from: string; to: string }
     g.setDefaultEdgeLabel(() => ({}));
     for (const kid of kids) {
       const inner = children.has(kid.id) ? level(kid.id) : undefined;
-      const size = inner ? { w: Math.max(LEAF_W, inner.w + PAD * 2), h: inner.h + PAD + GROUP_HEADER } : { w: LEAF_W, h: leafHeight(kid) };
+      const min = inner ? { w: Math.max(LEAF_W, inner.w + PAD * 2), h: inner.h + PAD + GROUP_HEADER } : { w: LEAF_W, h: leafHeight(kid) };
+      mins.set(kid.id, min);
+      // A box resized by hand keeps that size, but never less than what it holds.
+      const saved = sizes[kid.id];
+      const size = saved ? { w: Math.max(min.w, saved.w), h: Math.max(min.h, saved.h) } : min;
       g.setNode(kid.id, { width: size.w, height: size.h });
     }
     const at = (id: string) => kids.find((k) => isWithin(k.id, id))?.id;
@@ -361,7 +368,7 @@ function autoLayout(components: Component[], links: { from: string; to: string }
     return { w, h };
   };
   level(undefined);
-  return pos;
+  return Object.assign(pos, { mins });
 }
 
 /** Room round a view's boxes inside its band, and the band's header row. */
@@ -444,6 +451,7 @@ export function buildGraph(
   const pos = autoLayout(
     components,
     [...lines, ...observed].map((l) => ({ from: boxFor(l.from)!, to: boxFor(l.to)! })).filter((l) => !isGhostId(l.from) && !isGhostId(l.to)),
+    state.layout.sizes,
   );
   // Saved positions (the view's top-level boxes) win over auto-layout.
   for (const [id, p] of Object.entries(viewPositions(state.layout, view ? viewKey(view) : "system"))) {
@@ -470,8 +478,9 @@ export function buildGraph(
         type: "component",
         position: { x: p.x + offset.x, y: p.y + offset.y },
         parentId: component.parent,
-        extent: component.parent ? "parent" : undefined,
-        style: group ? { width: p.w, height: p.h } : { width: LEAF_W, height: leafHeight(component) },
+        // Not clamped to the parent: pushing past its edge, by dragging or resizing, grows it instead.
+        expandParent: component.parent ? true : undefined,
+        style: { width: p.w, height: p.h },
         data: {
           component,
           files: a.filesByComponent[component.id]?.length ?? 0,
@@ -480,6 +489,7 @@ export function buildGraph(
           group,
           nested: nestedCount(component.id),
           peeked: group,
+          minSize: pos.mins.get(component.id),
           external: isExternal(a.map.codebases, component),
           ...(component.kind === "library" ? { usedBy: usedBy(component.id) } : {}),
           ...changed(component.id),
