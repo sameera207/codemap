@@ -143,6 +143,40 @@ export interface Component {
    * Top-level `module` components only; its nested components are the L3 components inside it.
    */
   container?: true;
+  /**
+   * Set on a component that comes from another repo's own map, joined into this view by a workspace
+   * (docs/specs/multi-repo.md §4). Its ID is `<codebase>:<id in its repo>`. Read-only here, except a planned
+   * codebase's components, which live in the workspace until the repo exists.
+   */
+  foreign?: ForeignInfo;
+}
+
+export interface ForeignInfo {
+  /** The codebase ID it's shown under in this map. */
+  codebase: string;
+  /** Its ID in its own repo's map. */
+  id: string;
+  /** Folder its map is read from: a checkout, the fetched cache, or the workspace's `planned/<id>`. */
+  root: string;
+  /** Which version is shown, e.g. `local · main`, `remote · main`, `planned`. */
+  version: string;
+  /** True for a planned codebase's component, kept in the workspace. */
+  planned?: boolean;
+}
+
+/** Workspace facts about a codebase shown in this view (docs/specs/multi-repo.md). */
+export interface CodebaseWorkspaceInfo {
+  /** The repo's ID in the workspace. */
+  repoId: string;
+  status: "planned" | "checked-out" | "no-map" | "not-found" | "fetched" | "remote-only";
+  /** Which version is shown, e.g. `local · feat/x`, `remote · main`. */
+  version?: string;
+  fetchedAt?: number;
+  mine?: boolean;
+  /** Where its map is read from, when it's readable. */
+  root?: string;
+  /** Not declared in this repo's system.md: only in the workspace. */
+  viewOnly?: boolean;
 }
 
 /** A codebase (repo) that components can live in; declared in `system.md` (SPEC §5.1.2). */
@@ -163,6 +197,8 @@ export interface Codebase {
   hasMap?: boolean;
   /** True when this is the repo the map lives in: its components are checked like any other. */
   home: boolean;
+  /** Set when a workspace shows this codebase (docs/specs/multi-repo.md). */
+  workspace?: CodebaseWorkspaceInfo;
 }
 
 export interface CodeMap {
@@ -195,7 +231,8 @@ export type CheckId =
   | "adapter"
   | "skipped"
   | "container-ungrouped"
-  | "nesting";
+  | "nesting"
+  | "cross-repo";
 
 /** One check result. */
 export interface Finding {

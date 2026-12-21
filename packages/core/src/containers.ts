@@ -148,8 +148,17 @@ export function containerModel({ map, filesByComponent, observed, externalUses =
   const within = (ancestor: string, id: string) => id === ancestor || id.startsWith(ancestor + "/");
   const used = (from: string, to: string) =>
     observed.some((o) => o.declared && within(from, o.from) && within(to, o.to)) || externalUses.some((u) => within(from, u.from) && u.to === to);
+  const byId = new Map(map.components.map((c) => [c.id, c]));
+  // A line inside another repo's own map is checked there: shown as working.
+  const foreignInside = (line: { from: string; to: string }) => {
+    const a = byId.get(line.from)?.foreign;
+    const b = byId.get(line.to)?.foreign;
+    return !!a && !!b && a.codebase === b.codebase && !a.planned;
+  };
   for (const line of map.lines) {
-    const status: ContainerLineStatus = isPlannedLine(map, line)
+    const status: ContainerLineStatus = foreignInside(line)
+      ? "present"
+      : isPlannedLine(map, line)
       ? "planned"
       : isCrossCodebaseLine(map, line)
         ? "cross-codebase"

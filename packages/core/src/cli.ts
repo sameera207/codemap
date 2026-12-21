@@ -14,7 +14,7 @@ import { markBuilt, NotBuiltError, NotesChoiceError } from "./built.js";
 import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
-import { LOCAL_FILE, ensureIgnored } from "./codebases.js";
+import { initMap } from "./codebases.js";
 import { analyze, whichComponent, type Analysis } from "./analyze.js";
 import { componentStructure, FOLDER_VIEW_OVER, folderView, groupingBrief, groupingClean, structureBrief, tryGrouping, type GroupSpec } from "./structure.js";
 import type { ChangeNoteKind, Finding } from "./types.js";
@@ -251,23 +251,7 @@ function adapters(args: Args): number {
 
 function init(args: Args): number {
   const root = resolve(flag(args, "repo") ?? ".");
-  const configPath = join(root, CONFIG_FILE);
-  if (!existsSync(configPath)) {
-    mkdirSync(join(root, STATE_DIR), { recursive: true });
-    // Adapters for the languages the repo shows (D15).
-    const adapters = [...(existsSync(join(root, "package.json")) ? ["node@^0.1"] : []), ...(existsSync(join(root, "Gemfile")) ? ["ruby@^0.1"] : [])];
-    writeFileSync(
-      configPath,
-      `codemap: 1\nmap_root: docs/arch\nadapters:\n${adapters.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`,
-    );
-    console.log(`created ${CONFIG_FILE}`);
-  }
-  // Pending handoffs and per-machine codebase paths stay out of git.
-  ensureIgnored(root, `${STATE_DIR}/pending/`);
-  ensureIgnored(root, LOCAL_FILE);
-  const config = loadConfig(root);
-  const changed = writeRendered(root, renderMap(root, loadMap(root, config.mapRoot).map));
-  for (const f of changed) console.log(`rendered ${f}`);
+  for (const f of initMap(root)) console.log(f === CONFIG_FILE ? `created ${f}` : `rendered ${f}`);
   return 0;
 }
 

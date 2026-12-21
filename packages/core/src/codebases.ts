@@ -3,10 +3,12 @@
 // name one with `codebase:`; nested components inherit their parent's. Components in another codebase are
 // labels for now: their covers point into that repo, so checks here leave them alone.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
-import { STATE_DIR, loadConfig } from "./config.js";
+import { CONFIG_FILE, STATE_DIR, loadConfig } from "./config.js";
+import { loadMap } from "./map.js";
+import { renderMap, writeRendered } from "./render.js";
 import { splitFrontmatter } from "./markdown.js";
 import type { Component, Codebase, CodeMap, Finding } from "./types.js";
 
@@ -124,6 +126,15 @@ export function resolveComponentCodebases(components: Component[], codebases: Co
       if (parent.codebase) component.codebase = parent.codebase;
     } else if (own !== undefined && known.has(own)) component.codebase = own;
   }
+}
+
+/**
+ * A line target in another repo's own map: `<codebase>:<component>`, with the codebase as this repo's
+ * `system.md` declares it (docs/specs/multi-repo.md §4).
+ */
+export function remoteTarget(to: string): { codebase: string; id: string } | undefined {
+  const i = to.indexOf(":");
+  return i > 0 ? { codebase: to.slice(0, i), id: to.slice(i + 1) } : undefined;
 }
 
 /** True when a component's code lives in another repo: checks here don't look at its covers. */
@@ -244,4 +255,27 @@ export function removeCodebase(root: string, id: string, components: Pick<Compon
   });
   editLocal(root, id, undefined);
   return [posix.join(loadConfig(root).mapRoot, "system.md")];
+}
+
+/**
+ * Set up a Codemap map in `root` (what `codemap init` does): `.codemap/config.yaml` with adapters for the
+ * languages it sees, the per-machine files gitignored, and the generated Mermaid rendered. Leaves an existing
+ * config alone. Returns the files created or rendered, config first.
+ */
+export function initMap(root: string): string[] {
+  const written: string[] = [];
+  const configPath = join(root, CONFIG_FILE);
+  if (!existsSync(configPath)) {
+    mkdirSync(join(root, STATE_DIR), { recursive: true });
+    // Adapters for the languages the repo shows (D15).
+    const adapters = [...(existsSync(join(root, "package.json")) ? ["node@^0.1"] : []), ...(existsSync(join(root, "Gemfile")) ? ["ruby@^0.1"] : [])];
+    writeFileSync(configPath, `codemap: 1\nmap_root: docs/arch\nadapters:\n${adapters.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`);
+    written.push(CONFIG_FILE);
+  }
+  // Pending handoffs and per-machine codebase paths stay out of git.
+  ensureIgnored(root, `${STATE_DIR}/pending/`);
+  ensureIgnored(root, LOCAL_FILE);
+  const config = loadConfig(root);
+  written.push(...writeRendered(root, renderMap(root, loadMap(root, config.mapRoot).map)));
+  return written;
 }

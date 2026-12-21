@@ -7,6 +7,8 @@ import { nestingFindings, parentLine } from "./nesting.js";
 import { Adapter, resolveAdapter } from "./adapters.js";
 import { mermaidFindings, renderMap } from "./render.js";
 import { containerModel, containerSkeleton, ungroupedFindings, type Container, type ContainerLine } from "./containers.js";
+import { callerFindings, crossRepoFindings, crossRepoLines, type CrossRepoLine } from "./crossrepo.js";
+import type { WorkspaceSummary } from "./system.js";
 import type { Component, CodeMap, Config, Finding } from "./types.js";
 
 /** An actual dependency between two components, aggregated from adapter edges. */
@@ -45,6 +47,12 @@ export interface Analysis {
   containerLines: ContainerLine[];
   /** Component ID → the L2 node it's drawn in. Use `levelOf(analysis, id)` for a node's level. */
   containerOf: Record<string, string>;
+  /** Allowed package imports of external components, which `observed` leaves out. */
+  externalUses?: { from: string; to: string; count: number }[];
+  /** Each line to another repo's component, compared with what this repo recorded about it (spec §4.1). */
+  crossRepo: CrossRepoLine[];
+  /** Set when other repos of a workspace are joined into this view (`joinWorkspace`). */
+  workspace?: WorkspaceSummary;
   durationMs: number;
 }
 
@@ -52,6 +60,8 @@ export interface AnalyzeOptions {
   /** Limit reference checks to these repo-relative files. */
   files?: string[];
   strict?: boolean;
+  /** Fetch the maps of other repos this one links to before checking those lines (`codemap check --fetch`). */
+  fetch?: boolean;
 }
 
 function lineAllows(map: CodeMap, from: string, to: string): boolean {
@@ -231,6 +241,11 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     }
   }
 
+  // After the strict pass: findings about another repo choose their own severity (spec §4.1).
+  const crossRepo = crossRepoLines(root, map, { fetch: opts.fetch });
+  findings.push(...crossRepoFindings(map, crossRepo, opts.strict ?? config.strict));
+  if (!inScope) findings.push(...callerFindings(root, map));
+
   const { containers, containerLines, containerOf } = containerModel({ map, filesByComponent: Object.fromEntries(ownership.filesByComponent), observed: [...observed.values()], externalUses: [...externalUses.values()], findings });
 
   return {
@@ -247,6 +262,8 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     containers,
     containerLines,
     containerOf,
+    crossRepo,
+    externalUses: [...externalUses.values()],
     durationMs: Date.now() - started,
   };
 }

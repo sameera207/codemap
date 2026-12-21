@@ -16,6 +16,10 @@ import type { Finding } from "./types.js";
 export const WORKSPACE_FILE = "workspace.yaml";
 /** Planned codebases' components, until their repo exists (spec §6). */
 export const PLANNED_DIR = "planned";
+/** Inside `planned/<id>/`, components are laid out like a repo's map. */
+export const PLANNED_MAP_ROOT = "docs/arch";
+/** Where a planned codebase's components live until its repo exists. */
+export const plannedRoot = (dir: string, id: string) => join(resolve(dir), PLANNED_DIR, id);
 /** `repo:` value of a codebase whose repo doesn't exist yet. */
 export const NOT_YET = "not-yet";
 const ID = /^[a-z0-9][a-z0-9_-]*$/;
@@ -162,7 +166,7 @@ export function repoKey(repo: Pick<WorkspaceRepo, "repo" | "path" | "planned">, 
 export function resolveRepo(ws: Pick<Workspace, "dir">, repo: WorkspaceRepo, findings: Finding[] = []): ResolvedRepo {
   const key = repoKey(repo, ws.dir);
   const base = { ...repo, ...(key ? { key } : {}) };
-  if (repo.planned) return { ...base, status: "planned" };
+  if (repo.planned) return { ...base, root: plannedRoot(ws.dir, repo.id), status: "planned", version: { source: "local", label: "planned" } };
   if (!repo.path) {
     const fetched = repo.repo ? readFetched(repo.repo) : undefined;
     if (!fetched) return { ...base, status: "remote-only" };
@@ -206,9 +210,10 @@ export function assembleWorkspace(dir: string): AssembledWorkspace {
   const findings = [...workspace.findings];
   const repos: AssembledRepo[] = workspace.repos.map((repo) => {
     const resolved: AssembledRepo = resolveRepo(workspace, repo, findings);
-    if ((resolved.status === "checked-out" || resolved.status === "fetched") && resolved.root) {
+    const plannedMap = resolved.status === "planned" && resolved.root && existsSync(join(resolved.root, PLANNED_MAP_ROOT));
+    if ((resolved.status === "checked-out" || resolved.status === "fetched" || plannedMap) && resolved.root) {
       try {
-        resolved.loaded = loadMap(resolved.root, loadConfig(resolved.root).mapRoot);
+        resolved.loaded = loadMap(resolved.root, resolved.status === "planned" ? PLANNED_MAP_ROOT : loadConfig(resolved.root).mapRoot);
       } catch (e) {
         findings.push({ check: "parse", severity: "error", file: WORKSPACE_FILE, message: `repo ${repo.id}: its map could not be read: ${(e as Error).message}` });
       }

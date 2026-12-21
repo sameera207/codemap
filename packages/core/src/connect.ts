@@ -10,7 +10,7 @@ import { loadMap } from "./map.js";
 import { loadConfig } from "./config.js";
 import { isAncestor } from "./ownership.js";
 import { parentLine } from "./nesting.js";
-import { isExternalComponent } from "./codebases.js";
+import { isExternalComponent, remoteTarget } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
 import { editGoal } from "./edit.js";
 import type { CodeMap } from "./types.js";
@@ -45,6 +45,7 @@ export function isPlannedLine(map: Pick<CodeMap, "components">, line: LineRef): 
 export function isCrossCodebaseLine(map: Pick<CodeMap, "components" | "codebases">, line: LineRef): boolean {
   const from = map.components.find((b) => b.id === line.from);
   const to = map.components.find((b) => b.id === line.to);
+  if (from && !to && remoteTarget(line.to)) return true;
   if (!from || !to || (from.codebase ?? "") === (to.codebase ?? "")) return false;
   return isExternalComponent(map, from) || isExternalComponent(map, to);
 }
@@ -90,8 +91,20 @@ export function connectNotice(map: Pick<CodeMap, "components">, line: LineRef): 
 /** Why `from` can't be connected to `to` (via `via`), or undefined if it can. */
 export function connectProblem(map: CodeMap, line: LineRef): string | undefined {
   const from = map.components.find((b) => b.id === line.from);
-  const to = map.components.find((b) => b.id === line.to);
   if (!from) return `no component ${line.from}`;
+  if (from.foreign) return `${from.label} is in ${from.foreign.codebase}'s own map: open that map to connect it`;
+  const remote = !map.components.some((b) => b.id === line.to && !b.foreign) ? remoteTarget(line.to) : undefined;
+  if (remote) {
+    // A component in another repo's own map. Its port is checked against that map (cross-repo check).
+    const cb = map.codebases.find((c) => c.id === remote.codebase);
+    if (!cb || cb.workspace?.viewOnly) return `declare ${remote.codebase} as a codebase of this repo first`;
+    if (cb.home) return `${remote.codebase} is this repo`;
+    if (!remote.id) return `name a component in ${remote.codebase}`;
+    if (line.goal && !hasGoal(map, from.id, line.goal)) return `${from.label} has no open goal ${line.goal}; a connection is planned for a goal of the component it starts from`;
+    if (map.lines.some((l) => sameLine(l, line))) return `${from.label} already connects to ${line.to}${line.via ? ` via ${line.via}` : ""}`;
+    return undefined;
+  }
+  const to = map.components.find((b) => b.id === line.to);
   if (!to) return `no component ${line.to}`;
   if (from.id === to.id) return "a component can't connect to itself";
   if (isAncestor(from.id, to.id) || isAncestor(to.id, from.id)) return "a component and a component nested in it are already related; they don't need a line";

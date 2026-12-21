@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { GENERATED_END, GENERATED_START, splitFrontmatter } from "./markdown.js";
-import { parseCodebases, resolveComponentCodebases } from "./codebases.js";
+import { parseCodebases, remoteTarget, resolveComponentCodebases } from "./codebases.js";
 import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type Change, type ChangeNote, type ChangeNoteKind, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
@@ -474,6 +474,15 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
   for (const line of lines) {
     const file = byId.get(line.from)?.file;
     const target = byId.get(line.to);
+    const remote = remoteTarget(line.to);
+    if (remote) {
+      // A component in another repo's own map: checked against that map (cross-repo check), not here.
+      const cb = codebases.find((c) => c.id === remote.codebase);
+      if (!cb) findings.push({ check: "map", severity: "error", file, component: line.from, message: `line to ${line.to}: unknown codebase ${remote.codebase}; declare it under \`codebases\` in system.md` });
+      else if (cb.home) findings.push({ check: "map", severity: "error", file, component: line.from, message: `line to ${line.to}: ${remote.codebase} is this repo; name the component without \`${remote.codebase}:\`` });
+      if (!remote.id) findings.push({ check: "map", severity: "error", file, component: line.from, message: `line to ${line.to} names no component after \`${remote.codebase}:\`` });
+      continue;
+    }
     if (!target) {
       findings.push({ check: "map", severity: "error", file, component: line.from, message: `line to unknown component ${line.to}` });
       continue;
