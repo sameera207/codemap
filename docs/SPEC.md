@@ -780,7 +780,10 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
   smaller than its content or what's nested in it. While a box is resized, the boxes to its right and below
   move to make room, and the box it sits in grows to hold it, which makes room round that box in turn, up to an
   open container. Moved top-level boxes keep their new places. Double-clicking the corner grip goes back to
-  the size its content gives it.
+  the size its content gives it. On the system canvas, closed container cards and the top-level database,
+  queue and external cards resize the same way (never under the default card size), and a card in a frame
+  grows its frame; an open container is always as big as what's drawn inside it, and is its saved size again
+  when closed.
 - **Zoom** never changes level. Below 0.5, cards show labels and badges only and lines lose their labels;
   from 1.2 they add ports and descriptions. In a container's own view, zooming out past fit offers
   `↑ Back to system`.

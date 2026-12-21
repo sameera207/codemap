@@ -28,7 +28,7 @@ const PORT_ROW = 20;
  * and the boxes it sits in grow to keep holding it; when it's let go the size and the moved boxes' places are
  * saved (layout.json), and the layout round it is rebuilt. Double-click the corner for the size its content needs.
  */
-function ResizeGrips({ id, min }: { id: string; min: { w: number; h: number } }) {
+export function ResizeGrips({ id, min }: { id: string; min: { w: number; h: number } }) {
   const flow = useReactFlow();
   const resized = useContext(ResizedContext);
   const start = useRef<ResizeStart>(undefined);

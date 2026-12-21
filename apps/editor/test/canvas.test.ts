@@ -114,6 +114,17 @@ describe("the system canvas, with containers expanded in place", () => {
     expect({ x: onCanvas.position.x + origin.x, y: onCanvas.position.y + origin.y }).toEqual(inView.position);
   });
 
+  it("draws a closed card at its saved size, never under the default, and an open one at its content's size", () => {
+    const sized = { ...state, layout: { ...state.layout, sizes: { commerce: { w: 420, h: 260 } } } } as EditorState;
+    const card = buildSystemGraph(sized).nodes.find((n) => n.id === "commerce")!;
+    expect(card.style).toMatchObject({ width: 420, height: 260 });
+    expect(card.data.minSize).toEqual({ w: CARD_W, h: CARD_H });
+    const small = { ...state, layout: { ...state.layout, sizes: { commerce: { w: 50, h: 50 } } } } as EditorState;
+    expect(buildSystemGraph(small).nodes.find((n) => n.id === "commerce")!.style).toMatchObject({ width: CARD_W, height: CARD_H });
+    const open = buildCanvas(sized, opts, new Set(["commerce"])).nodes.find((n) => n.id === "commerce")!;
+    expect(open.data.minSize).toBeUndefined();
+  });
+
   it("finds the container to open for a component", () => {
     expect(containerFor(state, "commerce/payments/refunds")).toBe("commerce");
     expect(containerFor(state, "legacy")).toBe("ungrouped:.");

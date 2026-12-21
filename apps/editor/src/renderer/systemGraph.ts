@@ -24,6 +24,8 @@ export interface ContainerNodeData extends Record<string, unknown> {
   starting?: boolean;
   /** Expanded in place: its components are drawn inside it (expand in place, DECISIONS D25). */
   open?: boolean;
+  /** Set on a closed card, which can be resized: the smallest it may be. */
+  minSize?: { w: number; h: number };
 }
 
 /** A carved codebase's frame, holding its virtual containers and Ungrouped. */
@@ -132,7 +134,14 @@ export function buildSystemGraph(state: EditorState, sizes: ReadonlyMap<string, 
 function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefined): SystemNode[] {
   const a = state.analysis as Analysis;
   const saved = viewPositions(state.layout, "system");
-  const card = (id: string): Size => sizeOf(id) ?? { w: CARD_W, h: CARD_H };
+  // A closed card is the size it was resized to (layout.json `@sizes`), never under the default; an open one is
+  // as big as what's drawn inside it.
+  const resized = (id: string): Size => {
+    const s = state.layout.sizes?.[id];
+    return { w: Math.max(CARD_W, s?.w ?? 0), h: Math.max(CARD_H, s?.h ?? 0) };
+  };
+  const card = (id: string): Size => sizeOf(id) ?? resized(id);
+  const min = (id: string) => (sizeOf(id) ? {} : { minSize: { w: CARD_W, h: CARD_H } });
   const files = (c: Container) => plural(c.files, "file");
   const nodes: SystemNode[] = [];
 
@@ -181,13 +190,14 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
         id: c.id,
         type: "container",
         parentId: id,
-        extent: "parent",
+        expandParent: true,
         position: { x: FRAME_PAD + sum(colW, i % cols) + (i % cols) * GAP, y: FRAME_HEADER + FRAME_PAD + sum(rowH, Math.floor(i / cols)) + Math.floor(i / cols) * GAP },
         style: { width: card(c.id).w, height: card(c.id).h },
         data: {
           container: c,
           meta: c.ungrouped ? `${plural(c.components.length, "component")} not in a container` : `virtual container · ${files(c)}`,
           ...(sizeOf(c.id) ? { open: true } : {}),
+          ...min(c.id),
         },
       }),
     );
@@ -207,6 +217,7 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
         codebase: { name: "this repo", ...(color ? { color } : {}) },
         ...(otherCodebases === 0 ? { starting: true } : {}),
         ...(sizeOf(c.id) ? { open: true } : {}),
+        ...min(c.id),
       },
     });
     y += card(c.id).h + GAP;
@@ -225,7 +236,7 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
       type: "container",
       position: saved[c.id] ?? { x: rightX, y: ry },
       style: { width: card(c.id).w, height: card(c.id).h },
-      data: { container: c, meta: "service · other repo", codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) }, ...(sizeOf(c.id) ? { open: true } : {}) },
+      data: { container: c, meta: "service · other repo", codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) }, ...(sizeOf(c.id) ? { open: true } : {}), ...min(c.id) },
     });
     ry += card(c.id).h + GAP;
   }
@@ -233,9 +244,10 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
     id: b.id,
     type: "component",
     position: saved[b.id] ?? position,
-    style: { width: CARD_W, height: CARD_H },
+    style: { width: card(b.id).w, height: card(b.id).h },
     data: {
       component: b,
+      minSize: { w: CARD_W, h: CARD_H },
       files: a.filesByComponent[b.id]?.length ?? 0,
       errors: a.findings.filter((f) => f.component === b.id && f.severity === "error").length,
       warnings: a.findings.filter((f) => f.component === b.id && f.severity === "warning").length,
@@ -247,9 +259,13 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
   });
   for (const b of tops.filter((b) => b.kind !== "database")) {
     nodes.push(componentNode(b, { x: rightX, y: ry }));
-    ry += CARD_H + GAP;
+    ry += card(b.id).h + GAP;
   }
-  tops.filter((b) => b.kind === "database").forEach((b, i) => nodes.push(componentNode(b, { x: i * (CARD_W + GAP), y: Math.max(leftH, ry - GAP) + GAP * 2 })));
+  let dx = 0;
+  for (const b of tops.filter((b) => b.kind === "database")) {
+    nodes.push(componentNode(b, { x: dx, y: Math.max(leftH, ry - GAP) + GAP * 2 }));
+    dx += card(b.id).w + GAP;
+  }
   return nodes;
 }
 

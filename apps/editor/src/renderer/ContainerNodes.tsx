@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { SIDES } from "./graph";
 import type { ContainerNodeData, FrameNodeData } from "./systemGraph";
+import { ResizeGrips } from "./ComponentNode";
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
@@ -28,8 +29,8 @@ function Anchors() {
  * An L2 container card: dashed for a virtual container, solid in its codebase colour for a deployed one. Open
  * (expanded in place), it is a frame with its header on top and its components drawn inside it.
  */
-export function ContainerNode({ data, selected }: NodeProps<Node<ContainerNodeData>>) {
-  const { container, meta, codebase, starting, open } = data;
+export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNodeData>>) {
+  const { container, meta, codebase, starting, open, minSize } = data;
   const actions = useContext(SystemActionsContext);
   const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", open ? "container-open" : "", selected ? "selected" : ""];
   const chevron = (
@@ -66,6 +67,7 @@ export function ContainerNode({ data, selected }: NodeProps<Node<ContainerNodeDa
   return (
     <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined} title="Double-click to show its components here">
       <Anchors />
+      {selected && minSize && <ResizeGrips id={id} min={minSize} />}
       <div className="component-head">
         {chevron}
         {container.virtual && <i className="icon-container" aria-label="virtual container" />}
