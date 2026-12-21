@@ -2485,3 +2485,106 @@ ul.adapters {
   background: linear-gradient(135deg, transparent 50%, var(--accent) 50% 60%, transparent 60% 70%, var(--accent) 70% 80%, transparent 80%);
   opacity: 0.7;
 }
+
+/* Settings → Repos (docs/specs/multi-repo.md §7) */
+.modal.settings {
+  width: min(920px, 94vw);
+}
+.settings-ws {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.settings-ws .spacer,
+.modal-actions-row .spacer {
+  flex: 1;
+}
+.repo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.repo-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.repo-table td {
+  padding: 6px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.repo-table tr.repo-home td:first-child {
+  font-weight: 600;
+}
+.repo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.repo-status {
+  white-space: nowrap;
+}
+.repo-not-found,
+.repo-no-map {
+  color: var(--warning);
+}
+.repo-planned {
+  color: var(--line-planned);
+}
+.repo-form {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.check-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-weight: normal;
+}
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  width: fit-content;
+}
+.segmented button {
+  border: 0;
+  background: var(--panel);
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--level-chip-bg);
+  color: var(--accent);
+}
+.manage-repos {
+  display: block;
+  margin: 4px 12px 8px;
+  font-size: 12px;
+}
+.container-version {
+  font-size: 11px;
+  color: var(--muted);
+}
+.container-planned {
+  border-style: dashed !important;
+}
+.cross-chip {
+  border-color: var(--line-declared);
+}
+.cross-chip.cross-bad {
+  color: var(--error);
+  border-color: var(--error);
+}
+.cross-panel {
+  border-bottom: 1px solid var(--border);
+}

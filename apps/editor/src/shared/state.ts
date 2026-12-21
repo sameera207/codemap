@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
+import type { Analysis, ComponentKind, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -31,6 +31,8 @@ export interface EditorState {
   describe?: { component: string; groups?: GroupSpec[]; description?: string; waiting: boolean; stalled: boolean; at: number };
   /** Files written, created or deleted while the map was open (by Claude or anyone), newest first. */
   changes?: FileChange[];
+  /** The workspace folder this repo is shown in, if any; `analysis.workspace` has what it holds. */
+  workspace?: string;
 }
 
 /** One file in the Live changes list. */
@@ -199,4 +201,28 @@ export interface CodemapBridge {
   checkCodebaseId(id: string): Promise<string | undefined>;
   /** Pick a folder (a codebase's local checkout); undefined if cancelled. */
   pickFolder(): Promise<string | undefined>;
+
+  // Workspaces (docs/specs/multi-repo.md)
+  /** Workspaces on this machine. */
+  workspaces(): Promise<RegisteredWorkspace[]>;
+  /** Show this repo in a workspace, or (null) on its own. */
+  useWorkspace(dir: string | null): Promise<void>;
+  /** Make a workspace in a folder the user picks, with this repo in it; resolves to its folder. */
+  createWorkspace(): Promise<string | undefined>;
+  /** Add or update a repo in the open workspace. */
+  saveWorkspaceRepo(spec: WorkspaceRepoSpec): Promise<void>;
+  /** Take a repo out of the open workspace (its own map is untouched). */
+  removeWorkspaceRepo(id: string): Promise<void>;
+  /** Fetch the map files of repos that aren't checked out (all, or these); resolves to failures by repo ID. */
+  fetchWorkspace(ids?: string[]): Promise<Record<string, string>>;
+  /** Add a repo by picking its folder (offers to set up a map); resolves to its root. */
+  addRepoFolder(): Promise<string | undefined>;
+  /** Set up a Codemap map in a checked-out repo that has none. */
+  setUpMap(root: string): Promise<void>;
+  /** Clone a repo known only by URL, into a folder the user picks. */
+  cloneRepo(id: string): Promise<string | undefined>;
+  /** Pick where a repo is checked out. */
+  locateRepo(id: string): Promise<string | undefined>;
+  /** Record another repo's port as it is now (`<codebase>:<Port>`): Accept on a line to it. */
+  approveUse(key: string): Promise<void>;
 }

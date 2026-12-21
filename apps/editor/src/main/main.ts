@@ -68,6 +68,22 @@ import {
   editorCommand,
   openPlan,
   type OpenTarget,
+  assembleWorkspace,
+  createWorkspace,
+  fetchWorkspace,
+  initMap,
+  joinWorkspace,
+  listWorkspaces,
+  readWorkspace,
+  registerWorkspace,
+  removeWorkspaceRepo,
+  saveWorkspaceRepo,
+  workspacesForRepo,
+  WORKSPACE_FILE,
+  type WorkspaceRepoSpec,
+  approveUse,
+  connectAcross,
+  remoteTarget,
 } from "@codemap/core";
 import { execFileSync, spawn } from "node:child_process";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
@@ -83,6 +99,7 @@ const REFRESH_EVERY_MS = 5000;
 
 let win: BrowserWindow | undefined;
 let watcher: FSWatcher | undefined;
+let wsWatcher: FSWatcher | undefined;
 let state: EditorState | undefined;
 
 function repoArg(): string | undefined {
@@ -342,13 +359,23 @@ async function refresh(): Promise<void> {
   send();
   const root = state.root;
   try {
-    const analysis = await analyze(root);
+    const own = await analyze(root);
+    const wsDir = state.workspace;
+    let analysis: Analysis = own;
+    let workspaceError: string | undefined;
+    if (wsDir) {
+      try {
+        analysis = joinWorkspace(own, assembleWorkspace(wsDir));
+      } catch (e) {
+        workspaceError = `The workspace couldn't be read: ${(e as Error).message}`;
+      }
+    }
     const files = listRepoFiles(root);
     const after: Snapshot = { files: new Set(files), owner: ownerIndex(analysis.filesByComponent), unmapped: new Set(analysis.unmapped), mapRoot: analysis.config.mapRoot };
     // The first run after opening has nothing to compare against, so it records nothing.
     const changes = known && seen.size ? recordChanges(state.changes ?? [], seen, known, after) : (state.changes ?? []);
     known = after;
-    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), savedView: state?.savedView, ranAt: Date.now(), running: false, version: app.getVersion(), ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes };
+    state = { root, analysis, coverStats: coverStats(root, files), layout: readLayout(root), savedView: state?.savedView, ranAt: Date.now(), running: false, version: app.getVersion(), ...(state?.focus ? { focus: state.focus } : {}), waiting: state?.waiting, describe: state?.describe, changes, ...(wsDir ? { workspace: wsDir } : {}), ...(workspaceError ? { error: workspaceError } : {}) };
   } catch (e) {
     state = { ...state, running: false, ranAt: Date.now(), error: (e as Error).message };
   }
@@ -394,14 +421,18 @@ function watchRepo(root: string): void {
   });
 }
 
-function openRepo(dir: string): boolean {
+function openRepo(dir: string, workspace?: string | null): boolean {
   const root = findRepoRoot(dir);
   if (!root) {
     dialog.showErrorBox("Not a Codemap repo", `No ${STATE_DIR}/ found in ${dir} or above. Run \`codemap init\` there first.`);
     return false;
   }
   if (state?.root !== root) releaseRepo(state?.root);
-  state = { root, coverStats: {}, layout: readLayout(root), ranAt: 0, running: false, version: app.getVersion(), changes: [], savedView: readSavedView(root) };
+  // The workspace to show it in: the one asked for, the one it was last shown in, or the only one it's in.
+  const ws = workspace === null ? undefined : (workspace ?? rememberedWorkspace(root));
+  state = { root, coverStats: {}, layout: readLayout(root), ranAt: 0, running: false, version: app.getVersion(), changes: [], savedView: readSavedView(root), ...(ws ? { workspace: ws } : {}) };
+  rememberWorkspace(root, ws);
+  watchWorkspace(ws);
   resetChanges();
   claimRepo(root);
   rmSync(join(root, EDITOR_FOCUS_FILE), { force: true });
@@ -442,6 +473,160 @@ function rememberMap(root: string): void {
   }
 }
 
+// ---------------------------------------------------------------- workspaces (docs/specs/multi-repo.md)
+
+const wsByRepoFile = () => join(app.getPath("userData"), "repo-workspaces.json");
+
+function readWsByRepo(): Record<string, string | null> {
+  try {
+    return JSON.parse(readFileSync(wsByRepoFile(), "utf8")) as Record<string, string | null>;
+  } catch {
+    return {};
+  }
+}
+
+/** The workspace this repo was last shown in (null: shown on its own), else the only registered one it's in. */
+function rememberedWorkspace(root: string): string | undefined {
+  const saved = readWsByRepo()[root];
+  if (saved === null) return undefined;
+  if (saved && existsSync(join(saved, WORKSPACE_FILE))) return saved;
+  const found = workspacesForRepo(root);
+  return found.length === 1 ? found[0].path : undefined;
+}
+
+function rememberWorkspace(root: string, ws: string | undefined): void {
+  try {
+    writeFileSync(wsByRepoFile(), JSON.stringify({ ...readWsByRepo(), [root]: ws ?? null }, null, 2));
+  } catch {
+    // not worth failing an open over
+  }
+}
+
+/** Planned components live in the workspace folder, and its file lists the repos: refresh when either changes. */
+function watchWorkspace(ws: string | undefined): void {
+  wsWatcher?.close();
+  wsWatcher = undefined;
+  if (!ws || !existsSync(ws)) return;
+  wsWatcher = watch(ws, { recursive: true }, (_event, file) => {
+    const name = file?.toString().split("\\").join("/") ?? "";
+    if (name === WORKSPACE_FILE || name.startsWith("planned/")) scheduleRefresh();
+  });
+}
+
+/** Show the open repo in `ws` (undefined: on its own). */
+function useWorkspace(ws: string | undefined): void {
+  if (!state) return;
+  state = { ...state, workspace: ws };
+  rememberWorkspace(state.root, ws);
+  watchWorkspace(ws);
+  void refresh();
+}
+
+function currentWorkspace(): string {
+  if (!state?.workspace) throw new Error("no workspace open");
+  return state.workspace;
+}
+
+/** The first repo of a workspace that has a map checked out here: what the window opens on. */
+function firstMapIn(ws: string): string | undefined {
+  return assembleWorkspace(ws).repos.find((r) => r.status === "checked-out")?.root;
+}
+
+/**
+ * First run, or no repo given: create a workspace, open one, or open a single repo. A new workspace starts by
+ * adding a repo's folder (setting up a map in it if it has none); the rest are added in Settings → Repos.
+ */
+async function welcome(): Promise<boolean> {
+  const known = listWorkspaces().filter((w) => existsSync(join(w.path, WORKSPACE_FILE)));
+  const buttons = ["Create a workspace…", ...(known.length ? ["Open a workspace…"] : []), "Open a repo…", "Quit"];
+  const r = await dialog.showMessageBox({
+    type: "none",
+    message: "Codemap",
+    detail: "A workspace shows several repos together, each with its own map. Or open one repo's map on its own.",
+    buttons,
+    cancelId: buttons.length - 1,
+    defaultId: 0,
+  });
+  const choice = buttons[r.response];
+  if (choice === "Create a workspace…") return newWorkspace();
+  if (choice === "Open a workspace…") return pickWorkspace();
+  if (choice === "Open a repo…") return pickRepo();
+  return false;
+}
+
+async function newWorkspace(): Promise<boolean> {
+  const where = await dialog.showOpenDialog({ title: "Choose or create a folder for the workspace (outside any repo)", properties: ["openDirectory", "createDirectory"] });
+  if (where.canceled || !where.filePaths[0]) return false;
+  const dir = where.filePaths[0];
+  try {
+    if (!existsSync(join(dir, WORKSPACE_FILE))) createWorkspace(dir, basename(dir));
+    else registerWorkspace(dir, readWorkspace(dir).name);
+  } catch (e) {
+    dialog.showErrorBox("Couldn't create the workspace", (e as Error).message);
+    return false;
+  }
+  const repo = await dialog.showOpenDialog({ title: "Add your first repo: choose its folder", properties: ["openDirectory"] });
+  if (repo.canceled || !repo.filePaths[0]) return false;
+  const added = await addRepoFolder(dir, repo.filePaths[0], true);
+  return added ? openRepo(added, dir) : false;
+}
+
+async function pickWorkspace(): Promise<boolean> {
+  const r = await dialog.showOpenDialog({ title: `Open a workspace (a folder with ${WORKSPACE_FILE})`, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return false;
+  return openWorkspace(r.filePaths[0]);
+}
+
+function openWorkspace(dir: string): boolean {
+  if (!existsSync(join(dir, WORKSPACE_FILE))) {
+    dialog.showErrorBox("Not a workspace", `No ${WORKSPACE_FILE} in ${dir}.`);
+    return false;
+  }
+  registerWorkspace(dir, readWorkspace(dir).name);
+  const first = firstMapIn(dir);
+  if (!first) {
+    dialog.showErrorBox("No map to show yet", "None of this workspace's repos is checked out here with a map. Add one with Create a workspace…, or open a repo.");
+    return false;
+  }
+  return openRepo(first, dir);
+}
+
+/** Add the repo at `folder` to workspace `ws` (its URL from its git remote), setting up a map if it has none. */
+async function addRepoFolder(ws: string, folder: string, mine?: boolean): Promise<string | undefined> {
+  const root = findRepoRoot(folder) ?? folder;
+  if (!existsSync(join(root, STATE_DIR))) {
+    const ok = await dialog.showMessageBox({
+      type: "question",
+      message: `${basename(root)} has no Codemap map yet`,
+      detail: "Set one up? This writes .codemap/ and docs/arch/ into that repo; commit them on a branch when you're ready.",
+      buttons: ["Set up a map", "Cancel"],
+      cancelId: 1,
+    });
+    if (ok.response !== 0) return undefined;
+    initMap(root);
+  }
+  const url = gitRemote(root);
+  const id = basename(root).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+/, "") || "repo";
+  let unique = id;
+  const ids = new Set(readWorkspace(ws).repos.map((r) => r.id));
+  for (let n = 2; ids.has(unique); n++) unique = `${id}-${n}`;
+  try {
+    saveWorkspaceRepo(ws, { id: unique, name: loadMap(root, loadConfig(root).mapRoot).map.systemLabel || basename(root), path: root, ...(url ? { repo: url } : {}), ...(mine !== undefined ? { mine } : {}) });
+  } catch (e) {
+    // Already in the workspace: that's fine, open it.
+    if (!/already this repo/.test((e as Error).message)) throw e;
+  }
+  return root;
+}
+
+function gitRemote(root: string): string | undefined {
+  try {
+    return execFileSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function pickRepo(): Promise<boolean> {
   const r = await dialog.showOpenDialog({ title: "Open a map (a folder with .codemap/)", properties: ["openDirectory"] });
   return !r.canceled && r.filePaths[0] ? openRepo(r.filePaths[0]) : false;
@@ -457,7 +642,9 @@ async function createWindow(): Promise<void> {
   if (process.env.CODEMAP_SCREENSHOT) win.webContents.on("console-message", (_e, _level, message) => console.log(`[renderer] ${message}`));
   await win.loadFile(join(here, "..", "renderer", "index.html"));
   const arg = repoArg();
-  if (!(arg ? openRepo(arg) : await pickRepo()) && !state) return app.quit();
+  const wsArg = valueArg("workspace");
+  const opened = arg ? openRepo(arg, wsArg ? resolve(wsArg) : undefined) : wsArg ? openWorkspace(resolve(wsArg)) : await welcome();
+  if (!opened && !state) return app.quit();
   const change = valueArg("change");
   const select = valueArg("select");
   const fromClaude = process.argv.includes("--from-claude");
@@ -474,7 +661,7 @@ ipcMain.handle("codemap:clear-changes", () => {
 });
 ipcMain.handle("codemap:open-repo", () => pickRepo());
 ipcMain.handle("codemap:recent-maps", () => readRecent());
-ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root));
+ipcMain.handle("codemap:open-map", (_e, root: string) => openRepo(root, state?.workspace ?? undefined));
 /**
  * Open code in the user's editor (L4): the configured `editor`, `$VISUAL` or `$EDITOR`, else the OS default app. A
  * command that can't start (not on the app's PATH, say) falls back to the OS default, with a notice saying so.
@@ -630,9 +817,40 @@ ipcMain.handle("codemap:move-component", async (_e, id: string, parent?: string)
   return moved.id;
 });
 ipcMain.handle("codemap:check-move-component", (_e, id: string, parent?: string) => checkMoveComponent(repoRoot(), id, parent || undefined));
-ipcMain.handle("codemap:check-connect", (_e, line: LineRef) => checkConnect(repoRoot(), line));
+/**
+ * A line to a component that only the workspace shows (its repo isn't declared in this repo's system.md): the
+ * codebase is declared on the way, as the line needs it (spec §4). Returns the problem, if any, without writing.
+ */
+function declareFor(line: LineRef, write: boolean): string | undefined {
+  const remote = remoteTarget(line.to);
+  const target = state?.analysis?.map.components.find((c) => c.id === line.to);
+  if (!remote || !target?.foreign) return undefined;
+  const cb = state!.analysis!.map.codebases.find((c) => c.id === remote.codebase);
+  if (!cb?.workspace?.viewOnly) return undefined;
+  if (target.foreign.planned) return `${cb.name} has no repo yet. Link it (Settings → Repos) before connecting to it from this repo.`;
+  if (!cb.repo) return `${cb.name} has no git URL to declare it by: add one in Settings → Repos first.`;
+  if (write) saveCodebase(repoRoot(), { id: cb.id, name: cb.name, repo: cb.repo });
+  return undefined;
+}
+ipcMain.handle("codemap:check-connect", (_e, line: LineRef) => {
+  const problem = declareFor(line, false);
+  if (problem) return problem;
+  const remote = remoteTarget(line.to);
+  const cb = remote && state?.analysis?.map.codebases.find((c) => c.id === remote.codebase);
+  // Declared on connect: nothing else to check against this repo's map yet.
+  if (cb && cb.workspace?.viewOnly) return undefined;
+  return checkConnect(repoRoot(), line);
+});
 ipcMain.handle("codemap:connect-components", async (_e, line: LineRef & { note: string }) => {
-  connectComponents(repoRoot(), line);
+  const problem = declareFor(line, true);
+  if (problem) throw new Error(problem);
+  if (remoteTarget(line.to) && !state?.analysis?.map.components.some((c) => c.id === line.to && !c.foreign)) connectAcross(repoRoot(), line);
+  else connectComponents(repoRoot(), line);
+  await refresh();
+});
+/** Accept a port's change in another repo: record it as it is now (and follow it if it moved). */
+ipcMain.handle("codemap:approve-use", async (_e, key: string) => {
+  approveUse(repoRoot(), key);
   await refresh();
 });
 ipcMain.handle("codemap:set-line-note", async (_e, line: LineRef, note: string) => {
@@ -665,6 +883,74 @@ ipcMain.handle("codemap:check-codebase-id", (_e, id: string) => checkCodebaseId(
 ipcMain.handle("codemap:pick-folder", async () => {
   const r = await dialog.showOpenDialog(win!, { title: "Where is this codebase checked out?", defaultPath: dirname(repoRoot()), properties: ["openDirectory"] });
   return r.canceled ? undefined : r.filePaths[0];
+});
+ipcMain.handle("codemap:workspaces", () => listWorkspaces().filter((w) => existsSync(join(w.path, WORKSPACE_FILE))));
+ipcMain.handle("codemap:use-workspace", (_e, dir: string | null) => {
+  if (dir) registerWorkspace(dir, readWorkspace(dir).name);
+  useWorkspace(dir ?? undefined);
+});
+ipcMain.handle("codemap:create-workspace", async () => {
+  const where = await dialog.showOpenDialog(win!, { title: "Choose or create a folder for the workspace (outside any repo)", properties: ["openDirectory", "createDirectory"] });
+  if (where.canceled || !where.filePaths[0]) return undefined;
+  const dir = where.filePaths[0];
+  if (!existsSync(join(dir, WORKSPACE_FILE))) createWorkspace(dir, basename(dir));
+  // The open repo is the first one in it, and it's the user's own.
+  await addRepoFolder(dir, repoRoot(), true);
+  useWorkspace(dir);
+  return dir;
+});
+ipcMain.handle("codemap:save-workspace-repo", async (_e, spec: WorkspaceRepoSpec) => {
+  saveWorkspaceRepo(currentWorkspace(), spec);
+  await refresh();
+});
+ipcMain.handle("codemap:remove-workspace-repo", async (_e, id: string) => {
+  removeWorkspaceRepo(currentWorkspace(), id);
+  await refresh();
+});
+ipcMain.handle("codemap:fetch-workspace", async (_e, ids?: string[]) => {
+  const r = fetchWorkspace(currentWorkspace(), ids);
+  await refresh();
+  return r.failed;
+});
+ipcMain.handle("codemap:add-repo-folder", async () => {
+  const r = await dialog.showOpenDialog(win!, { title: "Add a repo: choose its folder", defaultPath: dirname(repoRoot()), properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return undefined;
+  const root = await addRepoFolder(currentWorkspace(), r.filePaths[0]);
+  await refresh();
+  return root;
+});
+ipcMain.handle("codemap:set-up-map", async (_e, root: string) => {
+  initMap(root);
+  await refresh();
+});
+/** Clone a workspace repo that's only a URL into a folder the user picks, and use that checkout. */
+ipcMain.handle("codemap:clone-repo", async (_e, id: string) => {
+  const ws = currentWorkspace();
+  const repo = readWorkspace(ws).repos.find((r) => r.id === id);
+  if (!repo?.repo) throw new Error(`${id} has no URL to clone`);
+  const r = await dialog.showOpenDialog(win!, { title: `Clone ${repo.name} into which folder?`, defaultPath: dirname(repoRoot()), properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return undefined;
+  const dest = join(r.filePaths[0], basename(repo.repo).replace(/\.git$/, ""));
+  await new Promise<void>((done, fail) => {
+    const child = spawn("git", ["clone", "--quiet", repo.repo!, dest], { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err += String(d)));
+    child.on("close", (code) => (code === 0 ? done() : fail(new Error(err.trim() || `git clone exited with ${code}`))));
+    child.on("error", fail);
+  });
+  saveWorkspaceRepo(ws, { id, name: repo.name, repo: repo.repo, path: dest });
+  await refresh();
+  return dest;
+});
+ipcMain.handle("codemap:locate-repo", async (_e, id: string) => {
+  const ws = currentWorkspace();
+  const repo = readWorkspace(ws).repos.find((r) => r.id === id);
+  if (!repo) throw new Error(`no repo ${id}`);
+  const r = await dialog.showOpenDialog(win!, { title: `Where is ${repo.name} checked out?`, defaultPath: dirname(repoRoot()), properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return undefined;
+  saveWorkspaceRepo(ws, { id, name: repo.name, ...(repo.repo ? { repo: repo.repo } : {}), path: r.filePaths[0], ...(repo.mine !== undefined ? { mine: repo.mine } : {}) });
+  await refresh();
+  return r.filePaths[0];
 });
 ipcMain.handle("codemap:check-new-component-id", (_e, id: string) => checkNewComponentId(repoRoot(), id));
 ipcMain.handle("codemap:preview-covers", (_e, list: string[], componentId?: string) => previewCovers(repoRoot(), list, componentId));

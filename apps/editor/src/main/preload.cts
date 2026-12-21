@@ -57,6 +57,17 @@ const bridge: CodemapBridge = {
   removeCodebase: (id) => ipcRenderer.invoke("codemap:remove-codebase", id),
   checkCodebaseId: (id) => ipcRenderer.invoke("codemap:check-codebase-id", id),
   pickFolder: () => ipcRenderer.invoke("codemap:pick-folder"),
+  workspaces: () => ipcRenderer.invoke("codemap:workspaces"),
+  useWorkspace: (dir) => ipcRenderer.invoke("codemap:use-workspace", dir),
+  createWorkspace: () => ipcRenderer.invoke("codemap:create-workspace"),
+  saveWorkspaceRepo: (spec) => ipcRenderer.invoke("codemap:save-workspace-repo", spec),
+  removeWorkspaceRepo: (id) => ipcRenderer.invoke("codemap:remove-workspace-repo", id),
+  fetchWorkspace: (ids) => ipcRenderer.invoke("codemap:fetch-workspace", ids),
+  addRepoFolder: () => ipcRenderer.invoke("codemap:add-repo-folder"),
+  setUpMap: (root) => ipcRenderer.invoke("codemap:set-up-map", root),
+  cloneRepo: (id) => ipcRenderer.invoke("codemap:clone-repo", id),
+  locateRepo: (id) => ipcRenderer.invoke("codemap:locate-repo", id),
+  approveUse: (key) => ipcRenderer.invoke("codemap:approve-use", key),
   dropCovers: (files) => ipcRenderer.invoke("codemap:paths-to-covers", files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
 };
 

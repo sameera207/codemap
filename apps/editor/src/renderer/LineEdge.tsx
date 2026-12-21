@@ -13,7 +13,8 @@ export function LineEdge(props: EdgeProps<Edge<LineEdgeData>>) {
   const pick = useContext(PickLine);
   const goals = props.data?.goals ?? [];
   const removal = props.data?.removal;
-  if (!goals.length && !removal) return <SmoothStepEdge {...props} />;
+  const cross = props.data?.cross;
+  if (!goals.length && !removal && !cross) return <SmoothStepEdge {...props} />;
   const options = (props as { pathOptions?: { borderRadius?: number; offset?: number } }).pathOptions;
   const [, labelX, labelY] = getSmoothStepPath({ ...props, borderRadius: options?.borderRadius, offset: options?.offset });
   const n = goals.length;
@@ -23,6 +24,15 @@ export function LineEdge(props: EdgeProps<Edge<LineEdgeData>>) {
       <SmoothStepEdge {...props} />
       <EdgeLabelRenderer>
         <div className="line-chips" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + (props.label ? 18 : 0)}px)` }}>
+          {cross && (
+            <button
+              className={`goal-chip cross-chip${cross.bad ? " cross-bad" : ""} nodrag nopan${data.dimmed ? " dimmed" : ""}`}
+              title="How this line to another repo compares with what this repo recorded about its port"
+              onClick={() => pick(data.from, data.to)}
+            >
+              {cross.text}
+            </button>
+          )}
           {removal && (
             <button
               className={`goal-chip removal-chip nodrag nopan${data.dimmed ? " dimmed" : ""}`}

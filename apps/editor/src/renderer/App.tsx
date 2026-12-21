@@ -29,6 +29,7 @@ import { DeleteComponentDialog } from "./DeleteComponentDialog";
 import { NewComponentDialog, type NewComponentSeed } from "./NewComponentDialog";
 import { Sidebar } from "./Sidebar";
 import { CodebaseDialog } from "./CodebaseDialog";
+import { SettingsDialog } from "./SettingsDialog";
 import { MapSwitcher } from "./MapSwitcher";
 import { DescribeDialog } from "./DescribeDialog";
 import { Breadcrumb, JumpDialog, LevelChip } from "./Navigation";
@@ -225,6 +226,7 @@ function Editor({ state }: { state: EditorState }) {
   const [connecting, setConnecting] = useState<ConnectSeed>();
   // `{ codebase: undefined }` adds a new one.
   const [editingCodebase, setEditingCodebase] = useState<{ codebase?: Codebase }>();
+  const [settings, setSettings] = useState(false);
   // The component being described (grouped into nested components).
   const [describing, setDescribing] = useState<string>();
   const setSelection = useCallback((sel: Selection | undefined) => {
@@ -628,7 +630,8 @@ function Editor({ state }: { state: EditorState }) {
   }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions, panes, setPanes, view.level, navigate]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
-  const systemActions = useMemo(() => ({ addCodebase: () => setEditingCodebase({}), toggleOpen }), [toggleOpen]);
+  // Repo setup lives in Settings → Repos (spec §7).
+  const systemActions = useMemo(() => ({ addCodebase: () => setSettings(true), toggleOpen, manageRepos: () => setSettings(true) }), [toggleOpen]);
   // On the system canvas the primary action makes a container, unless you're working inside an open one: then a
   // component goes in it (a virtual container is a component; a codebase or Ungrouped takes top-level ones).
   const workingIn =
@@ -704,6 +707,9 @@ function Editor({ state }: { state: EditorState }) {
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
           </button>
+          <button className="button button-quiet" onClick={() => setSettings(true)} title={analysis.workspace ? `Workspace ${analysis.workspace.name}: its repos` : "Repos and workspaces"}>
+            {analysis.workspace ? `⚙ ${analysis.workspace.name}` : "⚙ Settings"}
+          </button>
         </div>
         <PaneToggle side="right" shown={panes.inspector} keys="⌘⌥B" onClick={() => setPanes({ ...panes, inspector: !panes.inspector })} />
       </header>
@@ -715,6 +721,7 @@ function Editor({ state }: { state: EditorState }) {
         onNewComponent={() => setCreating(newHere)}
         onMoved={(id) => select({ kind: "component", id })}
         onCodebase={(c) => setEditingCodebase({ codebase: c })}
+        onManageRepos={() => setSettings(true)}
         view={view}
         onNavigate={navigate}
         onOpenContainer={(id) => (view.level === 2 && open.has(id) ? select({ kind: "container", id }) : toggleOpen(id))}
@@ -849,6 +856,7 @@ function Editor({ state }: { state: EditorState }) {
         />
       )}
       {editingCodebase && <CodebaseDialog analysis={analysis} codebase={editingCodebase.codebase} onClose={() => setEditingCodebase(undefined)} />}
+      {settings && <SettingsDialog state={state} analysis={analysis} onClose={() => setSettings(false)} />}
       {connecting && (
         <ConnectDialog
           analysis={analysis}

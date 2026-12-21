@@ -26,6 +26,8 @@ export interface ContainerNodeData extends Record<string, unknown> {
   open?: boolean;
   /** Set on a closed card, which can be resized: the smallest it may be. */
   minSize?: { w: number; h: number };
+  /** For another repo shown by a workspace: its ID there, its status and the version shown (spec §5). */
+  repo?: { id: string; status: string; version?: string; readable: boolean; canClone: boolean };
 }
 
 /** A carved codebase's frame, holding its virtual containers and Ungrouped. */
@@ -231,12 +233,33 @@ function systemNodes(state: EditorState, sizeOf: (id: string) => Size | undefine
   let ry = 0;
   for (const c of right) {
     const color = codebaseColor(a.map.codebases, c.codebase);
+    const ws = a.map.codebases.find((cb) => cb.id === c.codebase)?.workspace;
+    const readable = !!ws && (ws.status === "checked-out" || ws.status === "fetched" || ws.status === "planned");
+    const meta = !ws
+      ? "service · other repo"
+      : ws.status === "planned"
+        ? "planned · no repo yet"
+        : readable
+          ? `other repo · ${ws.version ?? ws.status}`
+          : ws.status === "no-map"
+            ? "other repo · no map yet"
+            : ws.status === "not-found"
+              ? "other repo · not found here"
+              : "other repo · not fetched";
+    const repoUrl = a.map.codebases.find((cb) => cb.id === c.codebase)?.repo;
     nodes.push({
       id: c.id,
       type: "container",
       position: saved[c.id] ?? { x: rightX, y: ry },
       style: { width: card(c.id).w, height: card(c.id).h },
-      data: { container: c, meta: "service · other repo", codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) }, ...(sizeOf(c.id) ? { open: true } : {}), ...min(c.id) },
+      data: {
+        container: c,
+        meta,
+        codebase: { name: codebaseName(a, c.codebase), ...(color ? { color } : {}) },
+        ...(ws ? { repo: { id: ws.repoId, status: ws.status, ...(ws.version ? { version: ws.version } : {}), readable, canClone: !!repoUrl && ws.status !== "planned" } } : {}),
+        ...(sizeOf(c.id) ? { open: true } : {}),
+        ...min(c.id),
+      },
     });
     ry += card(c.id).h + GAP;
   }

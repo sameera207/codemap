@@ -8,7 +8,7 @@ import { ResizeGrips } from "./ComponentNode";
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
 /** Actions the L2 cards offer: the next step on a new map (adding a codebase), and opening a container in place. */
-export const SystemActionsContext = createContext<{ addCodebase(): void; toggleOpen(id: string): void }>({ addCodebase() {}, toggleOpen() {} });
+export const SystemActionsContext = createContext<{ addCodebase(): void; toggleOpen(id: string): void; manageRepos(): void }>({ addCodebase() {}, toggleOpen() {}, manageRepos() {} });
 
 function Anchors() {
   return (
@@ -30,9 +30,9 @@ function Anchors() {
  * (expanded in place), it is a frame with its header on top and its components drawn inside it.
  */
 export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNodeData>>) {
-  const { container, meta, codebase, starting, open, minSize } = data;
+  const { container, meta, codebase, starting, open, minSize, repo } = data;
   const actions = useContext(SystemActionsContext);
-  const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", open ? "container-open" : "", selected ? "selected" : ""];
+  const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", open ? "container-open" : "", selected ? "selected" : "", repo?.status === "planned" ? "container-planned" : ""];
   const chevron = (
     <button
       className="container-toggle nodrag"
@@ -81,6 +81,54 @@ export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNo
         </div>
       )}
       <div className="container-meta">{meta}</div>
+      {repo && !repo.readable && (
+        <div className="container-next">
+          {repo.status !== "no-map" && (
+            <button
+              className="link nodrag"
+              onClick={(e) => {
+                e.stopPropagation();
+                void window.codemap.locateRepo(repo.id);
+              }}
+            >
+              Locate…
+            </button>
+          )}
+          {repo.canClone && repo.status !== "no-map" && (
+            <button
+              className="link nodrag"
+              onClick={(e) => {
+                e.stopPropagation();
+                void window.codemap.cloneRepo(repo.id);
+              }}
+            >
+              Clone…
+            </button>
+          )}
+          {repo.status === "remote-only" && (
+            <button
+              className="link nodrag"
+              onClick={(e) => {
+                e.stopPropagation();
+                void window.codemap.fetchWorkspace([repo.id]);
+              }}
+            >
+              Fetch its map
+            </button>
+          )}
+          {repo.status === "no-map" && (
+            <button
+              className="link nodrag"
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.manageRepos();
+              }}
+            >
+              Set up a map…
+            </button>
+          )}
+        </div>
+      )}
       {starting && (
         <div className="container-next">
           <button
@@ -90,7 +138,7 @@ export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNo
               actions.addCodebase();
             }}
           >
-            + Add codebase
+            + Add a repo
           </button>
         </div>
       )}

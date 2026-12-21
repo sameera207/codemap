@@ -17,6 +17,8 @@ interface Props {
   onMoved(id: string): void;
   /** Open the codebase dialog: edit `codebase`, or add one when undefined. */
   onCodebase(codebase?: Codebase): void;
+  /** Open Settings → Repos. */
+  onManageRepos(): void;
   /** The view on the canvas: the tree expands to its focus and highlights it. */
   view: View;
   /** Go to a view, selecting a node there. */
@@ -103,7 +105,7 @@ function NewChangeForm({ onCreated, onCancel }: { onCreated(id: string): void; o
 const INDENT = 18;
 const rowKey = (n: TreeNode) => `${n.kind}:${n.id}`;
 
-export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase, view, onNavigate, onOpenContainer }: Props) {
+export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent, onMoved, onCodebase, onManageRepos, view, onNavigate, onOpenContainer }: Props) {
   const [showUnmapped, setShowUnmapped] = useState(true);
   const [newChange, setNewChange] = useState(false);
   const [dragging, setDragging] = useState<string>();
@@ -306,11 +308,18 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
       <div className="codebase-list">
         {analysis.map.codebases.length === 0 && <div className="empty">All components are in this repo. Add a codebase to map components in other repos.</div>}
         {analysis.map.codebases.map((c) => (
-          <button key={c.id} className="tree-item" onClick={() => onCodebase(c)} title={[c.repo, c.resolvedPath].filter(Boolean).join("\n") || c.id}>
+          <button
+            key={c.id}
+            className="tree-item"
+            // A codebase only the workspace shows has nothing in this map to edit: Settings → Repos manages it.
+            onClick={() => (c.workspace?.viewOnly ? onManageRepos() : onCodebase(c))}
+            title={[c.repo, c.workspace?.root ?? c.resolvedPath, c.workspace?.version].filter(Boolean).join("\n") || c.id}
+          >
             <span className="codebase-mark" style={{ background: c.home ? "var(--muted)" : codebaseColor(analysis.map.codebases, c.id) }} />
             <span className="tree-label">{c.name}</span>
             {c.home && <span className="planned-mark">this repo</span>}
-            {!c.home && !c.found && (
+            {c.workspace && <span className="count">{c.workspace.status === "planned" ? "planned" : c.workspace.version?.split(" · ")[0]}</span>}
+            {!c.home && !c.found && !c.workspace && (
               <span className="count" title={c.resolvedPath ? `${c.resolvedPath} doesn't exist on this machine` : "No local checkout set for this machine"}>
                 not here
               </span>
@@ -318,6 +327,9 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
             <span className="count">{analysis.map.components.filter((b) => b.codebase === c.id).length}</span>
           </button>
         ))}
+        <button className="link manage-repos" onClick={onManageRepos}>
+          {analysis.workspace ? `Manage repos in ${analysis.workspace.name}…` : "Manage repos…"}
+        </button>
       </div>
       <button className="section-title section-toggle" onClick={() => setShowUnmapped(!showUnmapped)}>
         <span>

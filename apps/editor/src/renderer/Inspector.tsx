@@ -724,6 +724,115 @@ function CodebaseLine({ codebases, component }: { codebases: Codebase[]; compone
   );
 }
 
+/**
+ * A component from another repo's own map, joined in by the workspace (docs/specs/multi-repo.md §4): read-only
+ * here. Its map is changed in its own repo ("Open its map"); a planned repo's components live in the workspace.
+ */
+function ForeignInspector({ analysis, id, onSelect }: { analysis: Analysis; id: string; onSelect(sel: Selection): void }) {
+  const component = analysis.map.components.find((b) => b.id === id);
+  if (!component?.foreign) return <div className="empty">Component {id} no longer exists.</div>;
+  const f = component.foreign;
+  const codebase = analysis.map.codebases.find((c) => c.id === f.codebase);
+  const repo = analysis.workspace?.repos.find((r) => r.id === codebase?.workspace?.repoId);
+  const label = (cid: string) => analysis.map.components.find((c) => c.id === cid)?.label ?? cid;
+  const outLines = analysis.map.lines.filter((l) => l.from === id);
+  const inLines = analysis.map.lines.filter((l) => l.to === id);
+  const kids = analysis.map.components.filter((b) => b.parent === id);
+  return (
+    <>
+      <header className="inspector-head">
+        <div className="inspector-title">{component.label}</div>
+        <div className="inspector-sub">
+          <code>{f.id}</code> · {component.kind} · in {codebase?.name ?? f.codebase} · <span className="map-path">{f.version}</span>
+        </div>
+        {component.description && <div className="inspector-desc">{component.description}</div>}
+        <div className="inspector-actions">
+          {repo?.status === "checked-out" && repo.root && (
+            <button className="button" onClick={() => void window.codemap.openMap(repo.root!)} title="Its map is kept in its own repo: change it there">
+              Open its map
+            </button>
+          )}
+          <button className="button button-quiet" onClick={() => void window.codemap.copyText(id)} title="How a line from this repo names it">
+            Copy <code>{id}</code>
+          </button>
+        </div>
+      </header>
+      <div className="tab-body">
+        <p className="hint">
+          {f.planned
+            ? "Planned, in a repo that doesn't exist yet: it's kept in the workspace until the repo is linked (Settings → Repos)."
+            : repo?.status === "fetched"
+              ? "From its repo's default branch, fetched read-only. Clone the repo to change its map."
+              : "From its repo's own map, read-only here. Open its map to change it."}
+        </p>
+        {component.status === "planned" && component.goal && (
+          <>
+            <div className="label">Goal</div>
+            <div className="field-note">{component.goal}</div>
+          </>
+        )}
+        {(component.goals?.length ?? 0) > 0 && (
+          <>
+            <div className="label">Open goals</div>
+            <ul className="plain-list">
+              {component.goals!.map((g) => (
+                <li key={g.id}>{g.text}</li>
+              ))}
+            </ul>
+          </>
+        )}
+        <div className="label">Ports ({component.ports.length})</div>
+        <ul className="plain-list">
+          {component.ports.length === 0 && <li className="empty">None.</li>}
+          {component.ports.map((p) => (
+            <li key={p.name}>
+              <b>{p.name}</b>
+              {p.version && <span className="map-path"> v{p.version}</span>}
+              <span className="map-path"> · {p.operations.map((o) => o.name).join(", ") || "no operations"}</span>
+            </li>
+          ))}
+        </ul>
+        {kids.length > 0 && (
+          <>
+            <div className="label">Nested ({kids.length})</div>
+            <ul className="plain-list">
+              {kids.map((k) => (
+                <li key={k.id}>
+                  <button className="link" onClick={() => onSelect({ kind: "component", id: k.id })}>
+                    {k.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <div className="label">Lines</div>
+        <ul className="plain-list">
+          {outLines.length + inLines.length === 0 && <li className="empty">None.</li>}
+          {outLines.map((l) => (
+            <li key={`o${l.to}${l.via ?? ""}`}>
+              <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })}>
+                → {label(l.to)}
+              </button>
+              {l.via && <span className="map-path"> via {l.via}</span>}
+              {l.note && <div className="field-note">{l.note}</div>}
+            </li>
+          ))}
+          {inLines.map((l) => (
+            <li key={`i${l.from}${l.via ?? ""}`}>
+              <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })}>
+                ← {label(l.from)}
+              </button>
+              {l.via && <span className="map-path"> via {l.via}</span>}
+              {l.note && <div className="field-note">{l.note}</div>}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 function ComponentInspector({
   state,
   analysis,
@@ -974,6 +1083,94 @@ function ComponentInspector({
   );
 }
 
+/** What a line to another repo's port compares as (spec §4.1), with Accept and Plan the fix. */
+function CrossRepoPanel({ analysis, from, to }: { analysis: Analysis; from: string; to: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const lines = analysis.crossRepo?.filter((c) => c.from === from && c.to === to) ?? [];
+  if (!lines.length || analysis.map.components.find((c) => c.id === from)?.foreign) return null;
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await f();
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+    setBusy(false);
+  };
+  const TEXT: Record<string, string> = {
+    ok: "As recorded when it was built.",
+    updated: "Changed since it was recorded, in ways that don't break this line.",
+    broken: "Changed since it was recorded, in ways that break this line.",
+    moved: "The port is now on another component.",
+    removed: "The other repo no longer offers this port.",
+    missing: "The other repo has no such component.",
+    waiting: "Not built yet in the other repo: the line waits for it.",
+    arrived: "The port this line waited for is built.",
+    unrecorded: "Nothing records which version of the port this repo was built against.",
+    "not-checked": "The other repo's map can't be read here, so this line isn't checked.",
+  };
+  return (
+    <div className="tab-body cross-panel">
+      {lines.map((l) => (
+        <div key={l.via ?? ""}>
+          <div className="label">
+            Other repo · {l.codebase}
+            {l.version && <span className="map-path"> · {l.version}</span>}
+          </div>
+          <div className={`field-note${l.status === "broken" || l.status === "removed" || l.status === "missing" ? " text-error" : ""}`}>
+            {TEXT[l.status]}
+            {(l.recorded || l.current) && (
+              <span className="map-path">
+                {" "}
+                Recorded {l.recorded ?? "—"}, now {l.current ?? "—"}.
+              </span>
+            )}
+          </div>
+          {(l.breaking?.length || l.nonBreaking?.length) && (
+            <ul className="plain-list">
+              {l.breaking?.map((c) => (
+                <li key={c} className="text-error">
+                  {c}
+                </li>
+              ))}
+              {l.nonBreaking?.map((c) => <li key={c}>{c}</li>)}
+            </ul>
+          )}
+          <div className="modal-actions-row">
+            {l.via && ["updated", "moved", "unrecorded", "arrived", "broken"].includes(l.status) && (
+              <button className="button button-small" disabled={busy} onClick={() => void run(() => window.codemap.approveUse(`${l.codebase}:${l.via}`))} title={l.status === "broken" ? "Once this repo is adapted to the change" : "Record the port as it is now"}>
+                {l.status === "broken" ? "Accept (adapted)" : l.status === "moved" ? "Accept and re-point" : "Accept"}
+              </button>
+            )}
+            {(l.status === "broken" || l.status === "removed" || l.status === "missing") && (
+              <button
+                className="button button-quiet button-small"
+                disabled={busy}
+                onClick={() =>
+                  void run(() =>
+                    window.codemap.addGoal(
+                      from,
+                      l.status === "broken"
+                        ? `Adapt to ${l.codebase}'s change to ${l.via}${l.current ? ` (${l.current})` : ""}: ${l.breaking?.join("; ")}`
+                        : `Stop using ${l.to}${l.via ? ` via ${l.via}` : ""}: ${l.codebase} no longer offers it`,
+                    ),
+                  )
+                }
+                title="Add a goal to the component this line starts from"
+              >
+                Plan the fix
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {error && <div className="text-error field-note">{error}</div>}
+    </div>
+  );
+}
+
 function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; from: string; to: string; onSelect(sel: Selection): void }) {
   // The line that works today (or, with none, the first one planned), and the lines planned for open goals beside it.
   const pair = pairLines(analysis.map.components, analysis.map.lines, from, to);
@@ -1025,6 +1222,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           <span className={`status status-${status}`}>{STATUS_LABEL[status]}</span>
         </div>
       </header>
+      <CrossRepoPanel analysis={analysis} from={from} to={to} />
       <div className="tab-body">
         {status === "violation" && (
           <p className="hint">
@@ -1726,7 +1924,8 @@ export function Inspector({ state, analysis, selection, onSelect, open, onToggle
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
-      {selection?.kind === "component" && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
+      {selection?.kind === "component" && analysis.map.components.find((c) => c.id === selection.id)?.foreign && <ForeignInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
+      {selection?.kind === "component" && !analysis.map.components.find((c) => c.id === selection.id)?.foreign && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}

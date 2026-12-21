@@ -10,6 +10,19 @@ function viewPositions(layout: Layout, view: string): Record<string, Position> {
   return { ...layout.legacy, ...layout.views[view] };
 }
 
+/** Chip text for a line to another repo's port that isn't as recorded (spec §4.1). */
+export const CROSS_CHIP: Record<string, string> = {
+  updated: "updated",
+  broken: "broken",
+  moved: "moved",
+  removed: "removed",
+  missing: "missing",
+  waiting: "waiting",
+  arrived: "built",
+  unrecorded: "not recorded",
+  "not-checked": "not checked",
+};
+
 export type LineStatus = "present" | "declared" | "planned" | "cross" | "violation" | "uses";
 
 const CODEBASE_COLORS = ["#2f7d8c", "#b5651d", "#8a4fa3", "#3f7a3a", "#b0446a", "#4a62b5"];
@@ -110,6 +123,8 @@ export interface LineEdgeData extends Record<string, unknown> {
   removal?: string;
   /** Dimmed while something else is in focus (set by the canvas, for the chip). */
   dimmed?: boolean;
+  /** For a line to another repo's port: how it compares with what this repo recorded (spec §4.1), when not ok. */
+  cross?: { status: string; text: string; bad: boolean };
 }
 
 export type Side = "top" | "right" | "bottom" | "left";
@@ -575,7 +590,9 @@ export function lineEdges(
     const { source, target } = ends(l)!;
     const behind = a.observed.filter((o) => covers(l, o));
     const n = behind.reduce((s, o) => s + o.count, 0);
-    const status: LineStatus = n ? "present" : isPlanned(all, l) ? "planned" : isCross(all, a.map.codebases, l) ? "cross" : "declared";
+    const cr = a.crossRepo?.find((c) => c.from === l.from && c.to === l.to && (c.via ?? "") === (l.via ?? ""));
+    const crossChip = cr && cr.status !== "ok" ? { status: cr.status, text: CROSS_CHIP[cr.status] ?? cr.status, bad: cr.status === "broken" || cr.status === "removed" || cr.status === "missing" } : undefined;
+    const status: LineStatus = n ? "present" : crossChip?.bad ? "violation" : isPlanned(all, l) ? "planned" : isCross(all, a.map.codebases, l) ? "cross" : "declared";
     const name = l.via ?? (l.note ? short(l.note) : undefined);
     const typeOnly = isTypeOnly(behind);
     const label = name;
@@ -592,7 +609,7 @@ export function lineEdges(
       className: `line line-${status}${typeOnly ? " line-types" : ""}${l.remove ? " line-removing" : ""}`,
       style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel, ...(goals.length ? { goals } : {}), ...(l.remove ? { removal: l.remove } : {}) },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel, ...(goals.length ? { goals } : {}), ...(l.remove ? { removal: l.remove } : {}), ...(crossChip ? { cross: crossChip } : {}) },
     });
   }
 
