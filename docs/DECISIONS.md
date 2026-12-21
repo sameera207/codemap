@@ -248,6 +248,9 @@ line hid that work; replacing the line lost how it works today. Notes say what t
 built, then what the line does, so folding one in is a judgement the engineer makes.
 **Rejected:** Two parallel lines on the canvas (noise on busy maps); always appending the note (a note about
 what to build rarely reads well as what the line does); dropping it silently.
+**Now / Planned:** the canvas can draw only what works today (Now) or that plus the plan (Planned), a view
+choice that never changes the map. In Now, a goal's line that code already exercises is kept: Now shows the
+system as it runs, not as the map has marked it built.
 
 ---
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyze, connectComponents, editGoal, readLayout, type Analysis } from "@codemap/core";
-import { buildGraph, goalMerges, pairLines } from "../src/renderer/graph.js";
+import { buildGraph, goalMerges, nowAnalysis, pairLines } from "../src/renderer/graph.js";
 import type { EditorState } from "../src/shared/state.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -41,5 +41,18 @@ describe("goals on a line that already works", () => {
     expect(edges[0].type).toBe("line");
     expect(edges[0].data!.status).not.toBe("planned");
     expect(edges[0].data!.goals).toEqual([{ goal: "refunds", note: "Refunds a cancelled order" }]);
+  });
+
+  it("Now draws the line that works today, without the goals planned on it", () => {
+    const now = nowAnalysis(a);
+    expect(now.map.lines.some((l) => l.goal === "refunds")).toBe(false);
+    expect(now.map.lines.filter((l) => l.from === "orders" && l.to === "payments")).toHaveLength(1);
+    const state = { root, analysis: now, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false } as unknown as EditorState;
+    const g = buildGraph(state, { showLibraryUse: false }, { level: 3, focus: "codebase:." });
+    const edges = g.edges.filter((e) => e.data!.from === "orders" && e.data!.to === "payments");
+    expect(edges).toHaveLength(1);
+    expect(edges[0].data!.goals).toBeUndefined();
+    // The goal itself stays on its component, for the inspector.
+    expect(now.map.components.find((b) => b.id === "orders")!.goals?.map((g) => g.id)).toContain("refunds");
   });
 });

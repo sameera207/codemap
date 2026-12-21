@@ -242,6 +242,11 @@ within the component), a `text` saying what to build, and optionally the `change
   chooses whether its note is folded into that line's note: in the editor when marking it built, and from
   the CLI with `codemap mark-built <component>#<goal> --fold-notes` or `--keep-notes` (it stops and asks
   when neither is given and the goal line has a note).
+- **Now / Planned.** A switch on the canvas picks what it draws. Planned (the default) is the map as above.
+  Now is how the system works today: no planned components, no lines planned for open goals or to planned
+  components, no goal chips. A goal's line whose code already makes the call stays, drawn as a line that
+  works. The inspector still shows goals in either. The choice is kept between sessions; dragging a new
+  connection switches to Planned.
 
 ### 5.1.4 Changes
 

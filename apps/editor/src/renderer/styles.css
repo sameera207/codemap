@@ -2410,3 +2410,27 @@ ul.adapters {
   flex-direction: column;
   gap: 2px;
 }
+
+/* Now / Planned: what the canvas draws. */
+.show-switch {
+  display: flex;
+  align-self: center;
+  flex: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px;
+}
+.show-switch button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: inherit;
+}
+.show-switch button[aria-pressed="true"] {
+  background: var(--accent, #5a48b8);
+  color: #fff;
+}

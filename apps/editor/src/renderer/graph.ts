@@ -195,6 +195,42 @@ export const isPlanned = (components: Component[], l: { from: string; to: string
   components.some((b) => (b.id === l.from || b.id === l.to) && b.status === "planned") ||
   (!!l.goal && !!components.find((b) => b.id === l.from)?.goals?.some((g) => g.id === l.goal));
 
+/**
+ * The map as it works today, for the canvas's Now view: no planned components (nor what's nested in them), no
+ * lines that are planned (for an open goal, or to a planned component). A line that works today stays, with
+ * the goals planned on it dropped, since their lines go. Goals stay on their components: the inspector lists them.
+ */
+export function nowAnalysis(a: Analysis): Analysis {
+  const all = a.map.components;
+  const planned = all.filter((b) => b.status === "planned").map((b) => b.id);
+  const gone = (id: string) => planned.some((p) => isWithin(p, id));
+  const components = all.filter((b) => !gone(b.id));
+  // A goal's line whose code already makes the call works today, though the goal isn't marked built: drawn plain,
+  // once per pair and port.
+  const lines: Line[] = [];
+  const seen = new Set<string>();
+  // Lines that work today first, so one keeps its own note over a goal's line beside it.
+  for (const l of [...a.map.lines].sort((x, y) => Number(isPlanned(all, x)) - Number(isPlanned(all, y)))) {
+    if (gone(l.from) || gone(l.to)) continue;
+    const today = !isPlanned(all, l) ? l : a.observed.some((o) => covers(l, o)) ? { ...l, goal: undefined } : undefined;
+    if (!today || seen.has(lineKey(today))) continue;
+    seen.add(lineKey(today));
+    lines.push(today);
+  }
+  // Roll-ups keep the lines behind them that still stand; one that was planned only because of a goal line now
+  // shows how the lines left work.
+  const kept = new Set(lines.map((l) => `line:${l.from}->${l.to}:${l.via ?? ""}`));
+  const containerLines = a.containerLines.flatMap((c) => {
+    const behind = c.lines.filter((id) => !id.startsWith("line:") || kept.has(id));
+    if (!behind.length) return [];
+    const status = c.status === "planned" ? (c.refs ? "present" : "declared") : c.status;
+    return [{ ...c, lines: behind, status }];
+  });
+  const containers = a.containers.filter((c) => !gone(c.id));
+  const containerOf = Object.fromEntries(Object.entries(a.containerOf).filter(([id, c]) => !gone(id) && !gone(c)));
+  return { ...a, map: { ...a.map, components, lines }, containers, containerLines, containerOf };
+}
+
 export interface ChangeScopeGoal {
   ref: string;
   component: Component;

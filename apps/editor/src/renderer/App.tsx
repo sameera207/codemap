@@ -15,7 +15,7 @@ import {
 import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
 import { LineEdge, PickLine } from "./LineEdge";
-import { absoluteRects, BAND_ID, buildGraph, changeScope, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, BAND_ID, buildGraph, changeScope, nowAnalysis, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
 import { buildCanvas, containerFor, type Canvas } from "./canvas";
@@ -78,6 +78,9 @@ function connectSeed(c: Connection): ConnectSeed {
 const errorText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 const LIBRARY_USE_KEY = "codemap.showLibraryUse";
+const SHOW_KEY = "codemap.show";
+/** What the canvas draws: how the system works today, or that plus what goals and planned components add. */
+type Show = "now" | "planned";
 const PANES_KEY = "codemap.panes";
 /** Below this zoom cards are hard to read: an opened box that needs less offers Focus, and fits leave out its neighbours. */
 const READABLE_ZOOM = 0.6;
@@ -109,9 +112,23 @@ function PaneToggle({ side, shown, keys, onClick }: { side: "left" | "right"; sh
 /** What the canvas is focused on: lines touching it stay lit, the rest dim. */
 type Focus = { component: string } | { line: { from: string; to: string } } | { change: string };
 
-function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolean; onToggleLibraryUse(v: boolean): void }) {
+function ShowSwitch({ show, onShow }: { show: Show; onShow(v: Show): void }) {
+  return (
+    <div className="show-switch" role="group" aria-label="What the canvas shows">
+      <button type="button" aria-pressed={show === "now"} onClick={() => onShow("now")} title="How it works today: no goals, no planned components">
+        Now
+      </button>
+      <button type="button" aria-pressed={show === "planned"} onClick={() => onShow("planned")} title="Today plus what goals and planned components add">
+        Planned
+      </button>
+    </div>
+  );
+}
+
+function Legend({ show, onShow, showLibraryUse, onToggleLibraryUse }: { show: Show; onShow(v: Show): void; showLibraryUse: boolean; onToggleLibraryUse(v: boolean): void }) {
   return (
     <div className="legend">
+      <ShowSwitch show={show} onShow={onShow} />
       <span>
         <i className="swatch swatch-present" /> declared, in code
       </span>
@@ -121,12 +138,16 @@ function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolea
       <span>
         <i className="swatch swatch-declared" /> declared, not yet in code
       </span>
-      <span>
-        <i className="swatch swatch-planned" /> planned connection
-      </span>
-      <span>
-        <i className="swatch-goal-chip">+1</i> goal planned
-      </span>
+      {show === "planned" && (
+        <>
+          <span>
+            <i className="swatch swatch-planned" /> planned connection
+          </span>
+          <span>
+            <i className="swatch-goal-chip">+1</i> goal planned
+          </span>
+        </>
+      )}
       <span>
         <i className="swatch swatch-cross" /> other codebase
       </span>
@@ -137,9 +158,11 @@ function Legend({ showLibraryUse, onToggleLibraryUse }: { showLibraryUse: boolea
         <input type="checkbox" checked={showLibraryUse} onChange={(e) => onToggleLibraryUse(e.target.checked)} />
         <i className="swatch swatch-uses" /> library use
       </label>
-      <span>
-        <i className="swatch-component-planned" /> planned component
-      </span>
+      {show === "planned" && (
+        <span>
+          <i className="swatch-component-planned" /> planned component
+        </span>
+      )}
     </div>
   );
 }
@@ -151,6 +174,11 @@ function Editor({ state }: { state: EditorState }) {
   const setShowLibraryUse = useCallback((v: boolean) => {
     localStorage.setItem(LIBRARY_USE_KEY, v ? "1" : "0");
     setShowLibraryUseRaw(v);
+  }, []);
+  const [show, setShowRaw] = useState<Show>(() => (localStorage.getItem(SHOW_KEY) === "now" ? "now" : "planned"));
+  const setShow = useCallback((v: Show) => {
+    localStorage.setItem(SHOW_KEY, v);
+    setShowRaw(v);
   }, []);
   // The view on the canvas (C4 levels): the saved one, else where the editor opens first.
   const [view, setViewRaw] = useState<View>(() => startView(analysis, state.savedView));
@@ -178,10 +206,11 @@ function Editor({ state }: { state: EditorState }) {
   // Containers expanded in place on the system canvas (DECISIONS D25). Everything starts closed; a focus request
   // (Claude's change, `--select`) opens what it points at.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-  const graph: Canvas = useMemo(
-    () => (view.level === 2 ? buildCanvas(state, { showLibraryUse }, open, peeked) : { ...buildGraph(state, { showLibraryUse }, view, peeked), origins: new Map() }),
-    [state.analysis, state.layout, state.changes, showLibraryUse, viewKey(view), view.level, peeked, open],
-  );
+  const graph: Canvas = useMemo(() => {
+    // Now draws the map as it works today; the inspector still reads the whole map.
+    const drawn = show === "now" ? { ...state, analysis: nowAnalysis(analysis) } : state;
+    return view.level === 2 ? buildCanvas(drawn, { showLibraryUse }, open, peeked) : { ...buildGraph(drawn, { showLibraryUse }, view, peeked), origins: new Map() };
+  }, [state.analysis, state.layout, state.changes, showLibraryUse, show, viewKey(view), view.level, peeked, open]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(graph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<LineEdgeData>>(graph.edges);
   const [selection, setSelectionRaw] = useState<Selection>();
@@ -725,7 +754,11 @@ function Editor({ state }: { state: EditorState }) {
             !isWithin(c.target, c.source)
             // Between built components the dialog plans the connection for a goal, and can add one.
           }
-          onConnect={(c: Connection) => setConnecting(connectSeed(c))}
+          // A new connection is planned (for a goal or a planned component): show it.
+          onConnect={(c: Connection) => {
+            setShow("planned");
+            setConnecting(connectSeed(c));
+          }}
           deleteKeyCode={null}
           edgesFocusable
           fitView
@@ -751,7 +784,7 @@ function Editor({ state }: { state: EditorState }) {
         </PickLine.Provider>
         </PeekContext.Provider>
         </SystemActionsContext.Provider>
-        <Legend showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
+        <Legend show={show} onShow={setShow} showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
       <CodeActionsContext.Provider value={codeActions}>
       <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} open={open} onToggleOpen={toggleOpen} onFocus={(id) => navigate({ level: 3, focus: id })} />
