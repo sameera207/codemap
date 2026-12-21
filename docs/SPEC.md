@@ -70,6 +70,10 @@ lines hold.
 If a repo's adapter does not support a command a kind needs, checks **skip that rule with a
 warning** rather than fail.
 
+The map calls all of these ports (`ports:`, a line's `via:`), but the editor names them in the kind's words:
+a module's port, an HTTP API's endpoint, a database's table, a queue's message, an external's operation, a
+library's export, a job's trigger ("Through endpoint", "Endpoints (2)"). Where kinds mix, it says entry point.
+
 ---
 
 ## 4. Repository layout (in a user's repo)

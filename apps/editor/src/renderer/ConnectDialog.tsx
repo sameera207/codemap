@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis } from "@codemap/core";
 import { parentLine } from "./graph";
+import { entryNoun, sharedNoun } from "./nouns";
 
 export interface ConnectSeed {
   from: string;
@@ -40,11 +41,13 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
   const component = (id: string) => analysis.map.components.find((b) => b.id === id);
   const source = component(from);
   const target = component(to);
-  // A line goes via the target's inbound port, or the source's outbound one.
+  // A line goes via the target's inbound port, or the source's outbound one, named as each one's kind names it
+  // (an endpoint, a message…).
   const ports = [
-    ...(target?.ports.filter((p) => p.direction === "inbound").map((p) => ({ name: p.name, on: target.label })) ?? []),
-    ...(source?.ports.filter((p) => p.direction === "outbound").map((p) => ({ name: p.name, on: source.label })) ?? []),
+    ...(target?.ports.filter((p) => p.direction === "inbound").map((p) => ({ name: p.name, on: target.label, kind: target.kind })) ?? []),
+    ...(source?.ports.filter((p) => p.direction === "outbound").map((p) => ({ name: p.name, on: source.label, kind: source.kind })) ?? []),
   ];
+  const through = sharedNoun(ports.map((p) => p.kind));
 
   // Between two built components (in this repo) a connection is planned for one of the starting component's open goals.
   const goals = [...(source?.goals ?? []), ...added.filter((g) => g.on === from && !source?.goals?.some((s) => s.id === g.id))];
@@ -209,12 +212,12 @@ export function ConnectDialog({ analysis, seed, onClose, onConnected }: Props) {
             )}
             {ports.length > 0 && (
               <>
-                <label htmlFor="cn-via">Through port</label>
+                <label htmlFor="cn-via">Through {through}</label>
                 <select id="cn-via" value={via} onChange={(e) => setVia(e.target.value)} disabled={saving}>
-                  <option value="">No port: any of its code</option>
+                  <option value="">None: any of its code</option>
                   {ports.map((p) => (
                     <option key={p.name} value={p.name}>
-                      {p.name} ({p.on})
+                      {p.name} ({p.on} {entryNoun(p.kind)})
                     </option>
                   ))}
                 </select>

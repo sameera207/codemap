@@ -4,6 +4,7 @@ import type { ComponentEdit, EditorState } from "../shared/state";
 import { CodeActionsContext } from "./CodeActions";
 import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
+import { ENTRY, EntryNoun, entryNoun } from "./nouns";
 import { CoversEditor } from "./CoversEditor";
 import type { NewComponentSeed } from "./NewComponentDialog";
 import { changeScope, codebaseColor, covers, goalMerges, isCross, isExternal, isPlanned, isTypeOnly, nestingParent, pairLines, parentLine, type LineStatus } from "./graph";
@@ -277,7 +278,7 @@ function ComponentHeader({
             <div className={moveProblem ? "text-error field-note" : "field-note"}>
               {moveProblem ?? (
                 <>
-                  Moves to <code>{mapRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested components, ports and other components' lines
+                  Moves to <code>{mapRoot}/{newId}/</code>; its ID becomes <code>{newId}</code>, and nested components, {entryNoun(component.kind, 2)} and other components' lines
                   follow.
                 </>
               )}
@@ -353,7 +354,7 @@ function ComponentHeader({
                 setCopied("brief");
                 setTimeout(() => setCopied(undefined), 2500);
               }}
-              title="Copies the brief (goal, location, ports it can use, rules) to give to an epic planner or any other skill"
+              title="Copies the brief (goal, location, what it can call, rules) to give to an epic planner or any other skill"
             >
               Copy brief
             </button>
@@ -457,7 +458,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
         rows={4}
         autoFocus
         value={draft}
-        placeholder="What should change? E.g. a new port other components call, a connection to another component, or a nested component."
+        placeholder={`What should change? E.g. a new ${entryNoun(component.kind)} other components call, a connection to another component, or a nested component.`}
         onChange={(e) => setDraft(e.target.value)}
         disabled={busy}
       />
@@ -492,7 +493,7 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
       </div>
       {!goals.length && !adding && (
         <div className="field-note">
-          No open goals. Add one for an agreed change to this component's architecture that isn't built yet: a new port, a connection or a nested
+          No open goals. Add one for an agreed change to this component's architecture that isn't built yet: a new {entryNoun(component.kind)}, a connection or a nested
           component. Then drag from this component to another to plan the connections it needs. A goal is removed from the map once built.
         </div>
       )}
@@ -755,7 +756,7 @@ function ComponentInspector({
       <div className="tabs">
         {(["files", "ports", "health"] as const).map((t) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {t === "files" ? "Files" : t === "ports" ? `Ports (${component.ports.length})` : `Health (${own.length + incoming.length})`}
+            {t === "files" ? "Files" : t === "ports" ? `${EntryNoun(component.kind, 2)} (${component.ports.length})` : `Health (${own.length + incoming.length})`}
           </button>
         ))}
       </div>
@@ -898,7 +899,7 @@ function ComponentInspector({
         )}
         {tab === "ports" && (
           <>
-            {component.ports.length === 0 && <div className="empty">No ports. Other components reach this one only through lines.</div>}
+            {component.ports.length === 0 && <div className="empty">No {entryNoun(component.kind, 2)}. Other components reach this one only through lines.</div>}
             {component.ports.map((p) => (
               <section key={p.name} className="port-card">
                 <div className="port-title">
@@ -990,7 +991,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
         {status === "violation" && (
           <p className="hint">
             {from} references {to}
-            {target?.ports.length ? `, but not through a declared line to one of its ports` : ""}. Refactor through a declared line, or
+            {target?.ports.length ? `, but not through a declared line to one of its ${entryNoun(target.kind, 2)}` : ""}. Refactor through a declared line, or
             propose adding <code>{`{ to: ${up?.to ?? to} }`}</code> to {up?.from ?? from}'s lines
             {up ? " (nested components link through their parents)" : ""}.
           </p>
@@ -1329,7 +1330,7 @@ function Overview({ analysis, onSelect }: { analysis: Analysis; onSelect(sel: Se
       <header className="inspector-head">
         <div className="inspector-title">{analysis.map.systemLabel}</div>
         <div className="inspector-sub">
-          {analysis.map.components.length} components · {analysis.map.lines.length} lines · {analysis.map.ports.length} ports
+          {analysis.map.components.length} components · {analysis.map.lines.length} lines · {analysis.map.ports.length} {analysis.map.ports.length === 1 ? ENTRY[0] : ENTRY[1]}
         </div>
       </header>
       <div className="tab-body">

@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { PeekContext } from "./FrameNodes";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
 import { descriptionTop, SIDES, type ComponentNodeData } from "./graph";
+import { entryNoun } from "./nouns";
 
 const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left } as const;
 
@@ -110,13 +111,13 @@ export function ComponentNode({ data, selected }: NodeProps<Node<ComponentNodeDa
         </div>
       )}
       {inbound.map((p, i) => (
-        <div key={p.name} className="port port-in" style={{ top: PORT_TOP + i * PORT_ROW }}>
+        <div key={p.name} className="port port-in" style={{ top: PORT_TOP + i * PORT_ROW }} title={`${p.name}: ${entryNoun(component.kind)} other components call`}>
           <Handle type="target" position={Position.Left} id={`port:${p.name}`} className="handle-port" />
           <span>{p.name}</span>
         </div>
       ))}
       {outbound.map((p, i) => (
-        <div key={p.name} className="port port-out" style={{ top: PORT_TOP + i * PORT_ROW }}>
+        <div key={p.name} className="port port-out" style={{ top: PORT_TOP + i * PORT_ROW }} title={`${p.name}: outbound ${entryNoun(component.kind)}`}>
           <span>{p.name}</span>
           <Handle type="source" position={Position.Right} id={`port:${p.name}`} className="handle-port" />
         </div>
