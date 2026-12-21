@@ -246,6 +246,37 @@ export function updateChange(root: string, id: string, update: { title?: string;
 }
 
 /**
+ * Record another repo the change spans (docs/specs/multi-repo.md §8), its PR once there is one, and whether its
+ * part goes first; or (`remove`) take it off. Each repo keeps its own change file with its own goals.
+ */
+export function setChangeRepo(root: string, id: string, repo: { codebase: string; pr?: string; first?: boolean; remove?: boolean }): string[] {
+  const config = loadConfig(root);
+  const { map } = loadMap(root, config.mapRoot);
+  const change = map.changes.find((c) => c.id === id);
+  if (!change) throw new Error(`no change ${id}`);
+  const cb = map.codebases.find((c) => c.id === repo.codebase);
+  if (!repo.remove && (!cb || cb.home)) throw new Error(`${repo.codebase} isn't another repo this map declares; add it under \`codebases\` in system.md first`);
+  const path = join(root, change.file);
+  const before = readFileSync(path, "utf8");
+  const m = FRONTMATTER.exec(before);
+  if (!m) throw new Error("change file has no frontmatter");
+  const doc = parseDocument(m[1]);
+  if (doc.errors.length) throw new Error(doc.errors[0].message);
+  const list = (change.repos ?? []).filter((r) => r.codebase !== repo.codebase);
+  if (!repo.remove) {
+    const old = change.repos?.find((r) => r.codebase === repo.codebase);
+    const pr = repo.pr !== undefined ? oneLine("pr", repo.pr) : old?.pr;
+    const first = repo.first ?? old?.first;
+    list.push({ codebase: repo.codebase, ...(pr ? { pr } : {}), ...(first ? { first: true } : {}) });
+  }
+  if (list.length) doc.set("repos", doc.createNode(list));
+  else doc.delete("repos");
+  const after = `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${before.slice(m[0].length)}`;
+  if (after !== before) writeFileSync(path, after);
+  return after !== before ? [change.file] : [];
+}
+
+/**
  * What to do to a change's `notes`: add one (its ID is made from the text), answer a question (an
  * answer resolves it; an empty one reopens it), resolve or reopen one, remove one, or clear every note
  * of a kind (e.g. the last review, before reviewing again).

@@ -86,6 +86,10 @@ import {
   remoteTarget,
   linkPlannedRepo,
   plannedRoot,
+  guessMine,
+  moveToRepo,
+  planMove,
+  prStatus,
 } from "@codemap/core";
 import { execFileSync, spawn } from "node:child_process";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
@@ -897,6 +901,21 @@ ipcMain.handle("codemap:connect-components", async (_e, line: LineRef & { note: 
   if (remoteTarget(line.to) && !state?.analysis?.map.components.some((c) => c.id === line.to && !c.foreign)) connectAcross(repoRoot(), line);
   else connectComponents(repoRoot(), line);
   await refresh();
+});
+ipcMain.handle("codemap:pr-status", (_e, url: string) => prStatus(url));
+ipcMain.handle("codemap:open-url", (_e, url: string) => {
+  if (/^https?:\/\//i.test(url)) return shell.openExternal(url);
+});
+ipcMain.handle("codemap:guess-mine", (_e, repoId: string) => {
+  const r = assembleWorkspace(currentWorkspace()).repos.find((x) => x.id === repoId);
+  if (!r?.root || r.status === "planned") return { owners: [], reason: "it isn't checked out or fetched here" };
+  return guessMine(r.root);
+});
+ipcMain.handle("codemap:plan-move", (_e, codebase: string) => planMove(repoRoot(), codebase));
+ipcMain.handle("codemap:move-to-repo", async (_e, codebase: string) => {
+  const r = moveToRepo(repoRoot(), codebase);
+  await refresh();
+  return r;
 });
 /** Accept a port's change in another repo: record it as it is now (and follow it if it moved). */
 ipcMain.handle("codemap:approve-use", async (_e, key: string) => {

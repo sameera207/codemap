@@ -254,7 +254,8 @@ export interface WorkspaceRepoSpec {
   repo?: string;
   /** Local checkout; empty removes it. */
   path?: string;
-  mine?: boolean;
+  /** Whose repo it is; null forgets the answer (ask when it matters). Left out: kept as it is. */
+  mine?: boolean | null;
 }
 
 /** Make a workspace in `dir` (created if missing) and list it in the machine's registry. */
@@ -315,7 +316,8 @@ export function saveWorkspaceRepo(dir: string, spec: WorkspaceRepoSpec): Workspa
       if (v) item.set(k, v);
       else item.delete(k);
     }
-    if (spec.mine !== undefined) item.set("mine", spec.mine);
+    if (spec.mine === null) item.delete("mine");
+    else if (spec.mine !== undefined) item.set("mine", spec.mine);
   });
   return readWorkspace(abs);
 }

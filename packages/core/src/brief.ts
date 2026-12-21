@@ -7,7 +7,7 @@ import { isExternalComponent } from "./codebases.js";
 import { changeDigest, changeGoals, changeLines, findChange, notesMarkdown } from "./change.js";
 import { renderChange } from "./render.js";
 import { containerSkeleton, L2_KINDS, type Container } from "./containers.js";
-import type { ChangeNote, Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
+import type { ChangeNote, ChangeRepo, Component, Codebase, CodeMap, Config, Port, PortField, Line } from "./types.js";
 
 /**
  * Briefs: the map as plain markdown for any planner, agent or person. `systemBrief` is a compact
@@ -539,6 +539,8 @@ export interface ChangeExport {
   /** Mermaid source of the change's view. */
   mermaid: string;
   goals: ChangeGoalExport[];
+  /** Other repos the change spans, each with its own change file and goals (multi-repo spec §8). */
+  repos: (ChangeRepo & { name: string; url?: string })[];
   rules: string[];
 }
 
@@ -614,6 +616,10 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
     body: change.body,
     mermaid: renderChange(map, change),
     goals,
+    repos: (change.repos ?? []).map((r) => {
+      const cb = map.codebases.find((c) => c.id === r.codebase);
+      return { ...r, name: cb?.name ?? r.codebase, ...(cb?.repo ? { url: cb.repo } : {}) };
+    }),
     rules: RULES,
   };
 }
@@ -636,6 +642,16 @@ export function changeBrief(input: BriefInput, id: string): string {
     .join("\n");
   if (c.body) out.push("", "## Design", "", body);
   if (c.notes.length) out.push("", "## Notes", "", ...notesMarkdown(c.notes));
+  if (c.repos.length) {
+    out.push(
+      "",
+      "## Other repos",
+      "",
+      "This change spans other repos. Each has its own change file with its own goals, built in that repo (its map and code together, one PR per repo); the change is done when every repo's part is built.",
+      "",
+      ...c.repos.map((r) => `- **${r.name}** \`${r.codebase}\`${r.url ? ` (${r.url})` : ""}${r.first ? " — goes first: it provides what this repo's part uses" : ""}${r.pr ? ` — PR: ${r.pr}` : ""}`),
+    );
+  }
   out.push("", "## Architecture", "", "New components and connections are dashed; existing components this change modifies are highlighted.", "", "```mermaid", c.mermaid, "```");
   c.goals.forEach((s) => {
     out.push(

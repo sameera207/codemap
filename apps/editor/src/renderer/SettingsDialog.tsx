@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Analysis, RegisteredWorkspace, WorkspaceSummary } from "@codemap/core";
+import type { Analysis, OwnershipGuess, RegisteredWorkspace, WorkspaceSummary } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 import { slug } from "./NewComponentDialog";
 
@@ -45,7 +45,7 @@ function RepoForm({ repo, taken, onDone }: { repo?: Repo; taken: string[]; onDon
     setSaving(true);
     setError(undefined);
     try {
-      await window.codemap.saveWorkspaceRepo({ id, name, ...(notYet ? { repo: "not-yet" } : { repo: url, path }), ...(mine !== undefined ? { mine } : {}) });
+      await window.codemap.saveWorkspaceRepo({ id, name, ...(notYet ? { repo: "not-yet" } : { repo: url, path }), mine: mine ?? null });
       onDone();
     } catch (e) {
       setError(errorText(e));
@@ -113,6 +113,7 @@ export function SettingsDialog({ state, analysis, onClose }: { state: EditorStat
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [failed, setFailed] = useState<Record<string, string>>({});
+  const [guess, setGuess] = useState<Record<string, OwnershipGuess>>({});
   useEffect(() => {
     void window.codemap.workspaces().then(setKnown);
   }, [state.workspace]);
@@ -229,7 +230,29 @@ export function SettingsDialog({ state, analysis, onClose }: { state: EditorStat
                         {r.version ?? "—"}
                         {r.fetchedAt ? <div>fetched {ago(r.fetchedAt)}</div> : null}
                       </td>
-                      <td className="map-path">{r.mine === true ? "mine" : r.mine === false ? "another team's" : "not asked"}</td>
+                      <td className="map-path">
+                        {r.mine === true ? "mine" : r.mine === false ? "another team's" : "not asked"}
+                        {r.mine === undefined && r.status !== "planned" && r.root && (
+                          <div>
+                            <button className="link" disabled={!!busy} onClick={() => void run(r.id, async () => setGuess({ ...guess, [r.id]: await window.codemap.guessMine(r.id) }))} title="From its CODEOWNERS (and gh, to know who you are)">
+                              Suggest
+                            </button>
+                          </div>
+                        )}
+                        {guess[r.id] && (
+                          <div className="field-note">
+                            {guess[r.id].mine === true ? "Looks like yours" : guess[r.id].mine === false ? "Looks like another team's" : "Can't tell"}: {guess[r.id].reason}
+                            {guess[r.id].mine !== undefined && (
+                              <>
+                                {" "}
+                                <button className="link" disabled={!!busy} onClick={() => void run(r.id, () => window.codemap.saveWorkspaceRepo({ id: r.id, name: r.name, repo: r.repo ?? "", path: r.path ?? "", mine: guess[r.id].mine }))}>
+                                  Use this
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="repo-actions">
                         {(r.status === "fetched" || r.status === "remote-only") && (
                           <button className="button button-quiet button-small" disabled={!!busy} onClick={() => void run(r.id, async () => setFailed(await window.codemap.fetchWorkspace([r.id])))}>

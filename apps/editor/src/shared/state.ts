@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, LinkResult, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
+import type { Analysis, ComponentKind, LinkResult, MovePlan, MoveResult, OwnershipGuess, PrStatus, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -227,6 +227,16 @@ export interface CodemapBridge {
   addWorkspaceRepo(spec: WorkspaceRepoSpec, opts: { setUpMap?: boolean }): Promise<void>;
   /** Link a planned codebase to its repo (picked or created): its planned components move into the repo's map. */
   linkPlanned(repoId: string, url?: string): Promise<LinkResult | undefined>;
+  /** Open an http(s) link (a pull request) in the browser. */
+  openUrl(url: string): Promise<void>;
+  /** A pull request's state (GitHub, via gh); undefined elsewhere or when gh can't tell. */
+  prStatus(url: string): Promise<PrStatus | undefined>;
+  /** Suggest whether a workspace repo is the user's own, from its CODEOWNERS. */
+  guessMine(repoId: string): Promise<OwnershipGuess>;
+  /** What moving this map's components for a codebase into its own map would do. */
+  planMove(codebase: string): Promise<MovePlan>;
+  /** Move them (spec §11); resolves to what happened. */
+  moveToRepo(codebase: string): Promise<MoveResult>;
   /** Record another repo's port as it is now (`<codebase>:<Port>`): Accept on a line to it. */
   approveUse(key: string): Promise<void>;
 }

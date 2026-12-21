@@ -1770,6 +1770,44 @@ function NoteItem({ changeId, note, label, onSelect }: { changeId: string; note:
 }
 
 /** A change: its design, its goals (lit up on the canvas) with what each needs, and handing it to a planner. */
+/** The other repos a change spans (multi-repo spec §8): each builds its own part; PR state where gh can tell. */
+function ChangeRepos({ analysis, repos }: { analysis: Analysis; repos: NonNullable<Analysis["map"]["changes"][number]["repos"]> }) {
+  const [states, setStates] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    for (const r of repos) if (r.pr) void window.codemap.prStatus(r.pr).then((s) => live && s && setStates((m) => ({ ...m, [r.pr!]: s.state })));
+    return () => {
+      live = false;
+    };
+  }, [repos.map((r) => r.pr).join(" ")]);
+  return (
+    <>
+      <div className="label">Other repos ({repos.length})</div>
+      <ul className="plain-list">
+        {repos.map((r) => (
+          <li key={r.codebase}>
+            {analysis.map.codebases.find((c) => c.id === r.codebase)?.name ?? r.codebase}
+            {r.first && <span className="map-path"> · goes first</span>}
+            {r.pr ? (
+              <>
+                {" "}
+                ·{" "}
+                <a href={r.pr} onClick={(e) => (e.preventDefault(), void window.codemap.openUrl(r.pr!))}>
+                  PR
+                </a>
+                {states[r.pr] && <span className={`map-path pr-${states[r.pr]}`}> {states[r.pr]}</span>}
+              </>
+            ) : (
+              <span className="map-path"> · no PR yet</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="field-note">Each repo has its own change file with its own goals; the change is done when every repo's part is built.</div>
+    </>
+  );
+}
+
 function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analysis; id: string; waiting?: { stalled: boolean }; onSelect(sel: Selection): void }) {
   const [handedBack, setHandedBack] = useState(false);
   // Each wait (a new review round) gets a fresh Done.
@@ -1857,6 +1895,7 @@ function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analys
         )}
         {error && <div className="text-error">{error}</div>}
       </header>
+      {change.repos?.length ? <div className="tab-body"><ChangeRepos analysis={analysis} repos={change.repos} /></div> : null}
       <div className="tab-body">
         {waiting && (
           <div className={`handback${waiting.stalled ? " handback-stalled" : ""}`}>

@@ -134,6 +134,37 @@ export function CodebaseDialog({ analysis, codebase, onClose }: Props) {
             )}
           </div>
         </div>
+        {editing && !codebase.home && codebase.found && codebase.hasMap && users.some((b) => !b.parent) && (
+          <div className="field-note move-offer">
+            {codebase.name} has its own map now. This map keeps {users.filter((b) => !b.parent).length} component{users.filter((b) => !b.parent).length === 1 ? "" : "s"} for it as labels:{" "}
+            <button
+              className="link"
+              disabled={saving}
+              onClick={() =>
+                void (async () => {
+                  setSaving(true);
+                  setError(undefined);
+                  try {
+                    const plan = await window.codemap.planMove(codebase.id);
+                    const ok = window.confirm(
+                      `Move ${plan.components.join(", ")} into ${plan.target}?\n\n${plan.linesHere} line(s) here will point at ${codebase.id}:…, and ${plan.linesBack} line(s) back to this repo will be re-pointed there.${plan.dropped.length ? `\nDropped (other codebases' labels): ${plan.dropped.join(", ")}` : ""}\n\nCommit both repos afterwards.`,
+                    );
+                    if (ok) {
+                      await window.codemap.moveToRepo(codebase.id);
+                      onClose();
+                      return;
+                    }
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                  setSaving(false);
+                })()
+              }
+            >
+              Move them into its map…
+            </button>
+          </div>
+        )}
         {editing && codebase.found && codebase.resolvedPath && (
           <div className="modal-actions-row">
             <button className="button button-quiet button-small" onClick={() => void window.codemap.openFolder(codebase.resolvedPath!)}>

@@ -70,6 +70,11 @@ describe("workspaces", () => {
       ["billing", "Billing service", false],
     ]);
     expect(readFileSync(join(ws, WORKSPACE_FILE), "utf8")).toMatch(/^# A Codemap workspace/);
+    // Left out, an answer is kept; null forgets it.
+    saveWorkspaceRepo(ws, { id: "billing", name: "Billing service", repo: "https://gitlab.com/acme/billing.git" });
+    expect(readWorkspace(ws).repos[1].mine).toBe(false);
+    saveWorkspaceRepo(ws, { id: "billing", name: "Billing service", repo: "https://gitlab.com/acme/billing.git", mine: null });
+    expect(readWorkspace(ws).repos[1].mine).toBeUndefined();
   });
 
   it("refuses a second entry for the same repo, whatever form its URL takes", () => {

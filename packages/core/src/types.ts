@@ -93,6 +93,15 @@ export interface ChangeNote {
   resolved?: boolean;
 }
 
+export interface ChangeRepo {
+  /** A codebase this repo's system.md declares. */
+  codebase: string;
+  /** The pull request (or merge request) for that repo's part, once there is one. */
+  pr?: string;
+  /** That repo's part goes first: it provides what this repo's part uses. */
+  first?: boolean;
+}
+
 export interface Change {
   id: string;
   title: string;
@@ -102,6 +111,11 @@ export interface Change {
   notes: ChangeNote[];
   /** The design, free-form markdown (problem, decisions, out of scope, anything another workflow adds), without the title and generated block. */
   body: string;
+  /**
+   * The other repos this change spans (docs/specs/multi-repo.md §8): each has its own change file with its own
+   * goals, in its own repo. `first`: that repo's part goes before this one's (it provides a port this one uses).
+   */
+  repos?: ChangeRepo[];
   /** Repo-relative path of the change file. */
   file: string;
 }

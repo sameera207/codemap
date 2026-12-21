@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { containerSkeleton } from "./containers.js";
 import { changeBrief, changeDoc, changeExport, componentBrief, containerBrief, fileBrief, findComponent, findContainer, loadBriefInput, systemBrief } from "./brief.js";
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
@@ -14,7 +14,12 @@ import { markBuilt, NotBuiltError, NotesChoiceError } from "./built.js";
 import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
 import { resolveAdapter } from "./adapters.js";
 import { renderMap, writeRendered } from "./render.js";
-import { initMap } from "./codebases.js";
+import { initMap, remoteTarget } from "./codebases.js";
+import { approveUse } from "./crossrepo.js";
+import { setChangeRepo } from "./edit.js";
+import { guessMine, prStatus } from "./github.js";
+import { moveToRepo, planMove } from "./migrate.js";
+import { assembleWorkspace, createWorkspace, fetchWorkspace, linkPlannedRepo, listWorkspaces, readWorkspace, removeWorkspaceRepo, saveWorkspaceRepo, workspacesForRepo, WORKSPACE_FILE, type AssembledRepo } from "./workspace.js";
 import { analyze, whichComponent, type Analysis } from "./analyze.js";
 import { componentStructure, FOLDER_VIEW_OVER, folderView, groupingBrief, groupingClean, structureBrief, tryGrouping, type GroupSpec } from "./structure.js";
 import type { ChangeNoteKind, Finding } from "./types.js";
@@ -30,8 +35,14 @@ Commands:
     --base <ref>       with --changed: also every file changed since the branch left <ref> (for CI,
                        e.g. --base origin/main)
     --files <f...>     only these files
-    --strict           warnings fail too (except components with dragons)
+    --strict           warnings fail too (except components with dragons); for lines to another repo,
+                       a breaking change or a removed port fails, an unreadable map stays a warning
+    --fetch            fetch the maps of other repos this one links to first (their default branch)
     --format text|json
+  approve <codebase>:<Port>
+                     Record another repo's port as it is now, for the lines to it: after it changed (once
+                     this repo is adapted), when a planned link's port is built, or to follow it if it moved
+    --fetch            fetch that repo's map first
   render             Regenerate every Mermaid block
     --check            don't write; exit 1 if anything is out of date
   which <file>       Print the component that owns a file
@@ -73,6 +84,11 @@ Commands:
                        remove every note of a kind (e.g. the last review, before reviewing again)
     summary <id>       what changed in its design since Claude started waiting on it (after a wait that
                        was stopped, e.g. timed out); clears the wait
+    link <id> <codebase> [--pr <url>] [--first]
+                       record another repo the change spans (each has its own change file and goals),
+                       its PR, and --first when that repo's part goes first (it provides what this uses)
+    unlink <id> <codebase>
+    repos <id>         the other repos it spans, with each PR's state (GitHub, via gh); --format json
     done <id>          delete a change once no goals are left
   mark-built <ref>   Mark a planned component (<component>) or an open goal (<component>#<goal>) built,
                      once its files pass checks; closes its change if that was the last goal
@@ -102,6 +118,24 @@ Commands:
     --wait             with --change: keep running until the engineer clicks Done or closes the
                        editor, then print what changed in the design (for Claude to review);
                        with --describe: until the grouping is written or dismissed, then print what was written
+  workspace          Workspaces: several repos shown together, each with its own map (a folder outside
+                     any repo, listing them; --workspace <dir>, else the one this repo is in)
+    list               workspaces on this machine (* = this repo is in it)
+    status             its repos: checked out, fetched, planned…, the version shown, whose; --format json
+    create <dir> [--name <name>]
+                       make one (this repo goes in it, as yours)
+    add <id> [--name <n>] [--url <git url>] [--path <checkout>] [--not-yet] [--mine yes|no]
+                       add or update a repo: a URL (any git host), a checkout, both, or one to come
+    remove <id>        take a repo out (its own map is untouched)
+    fetch [id...]      fetch the map files of repos that aren't checked out (their default branch)
+    mine <id> yes|no|unset
+                       whether it's your repo (for another team's, work is handed over as a goal)
+    owners <id>        suggest whose it is from its CODEOWNERS (and gh, to know who you are)
+    link <id> --path <dir> [--url <git url>]
+                       link a planned repo: its planned components move into that repo's map
+  move-to-repo <codebase>
+                     Move the components this map keeps for another codebase into its own map, checked
+                     out here; lines are re-pointed both ways (--dry-run: just say what would happen)
   update             Install the latest Codemap release if it's newer (CLI, editor, plugin)
     --check            only report the installed and latest versions
 
@@ -115,7 +149,7 @@ interface Args {
   flags: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["select", "repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth", "base", "skill", "args", "command", "prompt", "level", "link"]);
+const VALUE_FLAGS = new Set(["select", "repo", "format", "out", "file", "change", "title", "body-file", "source", "kind", "text", "about", "grouping", "describe", "description", "depth", "base", "skill", "args", "command", "prompt", "level", "link", "workspace", "name", "url", "path", "pr", "mine"]);
 
 /** `--name`, `--name value`, `--name=value`; `--files` takes every value up to the next flag. */
 function parseArgs(argv: string[]): Args {
@@ -189,7 +223,7 @@ async function check(args: Args): Promise<number> {
     else console.log("✔ checks clear: nothing changed");
     return 0;
   }
-  const a = await analyze(root, { files, strict: args.flags.has("strict") || undefined });
+  const a = await analyze(root, { files, strict: args.flags.has("strict") || undefined, fetch: args.flags.has("fetch") });
   const ok = !a.findings.some((f) => f.severity === "error");
   if (flag(args, "format") === "json") {
     console.log(JSON.stringify({ ok, findings: a.findings, scope: a.scope, observed: a.observed, durationMs: a.durationMs }, null, 2));
@@ -627,6 +661,17 @@ async function brief(args: Args): Promise<number> {
     const goal = hash < 0 ? undefined : ref.slice(hash + 1);
     // A container (a virtual container's ID, `codebase:<id>`, `ungrouped:<codebase>` or its name) gets the container
     // brief; `<container>#<goal>` is still a goal on that component.
+    const remote = remoteTarget(name);
+    if (remote && !findComponent(input.map, name)) {
+      // A component in another repo's own map: its brief comes from that repo; a planned repo has none yet.
+      const planned = plannedRepoOf(root, remote.codebase);
+      console.error(
+        planned
+          ? `codemap: ${planned.name} has no repo yet, so ${remote.id} can't be built: link its repo first (Settings → Repos in the editor, or \`codemap workspace link ${planned.id} --path <checkout>\`), then build it there`
+          : `codemap: ${name} is in ${remote.codebase}'s own map: run \`codemap brief ${remote.id}\` in that repo`,
+      );
+      return 2;
+    }
     const container = goal === undefined ? findContainer(input.map, name) : undefined;
     const component = findComponent(input.map, name);
     if (container && (container.virtual || !component)) {
@@ -824,8 +869,23 @@ function change(args: Args): number {
       return changeSummary(root, id);
     } else if (sub === "done") {
       files = finishChange(root, id);
+    } else if (sub === "link" || sub === "unlink") {
+      const codebase = args.positional[2];
+      if (!codebase) {
+        console.error(`codemap: usage: codemap change ${sub} <id> <codebase>${sub === "link" ? " [--pr <url>] [--first]" : ""}`);
+        return 2;
+      }
+      files = setChangeRepo(root, id, sub === "unlink" ? { codebase, remove: true } : { codebase, ...(flag(args, "pr") !== undefined ? { pr: flag(args, "pr")! } : {}), ...(args.flags.has("first") ? { first: true } : {}) });
+    } else if (sub === "repos") {
+      const c = loadMap(root, loadConfig(root).mapRoot).map.changes.find((x) => x.id === id);
+      if (!c) throw new Error(`no change ${id}`);
+      const rows = (c.repos ?? []).map((r) => ({ ...r, ...(r.pr ? { status: prStatus(r.pr)?.state } : {}) }));
+      if (flag(args, "format") === "json") console.log(JSON.stringify(rows));
+      else if (!rows.length) console.log("this change is in this repo only");
+      else for (const r of rows) console.log(`${r.codebase}${r.first ? "\tfirst" : ""}${r.pr ? `\t${r.pr}${r.status ? ` (${r.status})` : ""}` : "\tno PR yet"}`);
+      return 0;
     } else {
-      console.error(`codemap: unknown change command ${sub}; use list, new, set, note, summary or done`);
+      console.error(`codemap: unknown change command ${sub}; use list, new, set, note, summary, link, unlink, repos or done`);
       return 2;
     }
     for (const f of files) console.log(`${sub === "done" ? "removed" : "wrote"} ${f}`);
@@ -1014,6 +1074,182 @@ async function workflow(args: Args): Promise<number> {
   return 2;
 }
 
+// ---------------------------------------------------------------- workspaces (docs/specs/multi-repo.md)
+
+/** The workspace to act on: `--workspace`, else the one this repo is in (asks to pick when it's in several). */
+function workspaceDir(args: Args): string {
+  const explicit = flag(args, "workspace");
+  if (explicit) return resolve(explicit);
+  const here = findRepoRoot();
+  const found = here ? workspacesForRepo(here) : [];
+  if (found.length === 1) return found[0].path;
+  if (found.length > 1) throw new Error(`this repo is in ${found.length} workspaces (${found.map((w) => `${w.name}: ${w.path}`).join("; ")}); pick one with --workspace <dir>`);
+  throw new Error(here ? "this repo isn't in a workspace on this machine; give --workspace <dir>, or create one with `codemap workspace create <dir>`" : "give --workspace <dir>");
+}
+
+/** The workspace repo behind codebase `codebase` of this repo's map, when it's a planned one. */
+function plannedRepoOf(root: string, codebase: string): { id: string; name: string } | undefined {
+  for (const reg of workspacesForRepo(root)) {
+    const ws = readWorkspace(reg.path);
+    const r = ws.repos.find((x) => x.id === codebase && x.planned);
+    if (r) return { id: r.id, name: r.name };
+  }
+  return undefined;
+}
+
+const STATUS_TEXT: Record<AssembledRepo["status"], string> = {
+  "checked-out": "checked out",
+  "no-map": "checked out, no map yet",
+  "not-found": "path not found",
+  fetched: "fetched only",
+  "remote-only": "not fetched",
+  planned: "planned: no repo yet",
+};
+
+function yesNo(v: string | undefined): boolean | undefined {
+  if (v === undefined || v === "unset" || v === "ask") return undefined;
+  if (/^(yes|y|true|mine)$/i.test(v)) return true;
+  if (/^(no|n|false|theirs|other)$/i.test(v)) return false;
+  throw new Error(`--mine takes yes, no or unset, not ${v}`);
+}
+
+async function workspace(args: Args): Promise<number> {
+  const [sub = "status", id, extra] = args.positional;
+  const json = flag(args, "format") === "json";
+  try {
+    if (sub === "list") {
+      const here = findRepoRoot();
+      const mine = new Set(here ? workspacesForRepo(here).map((w) => w.path) : []);
+      const rows = listWorkspaces().map((w) => ({ ...w, exists: existsSync(join(w.path, WORKSPACE_FILE)), hasThisRepo: mine.has(w.path) }));
+      if (json) console.log(JSON.stringify(rows));
+      else if (!rows.length) console.log("no workspaces on this machine; create one with `codemap workspace create <dir>`");
+      else for (const r of rows) console.log(`${r.hasThisRepo ? "*" : " "} ${r.name}\t${r.path}${r.exists ? "" : "\t(gone)"}`);
+      return 0;
+    }
+    if (sub === "create") {
+      if (!id) throw new Error("usage: codemap workspace create <dir> [--name <name>]");
+      const dir = resolve(id);
+      const ws = createWorkspace(dir, flag(args, "name") ?? basename(dir));
+      const here = findRepoRoot();
+      if (here) {
+        const url = gitOut(here, ["remote", "get-url", "origin"]);
+        saveWorkspaceRepo(ws.dir, { id: basename(here).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+/, "") || "repo", name: loadMap(here, loadConfig(here).mapRoot).map.systemLabel || basename(here), path: here, ...(url ? { repo: url } : {}), mine: true });
+      }
+      console.log(`created workspace ${ws.name} in ${ws.dir}${here ? `, with ${here} in it` : ""}`);
+      return 0;
+    }
+    const dir = workspaceDir(args);
+    if (sub === "status") {
+      const a = assembleWorkspace(dir);
+      const rows = a.repos.map((r) => ({ id: r.id, name: r.name, ...(r.repo ? { repo: r.repo } : {}), ...(r.root ? { root: r.root } : {}), status: r.status, ...(r.version ? { version: r.version.label } : {}), ...(r.mine !== undefined ? { mine: r.mine } : {}) }));
+      if (json) console.log(JSON.stringify({ dir: a.workspace.dir, name: a.workspace.name, repos: rows, problems: a.findings.map((f) => f.message) }, null, 2));
+      else {
+        console.log(`Workspace ${a.workspace.name} (${a.workspace.dir})`);
+        for (const r of rows) console.log(`  ${r.id}\t${r.name}\t${STATUS_TEXT[r.status]}${r.version && r.status !== "planned" ? ` · ${r.version}` : ""}\t${r.mine === true ? "mine" : r.mine === false ? "another team's" : "whose: not asked"}`);
+        for (const f of a.findings) console.log(`  ⚠ ${f.message}`);
+      }
+      return 0;
+    }
+    if (sub === "add") {
+      if (!id) throw new Error("usage: codemap workspace add <id> [--name <name>] [--url <git url>] [--path <checkout>] [--not-yet] [--mine yes|no]");
+      const path = flag(args, "path");
+      const before = readWorkspace(dir).repos.find((r) => r.id === id);
+      saveWorkspaceRepo(dir, {
+        id,
+        name: flag(args, "name") ?? before?.name ?? id,
+        ...(args.flags.has("not-yet") ? { repo: "not-yet" } : { repo: flag(args, "url") ?? before?.repo ?? "", path: path ? resolve(path) : (before?.path ?? "") }),
+        ...(args.flags.has("mine") ? { mine: yesNo(flag(args, "mine")) ?? null } : {}),
+      });
+      console.log(`${before ? "updated" : "added"} ${id}`);
+      return 0;
+    }
+    if (sub === "remove") {
+      if (!id) throw new Error("usage: codemap workspace remove <id>");
+      removeWorkspaceRepo(dir, id);
+      console.log(`removed ${id} from the workspace (its own map is untouched)`);
+      return 0;
+    }
+    if (sub === "fetch") {
+      const ids = args.positional.slice(1);
+      const r = fetchWorkspace(dir, ids.length ? ids : undefined);
+      for (const f of r.fetched) console.log(`fetched ${f}`);
+      for (const [f, why] of Object.entries(r.failed)) console.error(`✖ ${f}: ${why}`);
+      if (!r.fetched.length && !Object.keys(r.failed).length) console.log("nothing to fetch: every repo is checked out here or planned");
+      return Object.keys(r.failed).length ? 1 : 0;
+    }
+    if (sub === "mine") {
+      if (!id || !extra) throw new Error("usage: codemap workspace mine <id> yes|no|unset");
+      const r = readWorkspace(dir).repos.find((x) => x.id === id);
+      if (!r) throw new Error(`no repo ${id} in the workspace`);
+      const mine = yesNo(extra);
+      saveWorkspaceRepo(dir, { id, name: r.name, repo: r.planned ? "not-yet" : (r.repo ?? ""), path: r.path ?? "", mine: mine ?? null });
+      console.log(`${id}: ${mine === true ? "mine" : mine === false ? "another team's" : "ask when it matters"}`);
+      return 0;
+    }
+    if (sub === "owners") {
+      if (!id) throw new Error("usage: codemap workspace owners <id>");
+      const r = assembleWorkspace(dir).repos.find((x) => x.id === id);
+      if (!r) throw new Error(`no repo ${id} in the workspace`);
+      if (!r.root || r.status === "planned") throw new Error(`${id} isn't checked out or fetched here`);
+      const g = guessMine(r.root);
+      if (json) console.log(JSON.stringify(g));
+      else console.log(`${g.mine === true ? "looks like yours" : g.mine === false ? "looks like another team's" : "can't tell"}: ${g.reason}`);
+      return 0;
+    }
+    if (sub === "link") {
+      const path = flag(args, "path");
+      if (!id || !path) throw new Error("usage: codemap workspace link <id> --path <checkout or new folder> [--url <git url>]");
+      const r = linkPlannedRepo(dir, id, { path: resolve(path), ...(flag(args, "url") ? { repo: flag(args, "url")! } : {}) });
+      console.log(`linked ${id} to ${r.root}: moved ${r.moved.join(", ") || "nothing"} into its map${r.branch ? `, ${r.createdBranch ? "on a new branch" : "on"} ${r.branch}` : ""}. Commit it when you're ready.`);
+      return 0;
+    }
+    console.error(`codemap: unknown workspace command ${sub}; use list, status, create, add, remove, fetch, mine, owners or link`);
+    return 2;
+  } catch (e) {
+    console.error(`codemap: ${(e as Error).message}`);
+    return 2;
+  }
+}
+
+/** `codemap approve <codebase>:<Port>`: record another repo's port as it is now (spec §4.1). */
+function approve(args: Args): number {
+  const root = repoRoot(args);
+  const key = args.positional[0];
+  if (!key) {
+    console.error("codemap: usage: codemap approve <codebase>:<Port> [--fetch]");
+    return 2;
+  }
+  try {
+    for (const f of approveUse(root, key, { fetch: args.flags.has("fetch") })) console.log(`wrote ${f}`);
+    return 0;
+  } catch (e) {
+    console.error(`codemap: ${(e as Error).message}`);
+    return 2;
+  }
+}
+
+/** `codemap move-to-repo <codebase>`: move this map's label components for a codebase into its own map (spec §11). */
+function moveCommand(args: Args): number {
+  const root = repoRoot(args);
+  const codebase = args.positional[0];
+  if (!codebase) {
+    console.error("codemap: usage: codemap move-to-repo <codebase> [--dry-run]");
+    return 2;
+  }
+  try {
+    const plan = planMove(root, codebase);
+    console.log(`${plan.components.join(", ")} → ${plan.target}: ${plan.linesHere} line(s) here re-pointed to ${codebase}:…, ${plan.linesBack} line(s) back to this repo re-pointed there`);
+    for (const d of plan.dropped) console.log(`  dropped (another codebase's label): ${d}`);
+    if (args.flags.has("dry-run")) return 0;
+    const r = moveToRepo(root, codebase);
+    console.log(`moved${r.branch ? `; in ${codebase} ${r.createdBranch ? "on a new branch" : "on"} ${r.branch}` : ""}. Commit both repos when you're ready.`);
+    return 0;
+  } catch (e) {
+    console.error(`codemap: ${(e as Error).message}`);
+    return 2;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   if (args.flags.has("version")) {
@@ -1041,6 +1277,12 @@ async function main(argv: string[]): Promise<number> {
       return workflow(args);
     case "init":
       return init(args);
+    case "workspace":
+      return workspace(args);
+    case "approve":
+      return approve(args);
+    case "move-to-repo":
+      return moveCommand(args);
     case "open":
       return open(args);
     case "update":

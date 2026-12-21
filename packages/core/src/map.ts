@@ -3,7 +3,7 @@ import { basename, join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { GENERATED_END, GENERATED_START, splitFrontmatter } from "./markdown.js";
 import { parseCodebases, remoteTarget, resolveComponentCodebases } from "./codebases.js";
-import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type Change, type ChangeNote, type ChangeNoteKind, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
+import { CHANGE_NOTE_KINDS, COMPONENT_KINDS, type Change, type ChangeRepo, type ChangeNote, type ChangeNoteKind, type Component, type Codebase, type ComponentKind, type CodeMap, type Finding, type Goal, type Operation, type Port, type PortField, type Line } from "./types.js";
 
 export interface LoadedMap {
   map: CodeMap;
@@ -351,10 +351,24 @@ function loadChanges(root: string, mapRoot: string, findings: Finding[]): Change
     if (fm.id !== undefined && fm.id !== id) bad(`id ${String(fm.id)} does not match the file name ${name} (change ID = file name)`);
     if (fm.codemap !== 1) bad("frontmatter must declare `codemap: 1`");
     if (fm.source !== undefined && (typeof fm.source !== "string" || !fm.source.trim())) bad("`source` must be a URL or repo path");
+    const repos: ChangeRepo[] = [];
+    if (fm.repos !== undefined) {
+      if (!Array.isArray(fm.repos)) bad("`repos` must be a list of { codebase, pr?, first? }");
+      else
+        for (const r of fm.repos as unknown[]) {
+          const e = (typeof r === "object" && r !== null ? r : {}) as Record<string, unknown>;
+          if (typeof e.codebase !== "string" || !e.codebase) {
+            bad(`each of \`repos\` needs a \`codebase\`: ${JSON.stringify(r)}`);
+            continue;
+          }
+          repos.push({ codebase: e.codebase, ...(typeof e.pr === "string" && e.pr.trim() ? { pr: e.pr.trim() } : {}), ...(e.first === true ? { first: true } : {}) });
+        }
+    }
     changes.push({
       id,
       title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : titleCase(id),
       ...(typeof fm.source === "string" && fm.source.trim() ? { source: fm.source.trim() } : {}),
+      ...(repos.length ? { repos } : {}),
       notes: parseNotes(fm.notes, bad),
       body: changeBody(parsed.body),
       file,
@@ -460,6 +474,12 @@ export function loadMap(root: string, mapRoot: string): LoadedMap {
   containerRules(components, findings);
   const changes = loadChanges(root, mapRoot, findings);
   changeFindings(components, changes, findings);
+  for (const c of changes)
+    for (const r of c.repos ?? []) {
+      const cb = codebases.find((x) => x.id === r.codebase);
+      if (!cb) findings.push({ check: "map", severity: "error", file: c.file, message: `change ${c.id} spans unknown codebase ${r.codebase}; declare it under \`codebases\` in system.md` });
+      else if (cb.home) findings.push({ check: "map", severity: "error", file: c.file, message: `change ${c.id}: ${r.codebase} is this repo; \`repos\` lists the other repos the change spans` });
+    }
 
   const ports = components.flatMap((b) => b.ports);
   const portOwner = new Map<string, string>();
