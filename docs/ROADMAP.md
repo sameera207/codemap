@@ -125,6 +125,17 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] `http_api` (routes diff, OpenAPI export)
 - [ ] `library`, `job`, `queue`
 
+## M8.5 — Multi-repo maps ([spec](specs/multi-repo.md))
+- [x] Workspaces: `workspace.yaml`, the machine's registry, `codemap workspace …`
+- [x] Fetch only the map files of repos not checked out (any git host), cached per machine
+- [x] Editor: first-run workspace, Settings → Repos, each repo's map on the system canvas, version shown
+- [x] New container asks: a repo (path, URL, both, not yet) or an area; planned repos kept in the workspace
+- [x] Lines between repos (`<codebase>:<id>`), `uses:` in `ports.lock`, the `cross-repo` check, Accept / Plan the fix
+- [x] Changes across repos (`repos:` on a change), one repo at a time, PRs on request
+- [x] GitHub extras: CODEOWNERS suggests whose a repo is; PR state on a change
+- [x] `codemap move-to-repo` moves a hub map's label components into the repo's own map
+- [ ] Open and link PRs from the editor; a CI step that collects every repo's outbound lines
+
 ## M9 — More adapters + GitHub
 - [ ] `codemap-adapter-elixir` (`mix xref`)
 - [ ] `codemap-adapter-python` (`ast`)

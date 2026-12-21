@@ -129,6 +129,14 @@ In Claude Code:
 | `/codemap:build <component>` | Build a planned component, a goal (`component#goal`) or several together |
 | `/codemap:describe <component>` | Propose nested components for how a component's code is organised today; review, adjust and write them in chat or in the editor's Describe dialog |
 
+### A system across several repos
+
+Each repo keeps its own map. A **workspace** shows them together: the editor creates one on first run
+(or `codemap workspace create <dir>`), and Settings → Repos lists the repos in it, by local checkout, git
+URL (any host; only the map files are fetched) or both. Lines between repos are checked against the other
+repo's ports, and you're told when the other side changes them. A repo that doesn't exist yet can be
+planned in the workspace and linked later. See [the multi-repo spec](docs/specs/multi-repo.md).
+
 Useful CLI commands: `codemap brief [component]` (what Claude reads), `codemap which <file>` (which
 component owns a file), `codemap render` (regenerate the diagrams in the map), `codemap --help` for
 the rest.

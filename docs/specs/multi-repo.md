@@ -1,7 +1,7 @@
 # Multi-repo maps and workspaces
 
-Status: **draft**, from the design discussion on 2026-12-21. Once agreed, it replaces SPEC §5.1.2
-(Codebases) and adds a decision (D29); until then SPEC describes what is built.
+Status: **built** on `feat/multi-repo` (build steps 1–11 below), from the design discussion on 2026-12-21.
+SPEC §5.1.2 now points here, and DECISIONS has D29. The open questions (§14) are still open.
 
 ## 1. Problem
 
@@ -110,8 +110,16 @@ version and hash, beside its own ports, in its `ports.lock`:
 ```yaml
 # repo A: .codemap/ports.lock
 uses:
-  billing:ChargeCustomer: { version: 1.4.0, hash: "sha256:…", component: payments }
+  billing:ChargeCustomer:
+    version: 1.4.0
+    hash: 3f9c…                      # of its operations and types
+    component: payments
+    operations: [...]                # a copy, so a later change can be listed even after it's gone
+    types: {...}
 ```
+
+A link drawn to a port that doesn't exist yet records `waiting: true`; when the port appears the line
+says so ("arrived"), and **Accept** records it.
 
 So the caller always knows what it was built against, even when it can't read the other map. On every load
 and every check, Codemap compares the record with the other repo's port as shown (§5):
@@ -269,6 +277,22 @@ this repo's components keep pointing at them, now as `billing:<component>`.
 9. **GitHub extras.** Open and link PRs, CODEOWNERS for mine / others', PR status on a change.
 10. **Migration.** Move label components from a hub map into the repo's own map.
 11. **Docs.** Replace SPEC §5.1.2, add D29, update ROADMAP, README and the plugin's skills.
+
+### What was built
+
+| Step | Where |
+|---|---|
+| 1, 2 | `workspace.ts`, `fetch.ts`, `home.ts` (`$CODEMAP_HOME`, default `~/.codemap`) |
+| 3, 4 | editor: welcome flow, Settings → Repos, repo cards on the system canvas |
+| 5, 6 | New container: repo or area; `planned/<id>/docs/arch` in the workspace; `linkPlannedRepo` (branch `codemap/<id>-map` when the tree is clean); `codemap brief` refuses a planned repo's components |
+| 7 | `crossrepo.ts`, `system.ts`; check `cross-repo`; `codemap approve`, `codemap check --fetch` |
+| 8 | `repos:` on a change (`codebase`, `pr`, `first`); `codemap change link / unlink / repos`; the plugin skill's rule 13 |
+| 9 | `github.ts`: CODEOWNERS → `codemap workspace owners`, Settings → Suggest; PR state via `gh` |
+| 10 | `migrate.ts`: `codemap move-to-repo <codebase>`, the codebase dialog's *Move them into its map…* |
+| 11 | SPEC §5.1.2, D29, ROADMAP, README, plugin skill |
+
+The CLI for workspaces is `codemap workspace list | status | create | add | remove | fetch | mine | owners |
+link`, acting on `--workspace <dir>` or the workspace this repo is in.
 
 ## 14. Open questions
 

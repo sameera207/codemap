@@ -264,6 +264,23 @@ note puts what the line does in front of the engineer while they write what chan
 "removal goal" (a goal can add and remove lines at once, e.g. moving a call from one component to another);
 deleting the line on `mark-built` regardless of the code (the map would claim what the code doesn't do).
 
+### D29. Each repo owns its map; a workspace only shows them together
+**Decision:** A system spanning repos has one map per repo, in that repo. The system view is put together
+from them by a **workspace** (a folder outside any repo: which repos, where they're checked out, whose),
+showing each repo's local checkout, else its remote's default branch (only the map files are fetched).
+Lines between repos name `<codebase>:<id>` and hang on the other repo's port; the caller records the port's
+version in `ports.lock` (`uses:`) and is warned when it changes (an error for a breaking change when
+`strict`). A change spanning repos is built one repo at a time, the provider first, with pull requests
+only when asked; for another team's repo Claude asks each time, suggesting a goal hand-off. A repo that
+doesn't exist yet can be planned in the workspace, and must be linked before it's built.
+**Why:** A shared repo is used by several teams; with one map in it, edited through PRs like its code, there
+is no second copy to drift. Ports are the contract between teams, so the caller records what it was built
+against and sees what changed. Opening the app shouldn't need a repo: the workspace is the app's own folder.
+**Rejected:** One hub map listing every repo's components (nobody in those repos sees or checks it, and two
+teams' hubs disagree); copying other repos' maps into a workspace (a second copy drifts); a central
+registry of callers (a CI step may collect them later); opening PRs automatically.
+See [specs/multi-repo.md](specs/multi-repo.md).
+
 ---
 
 ## Open questions

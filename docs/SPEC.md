@@ -212,15 +212,25 @@ codebases:
 - A codebase is **this repo** when its local path resolves to the repo root, or its `repo` URL
   matches one of this repo's git remotes. SSH, HTTPS and `scp` forms are treated as equal. Its
   components are checked like any other, so a team can list every codebase, this one included.
-- Components in **another** codebase are labels for now. Their `covers` are paths in that repo, so
-  checks here don't match them against this repo's files. They get no unmapped, overlap or
-  stale-cover findings, and their briefs say which repo the code is in and where it's checked out.
-- Lines to a component in another codebase can't be seen in this repo's code (they're HTTP calls, queues
-  and the like), so they're drawn by hand with a `note`, like planned connections (§5.1.1).
-- Errors: an unknown codebase ID, a codebase declared twice, or a nested component naming a different
-  codebase from its parent. A codebase still used by a component can't be removed.
+- **Each repo owns its own map.** A line to a component in another repo names it `<codebase>:<id>`
+  (`{ to: billing:payments, via: ChargeCustomer, note: "…" }`). It can't be seen in this repo's code (an HTTP
+  call, a queue), so it's drawn by hand with a `note`, and it's checked against the other repo's port, read
+  from its checkout or, if there is none, its default branch. `.codemap/ports.lock` records under `uses:`
+  the port's version and hash this repo was built against; a change to it since is reported by the
+  `cross-repo` check (a warning, or an error for a breaking change or a removed port when `strict: true`)
+  until `codemap approve billing:ChargeCustomer` records it again.
+- **Workspaces** show several repos' maps together as one system: a folder outside any repo, created by the
+  editor or `codemap workspace create`, listing the repos (URL, local checkout, whose). It holds no
+  components, except a repo that doesn't exist yet (a *planned* repo).
+- **Labels (older maps).** Components here that name another codebase (`codebase: billing`) are labels: their
+  `covers` are paths in that repo, checks here skip them, and their briefs say where it's checked out.
+  `codemap move-to-repo billing` moves them into that repo's own map once it has one.
+- Errors: an unknown codebase ID, a codebase declared twice, a nested component naming a different
+  codebase from its parent, or a line to `<codebase>:<id>` naming an undeclared codebase or this repo.
+  A codebase still used by a component can't be removed.
 
-Checking the other repos (resolving covers in each checkout, running their adapters) is future work.
+The full design, with workspaces, fetching, links between repos, changes across repos and migration, is
+in [specs/multi-repo.md](specs/multi-repo.md).
 
 ### 5.1.3 Goals
 

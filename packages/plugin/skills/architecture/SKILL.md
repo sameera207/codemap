@@ -59,11 +59,17 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
   and stays checked, until the goal is built; briefs list it under "Connections it removes". Building the
   goal takes out every reference along it (the goal says what replaces it), and `codemap mark-built`
   deletes the line, refusing while any reference is left.
-- **Codebase** (`codebase: <id>` on a top-level component; nested components inherit it): the repo the component's
-  code lives in, declared in `system.md` with its git URL. A component in another codebase isn't in this
-  repo: its `covers` are paths in that repo, checks here skip it, and its brief says where it's
-  checked out. Don't create its code in this repo. Lines to it ("across codebases") are HTTP calls,
-  queues and the like, described by their `note`.
+- **Codebase** (declared in `system.md` with its git URL): another repo of the system. Each repo owns
+  its own map; the system view is put together from them. A line to a component in another repo names
+  it `<codebase>:<id>` (`{ to: "billing:payments", via: ChargeCustomer }`); it's an HTTP call, a queue
+  and the like, checked against that repo's port, and `.codemap/ports.lock` records the port's version
+  this repo was built against. An older map may still keep a codebase's components here as labels
+  (`codebase: <id>` on a top-level component): checks here skip them, and `codemap move-to-repo <id>`
+  moves them into that repo's own map once it has one. Never create another repo's code in this one.
+- **Workspace**: a folder outside any repo that lists the repos shown together (`workspace.yaml`), where
+  each is checked out, and whose each is (`mine`). It holds no components, except a **planned repo**'s
+  (one with no repo yet). `codemap workspace status` shows them; the version shown is the local checkout,
+  else the remote's default branch.
 
 ## Commands
 
@@ -82,6 +88,9 @@ Use `codemap` if it is on PATH, otherwise `~/.codemap/bin/codemap`.
 | `codemap brief --change <id> --format doc` | The change as a plan's Architecture section: a link to the live design, its diagram and an impact table (new, reshaped, used), stamped with the commit. Paste it into the plan; the `plan-architecture` check tells when it's out of date |
 | `codemap mark-built <component>` / `<component>#<goal>` | Mark a planned component or an open goal built once its files pass checks (closes the change after its last goal) |
 | `codemap workflow` / `codemap workflow try --skill <name>` | The repo's workflow steps: when Codemap tells you what, and what it checks; `try` shows what a step would say |
+| `codemap workspace status` / `codemap workspace fetch` | The repos in this repo's workspace: checked out, fetched or planned, and whose; fetch the maps of the ones not checked out |
+| `codemap approve <codebase>:<Port> [--fetch]` | Record another repo's port as it is now, after this repo is adapted to its change (or once a planned link's port exists) |
+| `codemap change link <id> <codebase> [--pr <url>] [--first]` | Record another repo a change spans, its PR, and whether its part goes first |
 | `codemap open --change <id> [--wait]` | Open the editor on a change (or bring an open editor to it); `--wait` runs until the engineer clicks Done or closes it, then prints what changed |
 
 You get the architecture by area, not all at once. A session starts with just an index of the
@@ -201,6 +210,22 @@ uncommitted changes before you finish. When they report errors, fix them before 
    fix what its checks report. A step that blocks (a command denied, a stop held back) stays blocked
    until its check passes: fix the cause, don't work around the gate.
 
+13. **Work across repos one repo at a time.** When work spans repos (a change's "Other repos", a line to
+   `<codebase>:<id>`, a goal on another repo's component):
+   - Each repo's map and code change together, in that repo, on its own branch: run `codemap brief` there.
+     Never write another repo's map or code from this one.
+   - The repo that provides a port goes first (`--first` on the change's repo); the repo that calls it
+     builds against the new port and then runs `codemap approve <codebase>:<Port>`.
+   - **Whose repo is it?** `codemap workspace status` says (`mine` / another team's). If it isn't
+     recorded, ask the user once and record it: `codemap workspace mine <id> yes|no`
+     (`codemap workspace owners <id>` suggests an answer from CODEOWNERS).
+   - **Another team's repo:** ask the user each time, suggesting a **goal hand-off** (a goal on their
+     component, in their map, describing what this side needs) over changing their code. Do what they say.
+   - **Pull requests only when the user asks**, one per repo, each linking the others; record each with
+     `codemap change link <id> <codebase> --pr <url>`.
+   - A planned repo (no repo yet) can't be built: `codemap brief` refuses its components. Ask the user to
+     link one first (Settings → Repos, or `codemap workspace link <id> --path <dir>`).
+
 ## When checks fail
 
 | Check | What it means | What to do |
@@ -213,3 +238,4 @@ uncommitted changes before you finish. When they report errors, fix them before 
 | `map` / `parse` | The map itself is invalid | Fix the frontmatter or port file you just edited |
 | `unmapped` | No component covers a file (warning) | Suggest an owning component to the user |
 | `stale-cover` | A `covers` glob matches nothing (warning) | Mention it; the component may need updating |
+| `cross-repo` | Another repo's port changed, moved or is gone since this repo recorded it (an error for a breaking change when `strict`) | Adapt this repo's code to it, then `codemap approve <codebase>:<Port>`; if it can't be adapted here, tell the user and suggest a goal for the other repo's owners |
