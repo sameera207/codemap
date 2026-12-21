@@ -8,6 +8,8 @@ import { isAbsolute, join, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
 import { normalizeRepoUrl, repoRemotes } from "./codebases.js";
 import { STATE_DIR, loadConfig } from "./config.js";
+import { fetchMap, localVersion, readFetched, remoteVersion, type MapVersion } from "./fetch.js";
+import { codemapHome } from "./home.js";
 import { loadMap, type LoadedMap } from "./map.js";
 import type { Finding } from "./types.js";
 
@@ -49,7 +51,9 @@ export type RepoStatus =
   | "no-map"
   /** A path is given but nothing is there. */
   | "not-found"
-  /** Only a URL: seen through its fetched map files (spec §5). */
+  /** Only a URL, and its map files have been fetched (spec §5). */
+  | "fetched"
+  /** Only a URL, and nothing fetched yet (or the repo has no map). */
   | "remote-only";
 
 export interface ResolvedRepo extends WorkspaceRepo {
@@ -58,13 +62,16 @@ export interface ResolvedRepo extends WorkspaceRepo {
   root?: string;
   /** Normalized URL, or the resolved path for a repo with no URL: how repos are matched (spec §3). */
   key?: string;
+  /** Which version of its map is shown: the local checkout, else the fetched default branch. */
+  version?: MapVersion;
 }
 
 /** `~/x` → home, relative → against `base`. */
 export function expandPath(p: string, base: string): string {
+  const home = homedir();
   const t = p.trim();
-  if (t === "~") return homedir();
-  if (t.startsWith("~/")) return join(homedir(), t.slice(2));
+  if (t === "~") return home;
+  if (t.startsWith("~/")) return join(home, t.slice(2));
   return isAbsolute(t) ? resolve(t) : resolve(base, t);
 }
 
@@ -156,7 +163,12 @@ export function resolveRepo(ws: Pick<Workspace, "dir">, repo: WorkspaceRepo, fin
   const key = repoKey(repo, ws.dir);
   const base = { ...repo, ...(key ? { key } : {}) };
   if (repo.planned) return { ...base, status: "planned" };
-  if (!repo.path) return { ...base, status: "remote-only" };
+  if (!repo.path) {
+    const fetched = repo.repo ? readFetched(repo.repo) : undefined;
+    if (!fetched) return { ...base, status: "remote-only" };
+    const hasMap = existsSync(join(fetched.dir, STATE_DIR));
+    return { ...base, root: fetched.dir, status: hasMap ? "fetched" : "remote-only", version: remoteVersion(fetched) };
+  }
   const root = expandPath(repo.path, ws.dir);
   if (!existsSync(root)) return { ...base, root, status: "not-found" };
   if (repo.repo) {
@@ -170,7 +182,7 @@ export function resolveRepo(ws: Pick<Workspace, "dir">, repo: WorkspaceRepo, fin
       });
     }
   }
-  return { ...base, root, status: existsSync(join(root, STATE_DIR)) ? "checked-out" : "no-map" };
+  return { ...base, root, status: existsSync(join(root, STATE_DIR)) ? "checked-out" : "no-map", version: localVersion(root) };
 }
 
 export interface AssembledRepo extends ResolvedRepo {
@@ -186,15 +198,15 @@ export interface AssembledWorkspace {
 }
 
 /**
- * Read a workspace and load the map of each repo checked out here. Fetched maps of remote-only repos
- * (spec §5) and planned codebases' components (spec §6) come in later build steps.
+ * Read a workspace and load each repo's map: from its checkout, else from its fetched map files. Nothing is
+ * fetched here (see `fetchWorkspace`), so opening a workspace never waits on the network.
  */
 export function assembleWorkspace(dir: string): AssembledWorkspace {
   const workspace = readWorkspace(dir);
   const findings = [...workspace.findings];
   const repos: AssembledRepo[] = workspace.repos.map((repo) => {
     const resolved: AssembledRepo = resolveRepo(workspace, repo, findings);
-    if (resolved.status === "checked-out" && resolved.root) {
+    if ((resolved.status === "checked-out" || resolved.status === "fetched") && resolved.root) {
       try {
         resolved.loaded = loadMap(resolved.root, loadConfig(resolved.root).mapRoot);
       } catch (e) {
@@ -204,6 +216,26 @@ export function assembleWorkspace(dir: string): AssembledWorkspace {
     return resolved;
   });
   return { workspace, repos, findings };
+}
+
+/**
+ * Fetch the map files of the workspace's repos that aren't checked out here (all of them, or those in `ids`).
+ * Returns what couldn't be fetched, by repo ID.
+ */
+export function fetchWorkspace(dir: string, ids?: string[]): { fetched: string[]; failed: Record<string, string> } {
+  const ws = readWorkspace(dir);
+  const out = { fetched: [] as string[], failed: {} as Record<string, string> };
+  for (const repo of ws.repos) {
+    if (ids && !ids.includes(repo.id)) continue;
+    if (repo.planned || repo.path || !repo.repo) continue;
+    try {
+      fetchMap(repo.repo);
+      out.fetched.push(repo.id);
+    } catch (e) {
+      out.failed[repo.id] = (e as Error).message;
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- writing
@@ -294,11 +326,6 @@ export function removeWorkspaceRepo(dir: string, id: string): Workspace {
 export interface RegisteredWorkspace {
   path: string;
   name: string;
-}
-
-/** `~/.codemap`, or `$CODEMAP_HOME` when set (tests, portable installs). */
-export function codemapHome(): string {
-  return process.env.CODEMAP_HOME ? resolve(process.env.CODEMAP_HOME) : join(homedir(), ".codemap");
 }
 
 export function registryPath(): string {

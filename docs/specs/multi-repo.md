@@ -45,10 +45,12 @@ A workspace is a folder the Codemap app creates, anywhere the user chooses, outs
   workspace.yaml          # the repos in this workspace and per-machine settings
   layout.json             # positions on the system canvas, open containers
   planned/                # planned codebases not linked to a repo yet (§6)
-    notifications/
-      notifications.md
-  .cache/maps/            # map files fetched from remotes (§5), read-only
+    notifications/        # laid out like a repo: docs/arch/<component>/<component>.md
+      docs/arch/
 ```
+
+Fetched map files (§5) aren't kept in the workspace but in one cache for the machine,
+`~/.codemap/cache/maps/`, shared by every workspace and by checks run inside a repo (CI included).
 
 ```yaml
 codemap_workspace: 1
@@ -143,7 +145,9 @@ and every check, Codemap compares the record with the other repo's port as shown
 
 - **A local checkout if there is one**, on whatever branch it is on.
 - **Otherwise the remote's default branch**, fetching only the map files (`.codemap/` and the map root),
-  with a sparse, shallow clone or `git archive`, cached read-only under `.cache/maps/`.
+  with a sparse, shallow clone, cached read-only under `~/.codemap/cache/maps/` (with any CODEOWNERS file,
+  for §9). Opening a workspace never waits on the network: it shows what was fetched last; **Refresh** in
+  Settings → Repos, `codemap workspace fetch` or `codemap check --fetch` fetch again.
 - The editor labels each container with what it shows: `local · feat/refunds` or `remote · main`, and
   when it was fetched.
 - A full checkout is needed to **change** a repo's map or check it against its code; seeing it needs only
