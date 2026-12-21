@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 import { extractGenerated, generatedBlock, replaceGenerated } from "./markdown.js";
 import { isAncestor } from "./ownership.js";
 import { changeGoals, changeLines, notesMarkdown } from "./change.js";
@@ -325,7 +325,10 @@ export function renderMap(root: string, map: CodeMap): RenderedFile[] {
 /** Write regenerated Mermaid blocks; returns the files that changed. */
 export function writeRendered(root: string, rendered: RenderedFile[]): string[] {
   const changed = rendered.filter((r) => r.before !== r.after);
-  for (const r of changed) writeFileSync(join(root, r.file), r.after);
+  for (const r of changed) {
+    mkdirSync(dirname(join(root, r.file)), { recursive: true });
+    writeFileSync(join(root, r.file), r.after);
+  }
   return changed.map((r) => r.file);
 }
 

@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
+import type { Analysis, ComponentKind, LinkResult, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -185,8 +185,8 @@ export interface CodemapBridge {
   planRemoval(line: LineRef, goal: RemovalGoal): Promise<string>;
   /** Keep a line whose removal was planned. */
   keepLine(line: LineRef): Promise<void>;
-  /** Why `id` can't be used for a new component, or undefined if it can. */
-  checkNewComponentId(id: string): Promise<string | undefined>;
+  /** Why `id` can't be used for a new component (in `codebase`, for a top-level one), or undefined if it can. */
+  checkNewComponentId(id: string, codebase?: string): Promise<string | undefined>;
   /** What a component with these covers would own; `componentId` is the component being edited or created. */
   previewCovers(covers: string[], componentId?: string): Promise<CoverPreview>;
   /** Open a file/folder picker at the repo root; returns covers for the chosen paths. */
@@ -223,6 +223,10 @@ export interface CodemapBridge {
   cloneRepo(id: string): Promise<string | undefined>;
   /** Pick where a repo is checked out. */
   locateRepo(id: string): Promise<string | undefined>;
+  /** Add a repo to the open workspace (asking for a workspace folder first if there's none); optionally set up its map. */
+  addWorkspaceRepo(spec: WorkspaceRepoSpec, opts: { setUpMap?: boolean }): Promise<void>;
+  /** Link a planned codebase to its repo (picked or created): its planned components move into the repo's map. */
+  linkPlanned(repoId: string, url?: string): Promise<LinkResult | undefined>;
   /** Record another repo's port as it is now (`<codebase>:<Port>`): Accept on a line to it. */
   approveUse(key: string): Promise<void>;
 }

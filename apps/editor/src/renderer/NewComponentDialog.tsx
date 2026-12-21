@@ -15,6 +15,8 @@ export interface NewComponentSeed {
   planned?: boolean;
   /** Start it as part of this change (planned). */
   change?: string;
+  /** For a top-level component: the codebase it starts in (e.g. the repo container it was made in). */
+  codebase?: string;
 }
 
 interface Props {
@@ -49,7 +51,15 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
   const [goal, setGoal] = useState("");
   const [change, setChange] = useState(seed.change ?? "");
   const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
-  const [ownCodebase, setOwnCodebase] = useState("");
+  const [ownCodebase, setOwnCodebase] = useState(seed.codebase ?? "");
+  // A new container is a repo, or an area inside this repo (a virtual container): spec §6.
+  const [what, setWhat] = useState<"repo" | "area">(seed.container ? "repo" : "area");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [repoPath, setRepoPath] = useState("");
+  const [notYet, setNotYet] = useState(false);
+  const [mine, setMine] = useState<boolean | undefined>(true);
+  const [setUpMap, setSetUpMap] = useState(true);
+  const asRepo = !!seed.container && what === "repo";
   const [idProblem, setIdProblem] = useState<string>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -66,23 +76,46 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
   const codebase = parent ? (components.find((b) => b.id === parent)?.codebase ?? "") : ownCodebase;
   const codebaseName = codebases.find((c) => c.id === codebase)?.name;
   const external = isExternal(codebases, { codebase: codebase || undefined }) ? codebaseName : undefined;
+  // In a planned repo (no repo yet) everything is planned until the repo is linked and it's built.
+  const inPlannedRepo = codebases.find((c) => c.id === codebase)?.workspace?.status === "planned" || !!components.find((b) => b.id === parent)?.foreign?.planned;
+  useEffect(() => {
+    if (inPlannedRepo) setPlanned(true);
+  }, [inPlannedRepo]);
   useEffect(() => {
     if (!name) return setIdProblem(undefined);
+    if (asRepo) {
+      const taken = codebases.some((c) => c.id === name) || analysis.workspace?.repos.some((r) => r.id === name);
+      return setIdProblem(taken ? `${name} is already a codebase or a repo in the workspace` : undefined);
+    }
     let live = true;
     const t = setTimeout(() => {
-      void window.codemap.checkNewComponentId(id).then((p) => live && setIdProblem(p));
+      void window.codemap.checkNewComponentId(id, parent ? undefined : codebase || undefined).then((p) => live && setIdProblem(p));
     }, ID_DEBOUNCE_MS);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [id]);
+  }, [id, asRepo, codebase]);
 
-  const canCreate = !!label.trim() && !!name && !idProblem && !saving && (!planned || !!goal.trim());
+  const repoReady = notYet || !!repoUrl.trim() || !!repoPath.trim();
+  const canCreate = !!label.trim() && !!name && !idProblem && !saving && (asRepo ? repoReady : !planned || !!goal.trim());
   const create = async () => {
     if (!canCreate) return;
     setSaving(true);
     setError(undefined);
+    if (asRepo) {
+      try {
+        await window.codemap.addWorkspaceRepo(
+          { id: name, name: label, ...(notYet ? { repo: "not-yet" } : { repo: repoUrl, path: repoPath }), ...(mine !== undefined ? { mine } : {}) },
+          { setUpMap: !notYet && !!repoPath.trim() && setUpMap },
+        );
+        onCreated(`codebase:${name}`);
+      } catch (e) {
+        setError(errorText(e));
+        setSaving(false);
+      }
+      return;
+    }
     try {
       await window.codemap.createComponent({
         id,
@@ -131,10 +164,77 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
               disabled={saving}
             />
             {seed.container && (
-              <div className="field-note">
-                A virtual container: a boundary carved inside a codebase, drawn at L2 and checked like any component boundary. Move components into it, or give
-                it files of its own.
-              </div>
+              <>
+                <label>What is it?</label>
+                <div className="segmented" role="group" aria-label="What the container is">
+                  <button type="button" aria-pressed={what === "repo"} onClick={() => setWhat("repo")} disabled={saving}>
+                    A repo (codebase)
+                  </button>
+                  <button type="button" aria-pressed={what === "area"} onClick={() => setWhat("area")} disabled={saving}>
+                    An area inside this repo
+                  </button>
+                </div>
+                <div className="field-note">
+                  {asRepo
+                    ? "A repo of its own, with its own map. Its components and anything created inside it live in that repo."
+                    : "A virtual container: a boundary carved inside this repo, drawn at L2 and checked like any component boundary. Move components into it, or give it files of its own."}
+                </div>
+              </>
+            )}
+            {asRepo && (
+              <>
+                <label htmlFor="nb-repo-id">ID</label>
+                <input
+                  id="nb-repo-id"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setNameEdited(true);
+                  }}
+                  disabled={saving}
+                />
+                <div className={idProblem ? "text-error field-note" : "field-note"}>{idProblem ?? "Lines from other repos name its components as <ID>:<component>."}</div>
+                <label>Is there a repo to link it to?</label>
+                <label className="check-row">
+                  <input type="checkbox" checked={notYet} onChange={(e) => setNotYet(e.target.checked)} disabled={saving} />
+                  <span>
+                    <b>Not yet</b>: a new repo to come. Its planned components stay in the workspace until it's linked; building one needs the repo.
+                  </span>
+                </label>
+                {!notYet && (
+                  <>
+                    <label htmlFor="nb-repo-path">Local checkout</label>
+                    <div className="cover-add">
+                      <input id="nb-repo-path" value={repoPath} placeholder="/Users/me/code/billing" onChange={(e) => setRepoPath(e.target.value)} disabled={saving} />
+                      <button className="button button-quiet" onClick={() => void window.codemap.pickFolder().then((p) => p && setRepoPath(p))} disabled={saving}>
+                        Choose…
+                      </button>
+                    </div>
+                    <label htmlFor="nb-repo-url">Git URL</label>
+                    <input id="nb-repo-url" value={repoUrl} placeholder="git@github.com:acme/billing.git (any git host)" onChange={(e) => setRepoUrl(e.target.value)} disabled={saving} />
+                    <div className="field-note">A local path, a URL, or both. With only a URL its map files are fetched read-only.</div>
+                  </>
+                )}
+                <label>Whose repo is it?</label>
+                <div className="segmented" role="group">
+                  <button type="button" aria-pressed={mine === true} onClick={() => setMine(true)} disabled={saving}>
+                    Mine
+                  </button>
+                  <button type="button" aria-pressed={mine === false} onClick={() => { setMine(false); setSetUpMap(false); }} disabled={saving}>
+                    Another team's
+                  </button>
+                  <button type="button" aria-pressed={mine === undefined} onClick={() => setMine(undefined)} disabled={saving}>
+                    Ask when it matters
+                  </button>
+                </div>
+                {!notYet && !!repoPath.trim() && (
+                  <label className="check-row">
+                    <input type="checkbox" checked={setUpMap} onChange={(e) => setSetUpMap(e.target.checked)} disabled={saving} />
+                    <span>If it has no Codemap map, set one up in it (writes .codemap/ and docs/arch/ there)</span>
+                  </label>
+                )}
+                {!analysis.workspace && <div className="field-note">Repos are kept in a workspace. You'll choose a folder for one first, with this repo in it.</div>}
+              </>
             )}
             {!seed.container && (
             <div className="form-row">
@@ -162,7 +262,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
               </div>
             </div>
             )}
-            {codebases.length > 0 && (
+            {!asRepo && codebases.length > 0 && (
               <>
                 <label htmlFor="nb-codebase">Codebase</label>
                 {parent ? (
@@ -174,6 +274,8 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
                 )}
               </>
             )}
+            {!asRepo && (
+            <>
             <label htmlFor="nb-id">ID</label>
             <div className="id-input">
               <span className="id-prefix">
@@ -228,7 +330,10 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
               </>
             )}
             <label>{planned ? "Where the code will go" : "Files"}</label>
+            </>
+            )}
           </div>
+          {!asRepo && (
           <CoversEditor
             covers={covers}
             onChange={setCovers}
@@ -239,6 +344,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
             onNestInside={setParent}
             external={external}
           />
+          )}
         </div>
         <footer className="modal-foot">
           {error && <span className="text-error">{error}</span>}
@@ -247,7 +353,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
             Cancel
           </button>
           <button className="button" onClick={() => void create()} disabled={!canCreate}>
-            {saving ? "Creating…" : seed.container ? "Create container" : "Create component"}
+            {saving ? "Creating…" : asRepo ? "Add repo" : seed.container ? "Create container" : "Create component"}
           </button>
         </footer>
       </div>

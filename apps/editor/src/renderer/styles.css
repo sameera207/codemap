@@ -2588,3 +2588,12 @@ ul.adapters {
 .cross-panel {
   border-bottom: 1px solid var(--border);
 }
+.planned-repo-banner {
+  margin: 8px 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-planned);
+  border-radius: 8px;
+  font-size: 12px;
+  display: grid;
+  gap: 6px;
+}

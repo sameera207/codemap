@@ -725,6 +725,52 @@ function CodebaseLine({ codebases, component }: { codebases: Codebase[]; compone
 }
 
 /**
+ * A planned repo (spec §6): its components are kept in the workspace until the repo exists, and building any of
+ * them needs the repo first. Link offers to pick its checkout or create a folder for it.
+ */
+/** This repo's own components, and a planned repo's (kept in the workspace), are edited here; another repo's aren't. */
+const editableHere = (analysis: Analysis, id: string) => {
+  const f = analysis.map.components.find((c) => c.id === id)?.foreign;
+  return !f || !!f.planned;
+};
+
+export function PlannedRepoBanner({ analysis, codebase }: { analysis: Analysis; codebase: string }) {
+  const cb = analysis.map.codebases.find((c) => c.id === codebase);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string>();
+  if (!cb?.workspace || cb.workspace.status !== "planned") return null;
+  const link = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const r = await window.codemap.linkPlanned(cb.workspace!.repoId, url);
+      if (r)
+        setNote(
+          `Moved ${r.moved.length} component${r.moved.length === 1 ? "" : "s"} into ${r.root}${r.branch ? (r.createdBranch ? `, on a new branch ${r.branch}` : `, on ${r.branch}`) : ""}. Commit them when you're ready.`,
+        );
+    } catch (e) {
+      setNote((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="planned-repo-banner">
+      <div>
+        <b>{cb.name}</b> has no repo yet. Its planned components are kept in the workspace; building one needs the repo first.
+      </div>
+      <div className="cover-add">
+        <input value={url} placeholder="Git URL (optional, any host)" onChange={(e) => setUrl(e.target.value)} disabled={busy} />
+        <button className="button button-small" disabled={busy} onClick={() => void link()} title="Pick its checkout, or create an empty folder for a new repo">
+          Link a repo…
+        </button>
+      </div>
+      {note && <div className="field-note">{note}</div>}
+    </div>
+  );
+}
+
+/**
  * A component from another repo's own map, joined in by the workspace (docs/specs/multi-repo.md §4): read-only
  * here. Its map is changed in its own repo ("Open its map"); a planned repo's components live in the workspace.
  */
@@ -880,6 +926,7 @@ function ComponentInspector({
 
   return (
     <>
+      {component.foreign?.planned && <PlannedRepoBanner analysis={analysis} codebase={component.foreign.codebase} />}
       <ComponentHeader
         component={component}
         files={files.length}
@@ -1924,8 +1971,8 @@ export function Inspector({ state, analysis, selection, onSelect, open, onToggle
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
-      {selection?.kind === "component" && analysis.map.components.find((c) => c.id === selection.id)?.foreign && <ForeignInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
-      {selection?.kind === "component" && !analysis.map.components.find((c) => c.id === selection.id)?.foreign && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
+      {selection?.kind === "component" && !editableHere(analysis, selection.id) && <ForeignInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
+      {selection?.kind === "component" && editableHere(analysis, selection.id) && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}

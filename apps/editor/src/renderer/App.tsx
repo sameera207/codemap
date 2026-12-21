@@ -647,7 +647,9 @@ function Editor({ state }: { state: EditorState }) {
       ? workingIn
         ? analysis.map.components.some((c) => c.id === workingIn)
           ? { parent: workingIn }
-          : {}
+          : workingIn.startsWith("codebase:") && workingIn !== "codebase:."
+            ? { codebase: workingIn.slice("codebase:".length) }
+            : {}
         : { container: true }
       : view.level === 3 && analysis.map.components.some((c) => c.id === view.focus)
         ? { parent: view.focus }
@@ -826,7 +828,7 @@ function Editor({ state }: { state: EditorState }) {
           onClose={() => setCreating(undefined)}
           onCreated={(id) => {
             setCreating(undefined);
-            select({ kind: "component", id });
+            select(id.startsWith("codebase:") ? { kind: "container", id } : { kind: "component", id });
           }}
         />
       )}

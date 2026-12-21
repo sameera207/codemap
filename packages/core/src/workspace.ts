@@ -2,11 +2,13 @@
 // repos to show together, where each is checked out on this machine, and whether it's the user's own. It
 // holds no components: each repo's map stays in that repo. Every workspace on the machine is listed in
 // `~/.codemap/workspaces.yaml`, so a session inside a repo can find the workspaces it belongs to.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, posix, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
-import { normalizeRepoUrl, repoRemotes } from "./codebases.js";
+import { initMap, normalizeRepoUrl, repoRemotes } from "./codebases.js";
+import { renderMap, writeRendered } from "./render.js";
 import { STATE_DIR, loadConfig } from "./config.js";
 import { fetchMap, localVersion, readFetched, remoteVersion, type MapVersion } from "./fetch.js";
 import { codemapHome } from "./home.js";
@@ -324,6 +326,80 @@ export function removeWorkspaceRepo(dir: string, id: string): Workspace {
     seq.items = seq.items.filter((i) => !(isMap(i) && i.get("id") === id));
   });
   return readWorkspace(dir);
+}
+
+// ---------------------------------------------------------------- planned codebases (spec §6)
+
+export interface LinkResult {
+  /** The repo's checkout the components moved into. */
+  root: string;
+  /** Top-level component IDs moved, as they are in the repo's map now. */
+  moved: string[];
+  /** The branch they were written on, and whether Codemap made it. */
+  branch?: string;
+  createdBranch: boolean;
+  /** Files written in the repo, relative to it. */
+  written: string[];
+}
+
+function gitOut(args: string[], cwd: string): string | undefined {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Link a planned codebase to its repo, now that it exists: its planned components move from the workspace's
+ * `planned/<id>/` into the repo's map, as one change. The repo must be checked out at `path`; a folder that
+ * isn't a git repo yet is made one, and one with no map gets a map. When its working tree is clean, the move
+ * goes on a new branch `codemap/<id>-map`; otherwise it's written where it is, for the user to commit.
+ */
+export function linkPlannedRepo(dir: string, id: string, target: { path: string; repo?: string }): LinkResult {
+  const ws = readWorkspace(dir);
+  const repo = ws.repos.find((r) => r.id === id);
+  if (!repo) throw new Error(`no repo ${id} in this workspace`);
+  if (!repo.planned) throw new Error(`${id} is already linked to a repo`);
+  const root = expandPath(target.path, ws.dir);
+  mkdirSync(root, { recursive: true });
+  if (gitOut(["rev-parse", "--show-toplevel"], root) === undefined) execFileSync("git", ["init", "-q"], { cwd: root });
+  const url = target.repo?.trim() || gitOut(["remote", "get-url", "origin"], root) || undefined;
+  if (url && url !== NOT_YET) {
+    const clash = ws.repos.find((r) => r.id !== id && r.repo && normalizeRepoUrl(r.repo) === normalizeRepoUrl(url));
+    if (clash) throw new Error(`${url} is already ${clash.id} in this workspace`);
+  }
+
+  const from = join(plannedRoot(ws.dir, id), PLANNED_MAP_ROOT);
+  const ids = existsSync(from) ? readdirSync(from, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "changes").map((d) => d.name) : [];
+
+  if (existsSync(join(root, STATE_DIR))) {
+    const existing = new Set(loadMap(root, loadConfig(root).mapRoot).map.components.map((c) => c.id.split("/")[0]));
+    const clashes = ids.filter((c) => existing.has(c));
+    if (clashes.length) throw new Error(`the repo's map already has ${clashes.join(", ")}: rename them in the workspace first`);
+  }
+  const dirty = (gitOut(["status", "--porcelain"], root) ?? "").length > 0;
+  const hasCommits = gitOut(["rev-parse", "--verify", "HEAD"], root) !== undefined;
+  let branch = gitOut(["rev-parse", "--abbrev-ref", "HEAD"], root);
+  let createdBranch = false;
+  if (!dirty && hasCommits && ids.length) {
+    const name = `codemap/${id}-map`;
+    if (gitOut(["switch", "-c", name], root) !== undefined) {
+      branch = name;
+      createdBranch = true;
+    }
+  }
+  const written: string[] = [];
+  if (!existsSync(join(root, STATE_DIR))) written.push(...initMap(root));
+  const mapRoot = loadConfig(root).mapRoot;
+  for (const c of ids) {
+    cpSync(join(from, c), join(root, mapRoot, c), { recursive: true });
+    written.push(posix.join(mapRoot, c));
+  }
+  written.push(...writeRendered(root, renderMap(root, loadMap(root, mapRoot).map)));
+  rmSync(plannedRoot(ws.dir, id), { recursive: true, force: true });
+  saveWorkspaceRepo(ws.dir, { id, name: repo.name, path: root, ...(url ? { repo: url } : {}), ...(repo.mine !== undefined ? { mine: repo.mine } : { mine: true }) });
+  return { root, moved: ids, ...(branch && branch !== "HEAD" ? { branch } : {}), createdBranch, written: [...new Set(written)] };
 }
 
 // ---------------------------------------------------------------- the machine's registry

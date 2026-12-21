@@ -84,6 +84,8 @@ import {
   approveUse,
   connectAcross,
   remoteTarget,
+  linkPlannedRepo,
+  plannedRoot,
 } from "@codemap/core";
 import { execFileSync, spawn } from "node:child_process";
 import type { CoverResult, DescribeGroup, EditorState, RecentMap } from "../shared/state.js";
@@ -527,6 +529,23 @@ function currentWorkspace(): string {
   return state.workspace;
 }
 
+/**
+ * Where a component's map is written: this repo, or, for a component of a planned codebase (its ID is
+ * `<codebase>:<id>`, or a top-level one is created with that codebase), the workspace's `planned/<repo>/`
+ * (spec §6). Components of another repo's own map are read-only here.
+ */
+function routed(id: string, codebase?: string): { root: string; id: string; planned: boolean } {
+  const remote = remoteTarget(id);
+  const cbId = remote?.codebase ?? codebase;
+  const cb = cbId ? state?.analysis?.map.codebases.find((c) => c.id === cbId) : undefined;
+  if (cb?.workspace?.status === "planned" && state?.workspace) return { root: plannedRoot(state.workspace, cb.workspace.repoId), id: remote?.id ?? id, planned: true };
+  if (remote && cb && !cb.home && state?.analysis?.map.components.some((c) => c.foreign && (c.id === id || c.id === id.slice(0, id.lastIndexOf("/"))))) {
+    throw new Error(`${cb.name}'s map is kept in its own repo: open its map to change it`);
+  }
+  if (!remote && cb?.workspace?.viewOnly) throw new Error(`${cb.name}'s map is kept in its own repo: open its map to add components there`);
+  return { root: repoRoot(), id, planned: false };
+}
+
 /** The first repo of a workspace that has a map checked out here: what the window opens on. */
 function firstMapIn(ws: string): string | undefined {
   return assembleWorkspace(ws).repos.find((r) => r.status === "checked-out")?.root;
@@ -719,7 +738,8 @@ ipcMain.handle("codemap:reveal-file", (_e, file: string) => {
 
 ipcMain.handle("codemap:update-component", async (_e, id: string, update: ComponentUpdate) => {
   if (!state) throw new Error("no repo open");
-  updateComponent(state.root, id, update);
+  const r = routed(id);
+  updateComponent(r.root, r.id, update);
   await refresh();
 });
 
@@ -741,7 +761,8 @@ function covers(paths: string[]): CoverResult {
 }
 
 ipcMain.handle("codemap:create-component", async (_e, spec: NewComponent) => {
-  createComponent(repoRoot(), spec);
+  const r = routed(spec.id, spec.codebase);
+  createComponent(r.root, r.planned ? { ...spec, id: r.id, codebase: undefined } : spec);
   await refresh();
 });
 ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEdit) => {
@@ -751,7 +772,8 @@ ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEd
     const refs = removalRefs(component, edit.remove, state.analysis);
     if (refs.length) throw new Error(stillUsedMessage(`${componentId}#${edit.remove}`, refs).replace(/\n\s*/g, " "));
   }
-  const { id } = editGoal(repoRoot(), componentId, edit);
+  const r = routed(componentId);
+  const { id } = editGoal(r.root, r.id, edit);
   await refresh();
   return id;
 });
@@ -806,9 +828,13 @@ ipcMain.handle("codemap:write-grouping", async (_e, parent: string, groups: Desc
   await refresh();
 });
 ipcMain.handle("codemap:dismiss-describe", (_e, component: string) => settleDescribe(repoRoot(), { component, outcome: "dismissed" }));
-ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => planDeleteComponent(repoRoot(), id));
+ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => {
+  const r = routed(id);
+  return planDeleteComponent(r.root, r.id);
+});
 ipcMain.handle("codemap:delete-component", async (_e, id: string) => {
-  deleteComponent(repoRoot(), id);
+  const r = routed(id);
+  deleteComponent(r.root, r.id);
   await refresh();
 });
 ipcMain.handle("codemap:move-component", async (_e, id: string, parent?: string) => {
@@ -833,6 +859,19 @@ function declareFor(line: LineRef, write: boolean): string | undefined {
   return undefined;
 }
 ipcMain.handle("codemap:check-connect", (_e, line: LineRef) => {
+  const a = remoteTarget(line.from);
+  const b = remoteTarget(line.to);
+  if (a) {
+    const r = (() => {
+      try {
+        return routed(line.from);
+      } catch (e) {
+        return (e as Error).message;
+      }
+    })();
+    if (typeof r === "string") return r;
+    if (r.planned) return b?.codebase === a.codebase ? checkConnect(r.root, { ...line, from: a.id, to: b.id }) : "a planned repo's components connect to other repos once it's linked to its repo";
+  }
   const problem = declareFor(line, false);
   if (problem) return problem;
   const remote = remoteTarget(line.to);
@@ -842,6 +881,17 @@ ipcMain.handle("codemap:check-connect", (_e, line: LineRef) => {
   return checkConnect(repoRoot(), line);
 });
 ipcMain.handle("codemap:connect-components", async (_e, line: LineRef & { note: string }) => {
+  // Between two components of the same planned codebase: written in the workspace.
+  const a = remoteTarget(line.from);
+  const b = remoteTarget(line.to);
+  if (a && b && a.codebase === b.codebase) {
+    const r = routed(line.from);
+    if (r.planned) {
+      connectComponents(r.root, { ...line, from: a.id, to: b.id });
+      await refresh();
+      return;
+    }
+  }
   const problem = declareFor(line, true);
   if (problem) throw new Error(problem);
   if (remoteTarget(line.to) && !state?.analysis?.map.components.some((c) => c.id === line.to && !c.foreign)) connectAcross(repoRoot(), line);
@@ -952,7 +1002,46 @@ ipcMain.handle("codemap:locate-repo", async (_e, id: string) => {
   await refresh();
   return r.filePaths[0];
 });
-ipcMain.handle("codemap:check-new-component-id", (_e, id: string) => checkNewComponentId(repoRoot(), id));
+ipcMain.handle("codemap:check-new-component-id", (_e, id: string, codebase?: string) => {
+  try {
+    const r = routed(id, codebase);
+    return checkNewComponentId(r.root, r.id);
+  } catch (e) {
+    return (e as Error).message;
+  }
+});
+/** Add a repo to the open workspace (making one, with this repo in it, if there's none), setting up a map on request. */
+ipcMain.handle("codemap:add-workspace-repo", async (_e, spec: WorkspaceRepoSpec, opts: { setUpMap?: boolean }) => {
+  if (!state?.workspace) {
+    const made = await dialog.showOpenDialog(win!, { title: "Repos are kept in a workspace: choose or create a folder for it (outside any repo)", properties: ["openDirectory", "createDirectory"] });
+    if (made.canceled || !made.filePaths[0]) throw new Error("A repo needs a workspace to live in: none was chosen.");
+    const dir = made.filePaths[0];
+    if (!existsSync(join(dir, WORKSPACE_FILE))) createWorkspace(dir, basename(dir));
+    await addRepoFolder(dir, repoRoot(), true);
+    state = { ...state!, workspace: dir };
+    rememberWorkspace(state.root, dir);
+    watchWorkspace(dir);
+  }
+  saveWorkspaceRepo(currentWorkspace(), spec);
+  if (opts.setUpMap && spec.path && spec.repo !== "not-yet") {
+    const root = findRepoRoot(spec.path) ?? spec.path;
+    if (existsSync(root) && !existsSync(join(root, STATE_DIR))) initMap(root);
+  }
+  await refresh();
+});
+/**
+ * Link a planned codebase to its repo: pick (or create) its folder; its planned components move into that repo's
+ * map, on a branch when its tree is clean. Resolves to what happened, for the editor to say.
+ */
+ipcMain.handle("codemap:link-planned", async (_e, repoId: string, url?: string) => {
+  const ws = currentWorkspace();
+  const repo = readWorkspace(ws).repos.find((r) => r.id === repoId);
+  const r = await dialog.showOpenDialog(win!, { title: `Where is ${repo?.name ?? repoId}'s repo? Choose its checkout, or create an empty folder for a new one`, defaultPath: dirname(repoRoot()), properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return undefined;
+  const result = linkPlannedRepo(ws, repoId, { path: r.filePaths[0], ...(url?.trim() ? { repo: url.trim() } : {}) });
+  await refresh();
+  return result;
+});
 ipcMain.handle("codemap:preview-covers", (_e, list: string[], componentId?: string) => previewCovers(repoRoot(), list, componentId));
 ipcMain.handle("codemap:paths-to-covers", (_e, paths: string[]) => covers(paths));
 ipcMain.handle("codemap:pick-covers", async () => {

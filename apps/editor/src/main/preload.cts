@@ -49,7 +49,7 @@ const bridge: CodemapBridge = {
   disconnectComponents: (line) => ipcRenderer.invoke("codemap:disconnect-components", line),
   planRemoval: (line, goal) => ipcRenderer.invoke("codemap:plan-removal", line, goal),
   keepLine: (line) => ipcRenderer.invoke("codemap:keep-line", line),
-  checkNewComponentId: (id) => ipcRenderer.invoke("codemap:check-new-component-id", id),
+  checkNewComponentId: (id, codebase) => ipcRenderer.invoke("codemap:check-new-component-id", id, codebase),
   previewCovers: (covers, componentId) => ipcRenderer.invoke("codemap:preview-covers", covers, componentId),
   pickCovers: () => ipcRenderer.invoke("codemap:pick-covers"),
   // Dropped File objects only carry their path on this side of the bridge.
@@ -68,6 +68,8 @@ const bridge: CodemapBridge = {
   cloneRepo: (id) => ipcRenderer.invoke("codemap:clone-repo", id),
   locateRepo: (id) => ipcRenderer.invoke("codemap:locate-repo", id),
   approveUse: (key) => ipcRenderer.invoke("codemap:approve-use", key),
+  addWorkspaceRepo: (spec, opts) => ipcRenderer.invoke("codemap:add-workspace-repo", spec, opts),
+  linkPlanned: (repoId, url) => ipcRenderer.invoke("codemap:link-planned", repoId, url),
   dropCovers: (files) => ipcRenderer.invoke("codemap:paths-to-covers", files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
 };
 
