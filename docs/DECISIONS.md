@@ -252,6 +252,18 @@ what to build rarely reads well as what the line does); dropping it silently.
 choice that never changes the map. In Now, a goal's line that code already exercises is kept: Now shows the
 system as it runs, not as the map has marked it built.
 
+### D28. Removing a line that works is a goal
+**Decision:** A line the code makes can't be deleted from the map directly: it's marked `remove: <goal>` with
+an open goal of the component it starts from, and deleted when that goal is built, once no code references
+the other end. Planning the removal shows how the line works today (its note and the references behind it)
+and asks for the goal's text, starting from the line's note, which has to be rewritten as the change.
+**Why:** Deleting the line alone turns every reference behind it into a violation with nothing saying what
+should replace it. The code is the work; a goal says what it is and lets Claude build it. Starting from the
+note puts what the line does in front of the engineer while they write what changes.
+**Rejected:** Deleting the line and letting checks flag the code (no record of intent); a separate kind of
+"removal goal" (a goal can add and remove lines at once, e.g. moving a call from one component to another);
+deleting the line on `mark-built` regardless of the code (the map would claim what the code doesn't do).
+
 ---
 
 ## Open questions

@@ -8,8 +8,13 @@ import {
   checkConnect,
   connectComponents,
   disconnectComponents,
+  keepLine,
+  removalRefs,
+  stillUsedMessage,
+  planRemoval,
   setLineNote,
   type LineRef,
+  type RemovalGoal,
   loadBriefInput,
   checkNewComponentId,
   createComponent,
@@ -553,6 +558,12 @@ ipcMain.handle("codemap:create-component", async (_e, spec: NewComponent) => {
   await refresh();
 });
 ipcMain.handle("codemap:edit-goal", async (_e, componentId: string, edit: GoalEdit) => {
+  // Built, a goal deletes the lines it removes: only once the code no longer uses them (as `codemap mark-built`).
+  const component = state?.analysis?.map.components.find((b) => b.id === componentId);
+  if ("remove" in edit && edit.lines === "keep" && component && state?.analysis) {
+    const refs = removalRefs(component, edit.remove, state.analysis);
+    if (refs.length) throw new Error(stillUsedMessage(`${componentId}#${edit.remove}`, refs).replace(/\n\s*/g, " "));
+  }
   const { id } = editGoal(repoRoot(), componentId, edit);
   await refresh();
   return id;
@@ -630,6 +641,15 @@ ipcMain.handle("codemap:set-line-note", async (_e, line: LineRef, note: string) 
 });
 ipcMain.handle("codemap:disconnect-components", async (_e, line: LineRef) => {
   disconnectComponents(repoRoot(), line);
+  await refresh();
+});
+ipcMain.handle("codemap:plan-removal", async (_e, line: LineRef, goal: RemovalGoal) => {
+  const r = planRemoval(repoRoot(), line, goal);
+  await refresh();
+  return r.goal;
+});
+ipcMain.handle("codemap:keep-line", async (_e, line: LineRef) => {
+  keepLine(repoRoot(), line);
   await refresh();
 });
 ipcMain.handle("codemap:save-codebase", async (_e, spec: CodebaseSpec) => {

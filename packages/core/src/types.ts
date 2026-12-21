@@ -42,6 +42,11 @@ export interface Line {
   note?: string;
   /** The open goal on `from` this line is planned for: drawn now, built with that goal. */
   goal?: string;
+  /**
+   * The open goal on `from` that removes this line: it works today, and goes once the goal is built (the code no
+   * longer references `to`). Only on a line with no `goal`.
+   */
+  remove?: string;
 }
 
 /**

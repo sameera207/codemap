@@ -54,6 +54,11 @@ This repo has an architecture map that lives in `docs/arch/` (or `map_root` in
   A line between built components can be planned for an open goal of the component it starts from
   (`{ to: payments, goal: refunds, note: "…" }`); briefs show it as "(planned for goal …)", and it's
   built with that goal.
+- **Connection to remove**: a line that works today, marked `remove: <goal>` with an open goal of the
+  component it starts from (`{ to: payments, via: ChargeCustomer, remove: queue-charges }`). It stays,
+  and stays checked, until the goal is built; briefs list it under "Connections it removes". Building the
+  goal takes out every reference along it (the goal says what replaces it), and `codemap mark-built`
+  deletes the line, refusing while any reference is left.
 - **Codebase** (`codebase: <id>` on a top-level component; nested components inherit it): the repo the component's
   code lives in, declared in `system.md` with its git URL. A component in another codebase isn't in this
   repo: its `covers` are paths in that repo, checks here skip it, and its brief says where it's
@@ -131,7 +136,8 @@ uncommitted changes before you finish. When they report errors, fix them before 
    build each as its note says. Propose any other lines and ports it needs and wait for approval, as for
    a planned component. Once your changes add no check errors, run `codemap mark-built <component>#<goal>`: it removes the
    goal, and its lines stay as ordinary lines (one beside a line that already works merges into it; if it
-   asks, let the user choose `--fold-notes` or `--keep-notes`). Don't add goals for ordinary tasks; suggest one only when
+   asks, let the user choose `--fold-notes` or `--keep-notes`). Lines the goal removes are deleted, once no
+   code references them: `mark-built` lists any reference left; remove those in the code, not with `--force`. Don't add goals for ordinary tasks; suggest one only when
    agreed work would change the architecture and won't be built right away.
 10. **Check the architecture impact while planning.** Whenever a plan, epic, spec or proposal is taking
    shape (in chat, an epic planner, OpenSpec or any other tool), before anyone slices it into tasks:

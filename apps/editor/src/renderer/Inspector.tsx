@@ -6,6 +6,7 @@ import type { Selection } from "./App";
 import { KIND_LABEL } from "./ComponentNode";
 import { ENTRY, EntryNoun, entryNoun } from "./nouns";
 import { CoversEditor } from "./CoversEditor";
+import { RemoveDialog } from "./RemoveDialog";
 import type { NewComponentSeed } from "./NewComponentDialog";
 import { changeScope, codebaseColor, covers, goalMerges, isCross, isExternal, isPlanned, isTypeOnly, nestingParent, pairLines, parentLine, type LineStatus } from "./graph";
 
@@ -78,7 +79,7 @@ function CodeButtons({ component, files, nested }: { component: Component; files
 }
 
 /** A file (at a line, for a violation) that opens in the user's editor; ⌥-click reveals it in Finder instead. */
-function FileLink({ file, line, className = "link" }: { file: string; line?: number; className?: string }) {
+export function FileLink({ file, line, className = "link" }: { file: string; line?: number; className?: string }) {
   const actions = useContext(CodeActionsContext);
   return (
     <button
@@ -553,9 +554,27 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
                   ))}
               </ul>
             )}
+            {component.lines.some((l) => l.remove === g.id) && (
+              <ul className="goal-lines goal-removals">
+                {component.lines
+                  .filter((l) => l.remove === g.id)
+                  .map((l) => (
+                    <li key={`${l.to}:${l.via ?? ""}`}>
+                      <button className="link" onClick={() => onSelect({ kind: "line", from: l.from, to: l.to })} title="This connection works today; the goal removes it">
+                        ✕ {label(l.to)}
+                        {l.via ? ` via ${l.via}` : ""}
+                      </button>
+                      <span className="field-note"> removed</span>
+                    </li>
+                  ))}
+              </ul>
+            )}
             {removing === g.id &&
               (() => {
                 const n = component.lines.filter((l) => l.goal === g.id).length;
+                // Connections the goal removes: built, they go; dropped, they stay as they work today.
+                const r = component.lines.filter((l) => l.remove === g.id).length;
+                const them = (k: number) => (k === 1 ? "the connection it removes" : `the ${k} connections it removes`);
                 const remove = (lines: "keep" | "drop", notes?: "fold" | "keep") => void run(() => window.codemap.removeGoal(component.id, g.id, lines, notes));
                 // Lines planned for the goal that a line working today already covers: they merge into it, and the
                 // engineer chooses whether the goal's note is folded into that line's note.
@@ -593,7 +612,21 @@ function GoalsPanel({ component, components, changes, onSelect }: { component: C
                 return (
                   <div className="goal-confirm">
                     <span>Remove this goal from the map?</span>
-                    {n ? (
+                    {r ? (
+                      <>
+                        <button
+                          className="button"
+                          onClick={() => (merges.length ? setFolding(g.id) : remove("keep"))}
+                          disabled={busy}
+                          title="Only once the code no longer uses them: run /codemap:build, or mark-built, which checks"
+                        >
+                          It's built: delete {them(r)}
+                        </button>
+                        <button className="button button-danger" onClick={() => remove("drop")} disabled={busy} title="The connections it would have removed stay as they are">
+                          Drop it: keep {them(r)}
+                        </button>
+                      </>
+                    ) : n ? (
                       <>
                         <button
                           className="button"
@@ -965,6 +998,11 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
   const planned = !!line && (isPlanned(analysis.map.components, line) || isCross(analysis.map.components, analysis.map.codebases, line));
   // Nested components link through their parents (D26): the line to declare, or to draw instead of this one.
   const up = parentLine(analysis.map.components, from, to);
+  // A line the code makes is removed by a goal: planned here, it stays until the goal is built.
+  const today = pair.today && !planned ? pair.today : undefined;
+  const removal = today?.remove ? fromComponent?.goals?.find((g) => g.id === today.remove) : undefined;
+  const [removing, setRemoving] = useState(false);
+  const [keepError, setKeepError] = useState<string>();
 
   return (
     <>
@@ -1021,6 +1059,32 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
           </p>
         )}
         {status === "cross" && <p className="hint">One end is in another codebase, so checks here can't see this connection in the code. The note describes it.</p>}
+        {today && removal && (
+          <div className="hint hint-removal">
+            <div>
+              To be removed by goal{" "}
+              <button className="link" onClick={() => onSelect({ kind: "component", id: from })}>
+                {from}#{removal.id}
+              </button>
+              : building it takes out the references below, and marking it built deletes this line.
+            </div>
+            <div className="goal-text">{removal.text}</div>
+            <div className="edit-actions">
+              <button
+                className="button button-quiet button-small"
+                onClick={() => {
+                  setKeepError(undefined);
+                  window.codemap.keepLine({ from, to, via: today.via }).catch((e: Error) => setKeepError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")));
+                }}
+                title="Take the removal off this line; the goal stays open"
+              >
+                Keep this connection
+              </button>
+            </div>
+            {keepError && <div className="text-error field-note">{keepError}</div>}
+          </div>
+        )}
+        {removing && today && <RemoveDialog analysis={analysis} line={today} refs={refs} onClose={() => setRemoving(false)} onPlanned={() => setRemoving(false)} />}
         {line && (
           <LineNote
             key={`${from}>${to}>${line.via ?? ""}>${line.goal ?? ""}`}
@@ -1033,6 +1097,7 @@ function LineInspector({ analysis, from, to, onSelect }: { analysis: Analysis; f
             cross={status === "cross"}
             label={goalLines.length && pair.today ? "How it works today" : undefined}
             onRemoved={() => onSelect({ kind: "component", id: from })}
+            {...(today && !removal ? { onPlanRemoval: () => setRemoving(true) } : {})}
           />
         )}
         {goalLines.length > 0 && (
@@ -1088,6 +1153,7 @@ function LineNote({
   cross,
   label,
   onRemoved,
+  onPlanRemoval,
 }: {
   from: string;
   to: string;
@@ -1099,6 +1165,8 @@ function LineNote({
   cross?: boolean;
   label?: string;
   onRemoved(): void;
+  /** For a line that works today: open the dialog that plans its removal as a goal. */
+  onPlanRemoval?(): void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note ?? "");
@@ -1161,6 +1229,11 @@ function LineNote({
             {planned && (
               <button className="button button-quiet button-small button-danger-quiet" disabled={busy} onClick={() => void run(() => window.codemap.disconnectComponents(line), onRemoved)}>
                 Remove connection
+              </button>
+            )}
+            {onPlanRemoval && (
+              <button className="button button-quiet button-small button-danger-quiet" onClick={onPlanRemoval} title="The code makes this connection: plan its removal as a goal">
+                Remove connection…
               </button>
             )}
           </div>

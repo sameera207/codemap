@@ -7,7 +7,9 @@ import { changeGoals } from "./change.js";
 import { editGoal, finishChange, updateComponent } from "./edit.js";
 import { changedFiles } from "./files.js";
 import { goalMerges } from "./connect.js";
-import type { Finding } from "./types.js";
+import { isAncestor } from "./ownership.js";
+import type { Analysis } from "./analyze.js";
+import type { Component, Finding } from "./types.js";
 
 export interface MarkBuiltOptions {
   /** Mark it built even if its files have check errors (it still has to own files, for a planned component). */
@@ -53,15 +55,56 @@ export interface MarkBuiltResult {
   removed: string[];
   /** A goal's planned lines that merged into lines that already worked. */
   merged: MergedLine[];
+  /** The lines the goal removed (`remove: <goal>`), now that the code no longer uses them. */
+  removedLines: { to: string; via?: string }[];
 }
+
+/** A reference the code still makes along a line its goal removes: `file:line → file`. */
+export interface RemainingRef {
+  to: string;
+  via?: string;
+  from: string;
+  line: number;
+  target: string;
+}
+
 
 export class NotBuiltError extends Error {
   constructor(
     message: string,
     readonly findings: Finding[] = [],
+    /** For a goal that removes lines: where the code still uses them. */
+    readonly refs: RemainingRef[] = [],
   ) {
     super(message);
   }
+}
+
+/** `a` is `b` or nested inside it. */
+const within = (a: string, b: string) => a === b || isAncestor(b, a);
+
+/**
+ * Where the code still uses the lines goal `goal` of `component` removes (`remove: <goal>`), from an analysis. Where
+ * another line that stays joins the same two components, the references can't be told apart, so none are counted.
+ */
+export function removalRefs(component: Pick<Component, "id" | "lines">, goal: string, analysis: Pick<Analysis, "observed">): RemainingRef[] {
+  return component.lines
+    .filter((l) => l.remove === goal && !component.lines.some((o) => o !== l && o.to === l.to && !o.remove && !o.goal))
+    .flatMap((l) =>
+      analysis.observed
+        .filter((o) => within(o.from, component.id) && within(o.to, l.to))
+        .flatMap((o) => o.refs.map((r) => ({ to: l.to, ...(l.via ? { via: l.via } : {}), from: r.from, line: r.line, target: r.to }))),
+    );
+}
+
+/** Why `ref` can't be marked built while `refs` remain: the components still used, and where. */
+export function stillUsedMessage(ref: string, refs: RemainingRef[]): string {
+  const shown = refs.slice(0, 20).map((r) => `${r.from}:${r.line} → ${r.target}`);
+  return (
+    `${ref} isn't marked built: the code still uses ${[...new Set(refs.map((r) => r.to))].join(", ")}, which the goal removes (${refs.length} reference${refs.length === 1 ? "" : "s"}):\n  ` +
+    shown.join("\n  ") +
+    (refs.length > shown.length ? `\n  … and ${refs.length - shown.length} more` : "")
+  );
 }
 
 /**
@@ -97,6 +140,13 @@ export async function markBuilt(root: string, ref: string, opts: MarkBuiltOption
       throw new NotBuiltError(`${id} owns no files yet (covers: ${component.covers.length ? component.covers.join(", ") : "none"}): build it first`);
     }
     change = component.change;
+  }
+
+  // Lines the goal removes go only once the code stops using them.
+  const removing = goalId ? component.lines.filter((l) => l.remove === goalId) : [];
+  if (removing.length && !opts.force) {
+    const refs = removalRefs(component, goalId!, await analyze(root));
+    if (refs.length) throw new NotBuiltError(stillUsedMessage(ref, refs) + "\nRemove them; to delete the line anyway (checks will then flag them), pass --force.", [], refs);
   }
 
   if (!opts.force && files.length) {
@@ -135,5 +185,5 @@ export async function markBuilt(root: string, ref: string, opts: MarkBuiltOption
       changeDone = true;
     }
   }
-  return { ref: goalId ? `${id}#${goalId}` : id, kind: goalId ? "goal" : "component", ...(change ? { change } : {}), changeDone, files: [...new Set(written)].filter((f) => !removed.includes(f)), removed, merged: merges.map((m) => ({ to: m.to, ...(m.via ? { via: m.via } : {}), ...(m.note ? { note: m.note } : {}), folded: opts.notes === "fold" && !!m.note })) };
+  return { ref: goalId ? `${id}#${goalId}` : id, kind: goalId ? "goal" : "component", ...(change ? { change } : {}), changeDone, files: [...new Set(written)].filter((f) => !removed.includes(f)), removed, merged: merges.map((m) => ({ to: m.to, ...(m.via ? { via: m.via } : {}), ...(m.note ? { note: m.note } : {}), folded: opts.notes === "fold" && !!m.note })), removedLines: removing.map((l) => ({ to: l.to, ...(l.via ? { via: l.via } : {}) })) };
 }

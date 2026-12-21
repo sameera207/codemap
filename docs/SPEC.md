@@ -246,10 +246,23 @@ within the component), a `text` saying what to build, and optionally the `change
   chooses whether its note is folded into that line's note: in the editor when marking it built, and from
   the CLI with `codemap mark-built <component>#<goal> --fold-notes` or `--keep-notes` (it stops and asks
   when neither is given and the goal line has a note).
+- **Goals that remove a line.** A line that works today is removed by a goal, since the code makes it: the
+  line is marked `remove: <goal>` with an open goal of the component it starts from
+  (`{ to: payments, via: ChargeCustomer, remove: queue-charges }`). It stays, and stays checked, while the
+  goal is open; the goal's text says what changes and what takes the line's place. When the goal is built
+  the line is deleted: `codemap mark-built` (and the editor) refuse while the code still references the other
+  end, listing each reference (`--force` deletes the line anyway, and checks then flag what's left). When the
+  goal is dropped, the line stays as it is. A `remove` naming a goal its component doesn't have is an error;
+  `remove` on a goal line is an error too (delete a planned line instead). In the editor, **Remove
+  connection…** on a line that works opens a dialog showing how it works today (its note, and every
+  reference in the code behind it) and asks for the goal: a new one, whose text starts from the line's
+  note and has to be rewritten as the change, or an open one. The canvas draws the line faded and broken up
+  with a red `− goal` chip; its inspector names the goal and offers **Keep this connection**, which takes
+  the mark off. Mermaid draws it with a cross (`--x`).
 - **Now / Planned.** A switch on the canvas picks what it draws. Planned (the default) is the map as above.
   Now is how the system works today: no planned components, no lines planned for open goals or to planned
   components, no goal chips. A goal's line whose code already makes the call stays, drawn as a line that
-  works. The inspector still shows goals in either. The choice is kept between sessions; dragging a new
+  works, and a line a goal removes is drawn as it works today. The inspector still shows goals in either. The choice is kept between sessions; dragging a new
   connection switches to Planned.
 
 ### 5.1.4 Changes

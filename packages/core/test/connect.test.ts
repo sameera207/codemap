@@ -1,13 +1,13 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { componentBrief, fileBrief, loadBriefInput } from "../src/brief.js";
 import { loadMap } from "../src/map.js";
-import { checkConnect, connectComponents, disconnectComponents, isPlannedLine, setLineNote } from "../src/connect.js";
+import { checkConnect, connectComponents, disconnectComponents, isPlannedLine, keepLine, planRemoval, setLineNote } from "../src/connect.js";
 import { createComponent, editGoal } from "../src/edit.js";
-import { markBuilt, NotesChoiceError } from "../src/built.js";
+import { markBuilt, NotBuiltError, NotesChoiceError } from "../src/built.js";
 import { loadConfig } from "../src/config.js";
 import { analyze } from "../src/analyze.js";
 
@@ -116,5 +116,68 @@ describe("planned connections", () => {
       expect(r.merged[0].folded).toBe(false);
       expect(map().lines.filter((l) => l.from === "orders" && l.to === "payments")).toEqual([{ from: "orders", to: "payments", via: "ChargeCustomer", note: "Charges the card" }]);
     });
+  });
+});
+
+describe("a goal that removes a line that works today", () => {
+  const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+  const withAdapter = () => {
+    const config = join(root, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+  };
+  const line = { from: "orders", to: "payments", via: "ChargeCustomer" };
+
+  it("marks the line with a new goal, and keeps it until the goal is built", () => {
+    const r = planRemoval(root, line, { add: { text: "Charge through the checkout queue instead of calling Payments" } });
+    expect(r.goal).toBe("charge-through-checkout-queue");
+    const text = read("docs/arch/orders/orders.md");
+    expect(text).toContain(`  - { to: payments, via: ChargeCustomer, remove: ${r.goal} }`);
+    expect(text).toContain("orders --x|ChargeCustomer| payments");
+    expect(map().lines.find((l) => l.to === "payments")).toMatchObject({ remove: r.goal });
+    expect(() => planRemoval(root, line, { id: r.goal })).toThrow(/already to be removed/);
+    const brief = componentBrief(loadBriefInput(root), `orders`, r.goal);
+    expect(brief).toContain("Connections it removes");
+    expect(brief).toContain("- ✕ **Payments** `payments` via **ChargeCustomer**");
+  });
+
+  it("refuses planned lines and goals that aren't open", () => {
+    connectComponents(root, { from: "orders", to: "billing", note: "Invoice" });
+    expect(() => planRemoval(root, { from: "orders", to: "billing" }, { add: { text: "x" } })).toThrow(/remove the connection instead/);
+    expect(() => planRemoval(root, line, { id: "nope" })).toThrow(/no open goal nope/);
+  });
+
+  it("keeps the line when the removal is cancelled or the goal is dropped", () => {
+    const { goal } = planRemoval(root, line, { add: { text: "Drop the direct call", id: "drop-call" } });
+    keepLine(root, line);
+    expect(map().lines.find((l) => l.to === "payments")!.remove).toBeUndefined();
+    expect(map().components.find((b) => b.id === "orders")!.goals?.map((g) => g.id)).toEqual([goal]);
+    planRemoval(root, line, { id: goal });
+    editGoal(root, "orders", { remove: goal, lines: "drop" });
+    expect(map().lines.find((l) => l.to === "payments")).toEqual({ from: "orders", to: "payments", via: "ChargeCustomer" });
+  });
+
+  it("is marked built only once the code no longer uses the line, which then goes", async () => {
+    withAdapter();
+    const { goal } = planRemoval(root, line, { add: { text: "Drop the direct call", id: "drop-call" } });
+    const err = await markBuilt(root, `orders#${goal}`).catch((e: NotBuiltError) => e);
+    expect(err).toBeInstanceOf(NotBuiltError);
+    expect((err as NotBuiltError).message).toMatch(/still uses payments/);
+    expect((err as NotBuiltError).refs.map((r) => `${r.from}:${r.line}`)).toContain("src/orders/checkout.ts:1");
+    const file = join(root, "src/orders/checkout.ts");
+    writeFileSync(file, readFileSync(file, "utf8").replace(/^import \{ charge \}.*\n/m, "").replace("await charge(customerId, amountCents)", "{ customerId, amountCents }"));
+    // Past the line check now: only the fixture's own check errors in Orders hold it.
+    await expect(markBuilt(root, `orders#${goal}`)).rejects.toThrow(/check errors in its files/);
+    const r = await markBuilt(root, `orders#${goal}`, { force: true });
+    expect(r.removedLines).toEqual([{ to: "payments", via: "ChargeCustomer" }]);
+    expect(map().lines.some((l) => l.from === "orders" && l.to === "payments")).toBe(false);
+    expect(map().components.find((b) => b.id === "orders")!.goals).toBeUndefined();
+  });
+
+  it("flags a `remove` that names no open goal", () => {
+    const file = join(root, "docs/arch/orders/orders.md");
+    writeFileSync(file, readFileSync(file, "utf8").replace("via: ChargeCustomer }", "via: ChargeCustomer, remove: gone }"));
+    const { map: m, findings } = loadMap(root, "docs/arch");
+    expect(findings.some((f) => /removed by goal gone/.test(f.message))).toBe(true);
+    expect(m.lines.find((l) => l.to === "payments")!.remove).toBeUndefined();
   });
 });

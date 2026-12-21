@@ -245,13 +245,20 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
   const out: string[] = [];
   /** Lines to or from another, planned component: part of that component's plan, not in the code yet. */
   const plannedTag = (l: Line) =>
-    l.goal && isPlannedLine(map, l)
+    l.remove
+      ? ` (to be removed by goal \`${l.from}#${l.remove}\`)`
+      : l.goal && isPlannedLine(map, l)
       ? ` (planned for goal \`${l.from}#${l.goal}\`)`
       : !planned && isPlannedLine(map, l)
         ? " (planned)"
         : isCrossCodebaseLine(map, l)
           ? " (across codebases: not visible to checks here)"
           : "";
+  /** The lines a goal removes, as brief bullets. */
+  const removals = (goalId: string) =>
+    component.lines
+      .filter((l) => l.remove === goalId)
+      .map((l) => `- ✕ **${byId.get(l.to)?.label ?? l.to}** \`${l.to}\`${l.via ? ` via **${l.via}**` : ""}${l.note ? ` (today: ${l.note})` : ""}`);
   /** A goal's planned lines, as brief bullets. */
   const goalLines = (goalId: string) =>
     component.lines
@@ -278,6 +285,13 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
     out.push("", `## Goal to build: \`${id}#${focus.id}\``, "", focus.text);
     const connections = goalLines(focus.id);
     if (connections.length) out.push("", "Connections planned for it (approved: build each as its note says):", ...connections);
+    const gone = removals(focus.id);
+    if (gone.length)
+      out.push(
+        "",
+        "Connections it removes (approved: once it's built, this component's code references none of them, nested components' code included; the goal says what takes their place):",
+        ...gone,
+      );
   }
   if (component.goal) out.push("", planned ? "## Goal" : "## Original goal", "", component.goal);
   const otherGoals = (component.goals ?? []).filter((g) => g !== focus);
@@ -285,8 +299,9 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
     out.push("", focus ? "## Other open goals" : "## Open goals", "", "Agreed changes to this component, not built yet:");
     for (const g of otherGoals) {
       const n = component.lines.filter((l) => l.goal === g.id).length;
+      const r = component.lines.filter((l) => l.remove === g.id).length;
       out.push(
-        `- \`${g.id}\`: ${g.text.split("\n").join("\n  ")}${n ? ` (${n} planned connection${n === 1 ? "" : "s"})` : ""}${g.change ? ` (part of change \`${g.change}\`)` : ""}`,
+        `- \`${g.id}\`: ${g.text.split("\n").join("\n  ")}${n ? ` (${n} planned connection${n === 1 ? "" : "s"})` : ""}${r ? ` (removes ${r} connection${r === 1 ? "" : "s"})` : ""}${g.change ? ` (part of change \`${g.change}\`)` : ""}`,
       );
     }
   }
@@ -384,6 +399,10 @@ export function componentBrief({ map, filesByComponent }: BriefInput, id: string
       `- Build only this goal. Once it's built and adds no check errors, remove \`${focus.id}\` from \`goals:\` in \`${component.file}\` (git keeps the record)` +
         (goalLines(focus.id).length ? ", and remove `goal: " + focus.id + "` from its lines so they become ordinary lines." : "."),
     );
+    if (removals(focus.id).length)
+      out.push(
+        `- Take out every reference to the connections it removes, then delete those lines (\`remove: ${focus.id}\`); \`codemap mark-built ${id}#${focus.id}\` does both checks and deletes them, and lists any reference left.`,
+      );
   } else if (component.goals?.length) {
     out.push(`- Build an open goal only if the user asked (\`/codemap:build ${id}#<goal>\`); once it's built, remove it from \`goals:\`.`);
   }
@@ -475,6 +494,8 @@ export interface ChangeLink {
   note?: string;
   /** Part of this change (not in the code yet). */
   planned: boolean;
+  /** Removed by this change: it works today, and the change takes it out. */
+  removed?: boolean;
   /** Where the other component's code lives. */
   covers: string[];
 }
@@ -533,6 +554,8 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
   if (!change) throw new Error(`no change ${id}${map.changes.length ? `. Changes: ${map.changes.map((c) => c.id).join(", ")}` : ""}`);
   const byId = new Map(map.components.map((b) => [b.id, b]));
   const own = new Set(changeLines(map, id));
+  const inChange = new Set(changeGoals(map, id).map((s) => s.ref));
+  const removedHere = (l: Line) => inChange.has(`${l.from}#${l.remove}`);
   const link = (l: Line, other: string): ChangeLink => {
     const target = byId.get(l.to);
     const port = l.via ? (target?.ports.find((p) => p.name === l.via) ?? byId.get(l.from)?.ports.find((p) => p.name === l.via)) : undefined;
@@ -544,6 +567,7 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
       operations: port ? operations(port) : [],
       ...(l.note ? { note: l.note } : {}),
       planned: own.has(l) || isPlannedLine(map, l),
+      ...(l.remove && removedHere(l) ? { removed: true } : {}),
       covers: o?.covers ?? [],
     };
   };
@@ -559,6 +583,7 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
       s.kind === "goal" ? `The goal is built in ${b.label}, inside its covers.` : `${b.label} exists, with its code inside its covers.`,
       // Only the connections this goal makes; the ones into it are the using goal's work.
       ...deps.filter((l) => own.has(l)).map((l) => `${byId.get(l.from)?.label ?? l.from} uses ${byId.get(l.to)?.label ?? l.to}${l.via ? ` through ${l.via}` : ""}${l.note ? `: ${l.note}` : ""}.`),
+      ...(s.kind === "goal" ? b.lines.filter((l) => l.remove === s.goal!.id).map((l) => `${b.label} no longer uses ${byId.get(l.to)?.label ?? l.to}${l.via ? ` through ${l.via}` : ""}, and that line is gone from the map.`) : []),
       "No dependency outside the connections listed (`codemap check` passes where the repo uses Codemap).",
       s.kind === "goal"
         ? `The goal is removed from the map (\`${s.goal!.id}\` from \`goals:\` in \`${b.file}\`, and \`goal: ${s.goal!.id}\` from its lines).`
@@ -594,7 +619,7 @@ export function changeExport({ map, filesByComponent }: BriefInput, id: string):
 }
 
 const linkText = (l: ChangeLink) =>
-  `**${l.label}** \`${l.component}\`${l.via ? ` via **${l.via}**` : ""}${l.planned ? " (new in this change)" : ""}${l.note ? `: ${l.note}` : ""}`;
+  `**${l.label}** \`${l.component}\`${l.via ? ` via **${l.via}**` : ""}${l.planned ? " (new in this change)" : l.removed ? " (removed by this change)" : ""}${l.note ? `: ${l.note}` : ""}`;
 
 /** A change as markdown: the design, its diagram, then each goal with everything needed to build it. */
 export function changeBrief(input: BriefInput, id: string): string {

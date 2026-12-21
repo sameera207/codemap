@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit } from "@codemap/core";
+import type { Analysis, ComponentKind, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -179,6 +179,10 @@ export interface CodemapBridge {
   setLineNote(line: LineRef, note: string): Promise<void>;
   /** Remove a planned connection. */
   disconnectComponents(line: LineRef): Promise<void>;
+  /** Plan the removal of a line that works today, for an open goal or a new one; resolves to the goal's ID. */
+  planRemoval(line: LineRef, goal: RemovalGoal): Promise<string>;
+  /** Keep a line whose removal was planned. */
+  keepLine(line: LineRef): Promise<void>;
   /** Why `id` can't be used for a new component, or undefined if it can. */
   checkNewComponentId(id: string): Promise<string | undefined>;
   /** What a component with these covers would own; `componentId` is the component being edited or created. */

@@ -76,7 +76,7 @@ Commands:
     done <id>          delete a change once no goals are left
   mark-built <ref>   Mark a planned component (<component>) or an open goal (<component>#<goal>) built,
                      once its files pass checks; closes its change if that was the last goal
-    --force            even if its files have check errors
+    --force            even if its files have check errors, or the code still uses a line the goal removes
     --keep-change      keep the change file when its last goal is built
     --fold-notes       a goal line that merges into a line that already works adds its note to that line's
     --keep-notes       ... or leaves that line's note as it is (one is required when such a line has a note)
@@ -886,6 +886,7 @@ async function markBuiltCommand(args: Args): Promise<number> {
     if (flag(args, "format") === "json") console.log(JSON.stringify(r));
     else {
       console.log(`✔ ${r.ref} marked built${r.kind === "goal" ? " (goal removed; its planned lines stay as ordinary lines)" : ""}`);
+      for (const l of r.removedLines) console.log(`  ${r.ref.split("#")[0]} → ${l.to}${l.via ? ` via ${l.via}` : ""} removed: the code no longer uses it`);
       for (const m of r.merged) console.log(`  ${r.ref.split("#")[0]} → ${m.to}${m.via ? ` via ${m.via}` : ""} already worked: merged into it${m.note ? (m.folded ? ", note folded in" : ", its note unchanged") : ""}`);
       if (r.changeDone) console.log(`✔ change ${r.change} had no goals left: removed`);
       else if (r.change) console.log(`  change ${r.change} still has goals to build`);

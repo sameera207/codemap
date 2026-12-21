@@ -106,6 +106,8 @@ export interface LineEdgeData extends Record<string, unknown> {
   lines?: string[];
   /** Open goals planned on this line beside the one it draws: shown as a chip (`+1 goal`). */
   goals?: { goal: string; note?: string }[];
+  /** The open goal on `from` that removes this line (it works today): shown as a chip (`− goal`). */
+  removal?: string;
   /** Dimmed while something else is in focus (set by the canvas, for the chip). */
   dimmed?: boolean;
 }
@@ -214,7 +216,8 @@ export function nowAnalysis(a: Analysis): Analysis {
   // Lines that work today first, so one keeps its own note over a goal's line beside it.
   for (const l of [...a.map.lines].sort((x, y) => Number(isPlanned(all, x)) - Number(isPlanned(all, y)))) {
     if (gone(l.from) || gone(l.to)) continue;
-    const today = !isPlanned(all, l) ? l : a.observed.some((o) => covers(l, o)) ? { ...l, goal: undefined } : undefined;
+    // A line a goal removes still works today: drawn plain.
+    const today = !isPlanned(all, l) ? { ...l, remove: undefined } : a.observed.some((o) => covers(l, o)) ? { ...l, goal: undefined } : undefined;
     if (!today || seen.has(lineKey(today))) continue;
     seen.add(lineKey(today));
     lines.push(today);
@@ -586,10 +589,10 @@ export function lineEdges(
       sourceHandle: handle(source, l.from, l.via, "source"),
       targetHandle: handle(target, l.to, l.via, "target"),
       label,
-      className: `line line-${status}${typeOnly ? " line-types" : ""}`,
+      className: `line line-${status}${typeOnly ? " line-types" : ""}${l.remove ? " line-removing" : ""}`,
       style: { strokeWidth: status === "present" && !typeOnly ? width(n) : 1.5 },
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel, ...(goals.length ? { goals } : {}) },
+      data: { from: l.from, to: l.to, via: l.via, note: l.note, status, count: n, observed: behind, typeOnly, label, focusLabel, ...(goals.length ? { goals } : {}), ...(l.remove ? { removal: l.remove } : {}) },
     });
   }
 

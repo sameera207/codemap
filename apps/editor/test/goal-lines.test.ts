@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { analyze, connectComponents, editGoal, readLayout, type Analysis } from "@codemap/core";
+import { analyze, connectComponents, editGoal, planRemoval, readLayout, type Analysis } from "@codemap/core";
 import { buildGraph, goalMerges, nowAnalysis, pairLines } from "../src/renderer/graph.js";
 import type { EditorState } from "../src/shared/state.js";
 
@@ -54,5 +54,37 @@ describe("goals on a line that already works", () => {
     expect(edges[0].data!.goals).toBeUndefined();
     // The goal itself stays on its component, for the inspector.
     expect(now.map.components.find((b) => b.id === "orders")!.goals?.map((g) => g.id)).toContain("refunds");
+  });
+});
+
+// A goal that removes a line that works today: the same edge, marked, with a `− goal` chip; Now draws it plain.
+describe("a goal that removes a line", () => {
+  let root: string;
+  let a: Analysis;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-removal-"));
+    cpSync(fixture, root, { recursive: true });
+    const config = join(root, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    planRemoval(root, { from: "orders", to: "payments", via: "ChargeCustomer" }, { add: { text: "Charge through a queue", id: "queue-charges" } });
+    a = await analyze(root);
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const edge = (analysis: Analysis) => {
+    const state = { root, analysis, layout: readLayout(root), coverStats: {}, ranAt: 0, running: false } as unknown as EditorState;
+    return buildGraph(state, { showLibraryUse: false }, { level: 3, focus: "codebase:." }).edges.find((e) => e.data!.from === "orders" && e.data!.to === "payments")!;
+  };
+
+  it("draws the line that works today, marked for removal by its goal", () => {
+    const e = edge(a);
+    expect(e.data!.status).toBe("present");
+    expect(e.data!.removal).toBe("queue-charges");
+    expect(e.className).toContain("line-removing");
+  });
+
+  it("Now draws it as it works today", () => {
+    const e = edge(nowAnalysis(a));
+    expect(e.data!.removal).toBeUndefined();
+    expect(e.className).not.toContain("line-removing");
   });
 });

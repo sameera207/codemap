@@ -47,7 +47,8 @@ function node(component: Component): string {
 function edge(line: Line, planned: boolean): string {
   const text = line.via ?? line.note;
   const label = text ? `|${/^[\w .-]+$/.test(text) ? text : quote(text)}|` : "";
-  return `${nodeId(line.from)} ${planned ? "-.->" : "-->"}${label} ${nodeId(line.to)}`;
+  // A line an open goal removes ends in a cross: it works today, and goes once the goal is built.
+  return `${nodeId(line.from)} ${planned ? "-.->" : line.remove ? "--x" : "-->"}${label} ${nodeId(line.to)}`;
 }
 
 interface View {

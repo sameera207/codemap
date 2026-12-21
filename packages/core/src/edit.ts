@@ -418,6 +418,10 @@ export function applyGoalEdit(text: string, edit: GoalEdit): { text: string; id:
     seq.items.splice(i, 1);
     const lines = doc.get("lines", true);
     if (isSeq(lines)) {
+      // Lines the goal removes: built (`keep`, as `markBuilt` passes it), they go; otherwise they stay as they are.
+      const removing = (item: unknown) => isMap(item) && item.get("remove") === id;
+      if (edit.lines === "keep") lines.items = lines.items.filter((item) => !removing(item));
+      else for (const item of lines.items) if (removing(item)) (item as YAMLMap).delete("remove");
       const planned = (item: unknown) => isMap(item) && item.get("goal") === id;
       if (edit.lines === "drop") lines.items = lines.items.filter((item) => !planned(item));
       else {

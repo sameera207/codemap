@@ -527,11 +527,17 @@ button.chip {
   padding: 0 5px;
   margin-right: 4px;
 }
-/* Open goals planned on a line that already works (or beside another planned line). */
-.goal-chip {
+/* The chips on a line: open goals planned on it, and a goal that removes it. */
+.line-chips {
   position: absolute;
   /* Above lit edges, which React Flow raises to the boxes' level; small and off the handles. */
   z-index: 3000;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+/* Open goals planned on a line that already works (or beside another planned line). */
+.goal-chip {
   pointer-events: all;
   background: var(--line-planned);
   color: #fff;
@@ -550,6 +556,26 @@ button.chip {
 }
 .goal-chip.dimmed {
   opacity: 0.35;
+}
+/* A goal removes the line: it still works today, so it keeps its weight, faded and broken up, with a red chip. */
+.removal-chip,
+.swatch-removal-chip {
+  background: var(--error);
+}
+.react-flow__edge.line-removing .react-flow__edge-path {
+  stroke-dasharray: 10 5;
+  opacity: 0.55;
+}
+.hint-removal {
+  border-left: 3px solid var(--error);
+  padding-left: 10px;
+}
+.goal-removals .link {
+  color: var(--error);
+}
+.removal-refs {
+  max-height: 180px;
+  overflow: auto;
 }
 .swatch-violation {
   border-top: 2px dashed var(--error);

@@ -104,12 +104,17 @@ function parseLines(v: unknown, from: string, file: string, findings: Finding[])
   for (const l of v) {
     if (typeof l === "string") lines.push({ from, to: l });
     else if (typeof l === "object" && l !== null && typeof (l as { to?: unknown }).to === "string") {
-      const { to, via, note, goal } = l as { to: string; via?: unknown; note?: unknown; goal?: unknown };
+      const { to, via, note, goal, remove } = l as { to: string; via?: unknown; note?: unknown; goal?: unknown; remove?: unknown };
       const line: Line = { from, to };
       if (via !== undefined) line.via = String(via);
       if (goal !== undefined && goal !== null) {
         if (typeof goal === "string" && GOAL_ID.test(goal)) line.goal = goal;
         else findings.push({ check: "parse", severity: "error", file, component: from, message: `line to ${to}: \`goal\` must be the ID of one of ${from}'s open goals` });
+      }
+      if (remove !== undefined && remove !== null) {
+        if (typeof remove !== "string" || !GOAL_ID.test(remove)) findings.push({ check: "parse", severity: "error", file, component: from, message: `line to ${to}: \`remove\` must be the ID of one of ${from}'s open goals` });
+        else if (line.goal) findings.push({ check: "parse", severity: "error", file, component: from, message: `line to ${to}: a line planned for goal ${line.goal} isn't built yet, so there's nothing to remove: delete the line instead of marking it \`remove\`` });
+        else line.remove = remove;
       }
       if (note !== undefined && note !== null) {
         if (typeof note === "string") {
@@ -248,6 +253,17 @@ function parseGoals(raw: unknown, id: string, file: string, findings: Finding[])
 /** A line planned for a goal needs that goal open on the component it starts from; otherwise it's an ordinary line. */
 function goalLines(lines: Line[], goals: Goal[], id: string, file: string, findings: Finding[]): Line[] {
   return lines.map((l) => {
+    if (l.remove && !goals.some((g) => g.id === l.remove)) {
+      findings.push({
+        check: "map",
+        severity: "error",
+        file,
+        component: id,
+        message: `line to ${l.to} is to be removed by goal ${l.remove}, but ${id} has no open goal ${l.remove}. Delete the line if the code no longer uses ${l.to}, or remove \`remove:\` to keep it`,
+      });
+      const { remove: _, ...rest } = l;
+      l = rest;
+    }
     if (!l.goal || goals.some((g) => g.id === l.goal)) return l;
     findings.push({
       check: "map",

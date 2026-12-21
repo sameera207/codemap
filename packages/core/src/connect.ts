@@ -12,6 +12,7 @@ import { isAncestor } from "./ownership.js";
 import { parentLine } from "./nesting.js";
 import { isExternalComponent } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
+import { editGoal } from "./edit.js";
 import type { CodeMap } from "./types.js";
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -217,3 +218,53 @@ export function disconnectComponents(root: string, line: LineRef): string[] {
   );
 }
 
+
+/** The goal a removal is planned for: an open goal of the line's `from`, or a new one added to it. */
+export type RemovalGoal = { id: string } | { add: { text: string; id?: string; change?: string } };
+
+/**
+ * Plan the removal of a line that works today: mark it `remove: <goal>` with an open goal of `from` (adding the
+ * goal first when it's new). The line stays, and stays checked, until the goal is built: `markBuilt` deletes it once
+ * the code no longer references `to`. Planned lines and lines to another codebase are removed directly instead
+ * (`disconnectComponents`). Resolves to the goal's ID and the files written.
+ */
+export function planRemoval(root: string, line: LineRef, goal: RemovalGoal): { goal: string; files: string[] } {
+  const map = loaded(root);
+  const existing = map.lines.find((l) => sameLine(l, line));
+  if (!existing || line.goal) throw new Error(`no line ${describe(line)} that works today`);
+  if (isDrawnLine(map, existing)) throw new Error("this line isn't in the code yet (or is to another codebase): remove the connection instead of planning its removal");
+  if (existing.remove) throw new Error(`${describe(line)} is already to be removed by goal ${line.from}#${existing.remove}`);
+  let id: string;
+  const files: string[] = [];
+  if ("add" in goal) {
+    const added = editGoal(root, line.from, { add: goal.add });
+    id = added.id;
+    files.push(...added.files);
+  } else {
+    if (!hasGoal(map, line.from, goal.id)) throw new Error(`${line.from} has no open goal ${goal.id}`);
+    id = goal.id;
+  }
+  files.push(...writeComponent(root, line.from, (text) => editLines(text, (lines, doc) => setRemove(lines, doc, line, id))));
+  return { goal: id, files: [...new Set(files)] };
+}
+
+/** Keep a line whose removal was planned: take its `remove:` off. Its goal stays open. */
+export function keepLine(root: string, line: LineRef): string[] {
+  const existing = loaded(root).lines.find((l) => sameLine(l, line));
+  if (!existing?.remove) throw new Error(`${describe(line)} isn't planned to be removed`);
+  return writeComponent(root, line.from, (text) => editLines(text, (lines, doc) => setRemove(lines, doc, line, undefined)));
+}
+
+function setRemove(lines: YAMLSeq, doc: Document, line: LineRef, goal: string | undefined) {
+  const i = findItem(lines, line.to, line.via);
+  if (i < 0) throw new Error(`no line to ${line.to} in ${line.from}`);
+  let item = lines.items[i];
+  if (isScalar(item)) {
+    if (!goal) return;
+    item = doc.createNode({ to: line.to }) as YAMLMap;
+    if (lines.flow) (item as YAMLMap).flow = true;
+    lines.items[i] = item;
+  }
+  if (goal) (item as YAMLMap).set("remove", goal);
+  else (item as YAMLMap).delete("remove");
+}

@@ -147,6 +147,9 @@ function Legend({ show, onShow, showLibraryUse, onToggleLibraryUse }: { show: Sh
           <span>
             <i className="swatch-goal-chip">+1</i> goal planned
           </span>
+          <span>
+            <i className="swatch-goal-chip swatch-removal-chip">−</i> goal removes it
+          </span>
         </>
       )}
       <span>

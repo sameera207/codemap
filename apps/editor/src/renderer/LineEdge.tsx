@@ -6,13 +6,14 @@ import type { LineEdgeData } from "./graph";
 export const PickLine = createContext<(from: string, to: string) => void>(() => {});
 
 /**
- * A declared line: drawn as a smooth-step edge, plus a chip (`+1 goal`) when open goals plan more work on a line
- * that already works (or on one already planned for another goal).
+ * A declared line: drawn as a smooth-step edge, plus chips for the goals on it: `+1 goal` when open goals plan more
+ * work on a line that already works (or on one already planned for another goal), `− goal` when a goal removes it.
  */
 export function LineEdge(props: EdgeProps<Edge<LineEdgeData>>) {
   const pick = useContext(PickLine);
   const goals = props.data?.goals ?? [];
-  if (!goals.length) return <SmoothStepEdge {...props} />;
+  const removal = props.data?.removal;
+  if (!goals.length && !removal) return <SmoothStepEdge {...props} />;
   const options = (props as { pathOptions?: { borderRadius?: number; offset?: number } }).pathOptions;
   const [, labelX, labelY] = getSmoothStepPath({ ...props, borderRadius: options?.borderRadius, offset: options?.offset });
   const n = goals.length;
@@ -21,15 +22,28 @@ export function LineEdge(props: EdgeProps<Edge<LineEdgeData>>) {
     <>
       <SmoothStepEdge {...props} />
       <EdgeLabelRenderer>
-        <button
-          className={`goal-chip nodrag nopan${data.dimmed ? " dimmed" : ""}`}
-          style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + (props.label ? 18 : 0)}px)` }}
-          title={goals.map((g) => `${data.from}#${g.goal}${g.note ? `: ${g.note}` : ""}`).join("\n")}
-          aria-label={`${n} planned goal${n === 1 ? "" : "s"} on ${data.from} → ${data.to}`}
-          onClick={() => pick(data.from, data.to)}
-        >
-          +{n} {n === 1 ? "goal" : "goals"}
-        </button>
+        <div className="line-chips" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + (props.label ? 18 : 0)}px)` }}>
+          {removal && (
+            <button
+              className={`goal-chip removal-chip nodrag nopan${data.dimmed ? " dimmed" : ""}`}
+              title={`${data.from}#${removal} removes this connection: it goes once the goal is built`}
+              aria-label={`Goal ${data.from}#${removal} removes ${data.from} → ${data.to}`}
+              onClick={() => pick(data.from, data.to)}
+            >
+              − goal
+            </button>
+          )}
+          {n > 0 && (
+            <button
+              className={`goal-chip nodrag nopan${data.dimmed ? " dimmed" : ""}`}
+              title={goals.map((g) => `${data.from}#${g.goal}${g.note ? `: ${g.note}` : ""}`).join("\n")}
+              aria-label={`${n} planned goal${n === 1 ? "" : "s"} on ${data.from} → ${data.to}`}
+              onClick={() => pick(data.from, data.to)}
+            >
+              +{n} {n === 1 ? "goal" : "goals"}
+            </button>
+          )}
+        </div>
       </EdgeLabelRenderer>
     </>
   );
