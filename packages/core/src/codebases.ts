@@ -29,7 +29,7 @@ export function normalizeRepoUrl(url: string): string {
 const remotes = new Map<string, string[]>();
 
 /** This repo's git remote URLs, normalized (cached per root). */
-function repoRemotes(root: string): string[] {
+export function repoRemotes(root: string): string[] {
   let urls = remotes.get(root);
   if (!urls) {
     try {
