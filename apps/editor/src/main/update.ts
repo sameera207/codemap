@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, dialog, type BrowserWindow } from "electron";
+import { otherInstalledEditor } from "./installedApp.js";
 
 const HOME = process.env.CODEMAP_HOME ?? join(homedir(), ".codemap");
 const UPDATER = join(HOME, "update.mjs");
@@ -55,7 +56,9 @@ async function offerRestart(win: BrowserWindow | undefined): Promise<void> {
   };
   const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
   if (response === 0) {
-    app.relaunch();
+    // The updater replaces the editor in ~/.codemap; a copy run from elsewhere is still the old one, so open that.
+    const execPath = otherInstalledEditor(HOME, process.execPath);
+    app.relaunch(execPath ? { execPath } : undefined);
     app.quit();
   }
 }
