@@ -1,6 +1,6 @@
 {
   "name": "@codemap/plugin",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Claude Code plugin: the architecture skill, check hooks and /codemap commands.",
   "type": "module",
   "private": true,
