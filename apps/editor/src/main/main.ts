@@ -23,6 +23,8 @@ import {
   moveComponent,
   planDeleteComponent,
   findRepoRoot,
+  hasStateDir,
+  isCodemapHome,
   previewCovers,
   toCover,
   updateComponent,
@@ -458,7 +460,7 @@ const recentFile = () => join(app.getPath("userData"), "recent-maps.json");
 function readRecent(): RecentMap[] {
   try {
     const list = JSON.parse(readFileSync(recentFile(), "utf8")) as RecentMap[];
-    return list.filter((m) => existsSync(join(m.root, STATE_DIR)));
+    return list.filter((m) => hasStateDir(m.root));
   } catch {
     return [];
   }
@@ -617,7 +619,11 @@ function openWorkspace(dir: string): boolean {
 /** Add the repo at `folder` to workspace `ws` (its URL from its git remote), setting up a map if it has none. */
 async function addRepoFolder(ws: string, folder: string, mine?: boolean): Promise<string | undefined> {
   const root = findRepoRoot(folder) ?? folder;
-  if (!existsSync(join(root, STATE_DIR))) {
+  if (isCodemapHome(join(root, STATE_DIR))) {
+    dialog.showErrorBox("That's your home folder", "Codemap itself is installed there. Choose the repo's own folder.");
+    return undefined;
+  }
+  if (!hasStateDir(root)) {
     const ok = await dialog.showMessageBox({
       type: "question",
       message: `${basename(root)} has no Codemap map yet`,
@@ -1044,7 +1050,7 @@ ipcMain.handle("codemap:add-workspace-repo", async (_e, spec: WorkspaceRepoSpec,
   saveWorkspaceRepo(currentWorkspace(), spec);
   if (opts.setUpMap && spec.path && spec.repo !== "not-yet") {
     const root = findRepoRoot(spec.path) ?? spec.path;
-    if (existsSync(root) && !existsSync(join(root, STATE_DIR))) initMap(root);
+    if (existsSync(root) && !hasStateDir(root)) initMap(root);
   }
   await refresh();
 });

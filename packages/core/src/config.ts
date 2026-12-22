@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { isCodemapHome } from "./home.js";
 import { OPTIONAL_CHECKS, type Config, type AdapterRef, type OptionalCheck } from "./types.js";
 
 export const STATE_DIR = ".codemap";
@@ -22,11 +23,17 @@ export const EDITOR_DESCRIBE_FILE = `${STATE_DIR}/pending/describe.json`;
 /** Written by the editor when a describe proposal is written or dismissed (`{ component, outcome, groups?, lines? }`). Gitignored. */
 export const EDITOR_DESCRIBED_FILE = `${STATE_DIR}/pending/described.json`;
 
+/** Whether `dir` holds a repo's `.codemap/`. Your home folder doesn't: its `~/.codemap` is Codemap's own install. */
+export function hasStateDir(dir: string): boolean {
+  const state = join(dir, STATE_DIR);
+  return existsSync(state) && !isCodemapHome(state);
+}
+
 /** Walk up from `start` to the directory holding `.codemap/` (that's how Codemap finds a repo). */
 export function findRepoRoot(start: string = process.cwd()): string | undefined {
   let dir = resolve(start);
   for (;;) {
-    if (existsSync(join(dir, STATE_DIR))) return dir;
+    if (hasStateDir(dir)) return dir;
     const up = dirname(dir);
     if (up === dir) return undefined;
     dir = up;

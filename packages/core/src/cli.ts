@@ -8,7 +8,7 @@ import { changeBrief, changeDoc, changeExport, componentBrief, containerBrief, f
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
 import { createChange, editNote, finishChange, updateChange, writeGrouping, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
-import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, loadConfig, STATE_DIR } from "./config.js";
+import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, hasStateDir, loadConfig, STATE_DIR } from "./config.js";
 import { BaseRefError, changedFiles, toPosix } from "./files.js";
 import { markBuilt, NotBuiltError, NotesChoiceError } from "./built.js";
 import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
@@ -178,7 +178,7 @@ function flag(args: Args, name: string): string | undefined {
 function repoRoot(args: Args): string {
   const explicit = flag(args, "repo");
   const root = explicit ? resolve(explicit) : findRepoRoot();
-  if (!root || !existsSync(join(root, STATE_DIR))) {
+  if (!root || !hasStateDir(root)) {
     console.error(`codemap: not a Codemap repo (no ${STATE_DIR}/ here or above). Run \`codemap init\`.`);
     process.exit(2);
   }

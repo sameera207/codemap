@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isMap, parse as parseYaml, parseDocument, YAMLMap } from "yaml";
 import { normalizeRepoUrl, remoteTarget, repoRemotes } from "./codebases.js";
-import { loadConfig, STATE_DIR } from "./config.js";
+import { hasStateDir, loadConfig, STATE_DIR } from "./config.js";
 import { fetchMap, localVersion, readFetched, remoteVersion } from "./fetch.js";
 import { connectComponents } from "./connect.js";
 import { loadMap } from "./map.js";
@@ -177,7 +177,7 @@ export interface OtherMap {
  */
 export function findOtherMap(root: string, cb: Codebase, opts: { fetch?: boolean } = {}): OtherMap | undefined {
   const load = (dir: string, version: string): OtherMap | undefined => {
-    if (!existsSync(join(dir, STATE_DIR))) return undefined;
+    if (!hasStateDir(dir)) return undefined;
     try {
       return { map: loadMap(dir, loadConfig(dir).mapRoot).map, root: dir, version };
     } catch {
@@ -402,8 +402,8 @@ export function callerFindings(root: string, map: CodeMap): Finding[] {
       if (r.planned) continue;
       let dir = r.path ? expandPath(r.path, ws.dir) : undefined;
       if (dir && resolve(dir) === resolve(root)) continue;
-      if (!dir || !existsSync(join(dir, STATE_DIR))) dir = r.repo ? readFetched(r.repo)?.dir : undefined;
-      if (!dir || seen.has(dir) || !existsSync(join(dir, STATE_DIR))) continue;
+      if (!dir || !hasStateDir(dir)) dir = r.repo ? readFetched(r.repo)?.dir : undefined;
+      if (!dir || seen.has(dir) || !hasStateDir(dir)) continue;
       seen.add(dir);
       let theirs: CodeMap;
       try {

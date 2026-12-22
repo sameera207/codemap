@@ -13,10 +13,13 @@ export function readInput() {
   }
 }
 
+/** The repo at or above `start`. ~/.codemap is Codemap's own install, not a map of the home folder. */
 export function findRoot(start) {
+  const installs = [join(homedir(), ".codemap"), ...(process.env.CODEMAP_HOME ? [resolve(process.env.CODEMAP_HOME)] : [])];
   let dir = resolve(start);
   for (;;) {
-    if (existsSync(join(dir, ".codemap"))) return dir;
+    const state = join(dir, ".codemap");
+    if (existsSync(state) && !installs.includes(state)) return dir;
     const up = dirname(dir);
     if (up === dir) return undefined;
     dir = up;

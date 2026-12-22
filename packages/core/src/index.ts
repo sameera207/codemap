@@ -4,7 +4,7 @@ export { changeDigest, changeGoals, changeLines, designSnapshot, designSummary, 
 export { checkConnect, connectComponents, connectNotice, connectProblem, disconnectComponents, goalMerges, isCrossCodebaseLine, isDrawnLine, isPlannedLine, keepLine, planRemoval, setLineNote, type LineRef, type RemovalGoal } from "./connect.js";
 export { LOCAL_FILE, checkCodebaseId, initMap, isExternalComponent, normalizeRepoUrl, readLocalPaths, remoteTarget, repoRemotes, removeCodebase, saveCodebase, type CodebaseSpec } from "./codebases.js";
 export { loadMap, type LoadedMap } from "./map.js";
-export { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, loadConfig, parseAdapterRef } from "./config.js";
+export { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, STATE_DIR, findRepoRoot, hasStateDir, loadConfig, parseAdapterRef } from "./config.js";
 export { applyGoalEdit, applyNoteEdit, checkChangeId, createChange, editGoal, editNote, finishChange, setChangeRepo, goalIdFor, updateChange, writeGrouping, type GroupingToWrite, type GoalEdit, type NewChange, type NoteEdit } from "./edit.js";
 export { checkMoveComponent, checkNewComponentId, createComponent, deleteComponent, moveComponent, movedId, planDeleteComponent, type DeletePlan, normalizeCovers, previewCovers, toCover, updateComponent, type ComponentUpdate, type CoverPreview, type NewComponent } from "./edit.js";
 export { BaseRefError, changedFiles, listRepoFiles, toPosix } from "./files.js";
@@ -21,7 +21,7 @@ export { codebaseContainerId, containerModel, containerSkeleton, L2_KINDS, level
 export { LAYOUT_FILE, parseLayout, readLayout, readSavedView, remapLayout, saveLayoutPosition, saveLayoutSize, saveView, SIZES_KEY, SYSTEM_VIEW, VIEW_FILE, viewPositions, type Layout, type Position, type SavedView, type Size } from "./layout.js";
 export { editorCommand, MAX_OPEN_FILES, openPlan, type EditorCommand, type OpenPlan, type OpenTarget } from "./codeEditor.js";
 export { VERSION } from "./version.js";
-export { codemapHome } from "./home.js";
+export { codemapHome, isCodemapHome } from "./home.js";
 export { checkoutBranch, fetchMap, localVersion, mapCacheDir, readFetched, remoteVersion, type FetchedMap, type MapVersion } from "./fetch.js";
 export { assembleWorkspace, createWorkspace, fetchWorkspace, linkPlannedRepo, PLANNED_MAP_ROOT, plannedRoot, type LinkResult, expandPath, listWorkspaces, NOT_YET, PLANNED_DIR, readWorkspace, registerWorkspace, registryPath, removeWorkspaceRepo, repoKey, resolveRepo, saveWorkspaceRepo, unregisterWorkspace, workspacesForRepo, WORKSPACE_FILE, type AssembledRepo, type AssembledWorkspace, type RegisteredWorkspace, type RepoStatus, type ResolvedRepo, type Workspace, type WorkspaceRepo, type WorkspaceRepoSpec } from "./workspace.js";
 export { joinWorkspace, type WorkspaceSummary } from "./system.js";

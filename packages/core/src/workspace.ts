@@ -9,7 +9,7 @@ import { isAbsolute, join, posix, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
 import { initMap, normalizeRepoUrl, repoRemotes } from "./codebases.js";
 import { renderMap, writeRendered } from "./render.js";
-import { STATE_DIR, loadConfig } from "./config.js";
+import { hasStateDir, loadConfig } from "./config.js";
 import { fetchMap, localVersion, readFetched, remoteVersion, type MapVersion } from "./fetch.js";
 import { codemapHome } from "./home.js";
 import { loadMap, type LoadedMap } from "./map.js";
@@ -172,7 +172,7 @@ export function resolveRepo(ws: Pick<Workspace, "dir">, repo: WorkspaceRepo, fin
   if (!repo.path) {
     const fetched = repo.repo ? readFetched(repo.repo) : undefined;
     if (!fetched) return { ...base, status: "remote-only" };
-    const hasMap = existsSync(join(fetched.dir, STATE_DIR));
+    const hasMap = hasStateDir(fetched.dir);
     return { ...base, root: fetched.dir, status: hasMap ? "fetched" : "remote-only", version: remoteVersion(fetched) };
   }
   const root = expandPath(repo.path, ws.dir);
@@ -188,7 +188,7 @@ export function resolveRepo(ws: Pick<Workspace, "dir">, repo: WorkspaceRepo, fin
       });
     }
   }
-  return { ...base, root, status: existsSync(join(root, STATE_DIR)) ? "checked-out" : "no-map", version: localVersion(root) };
+  return { ...base, root, status: hasStateDir(root) ? "checked-out" : "no-map", version: localVersion(root) };
 }
 
 export interface AssembledRepo extends ResolvedRepo {
@@ -375,7 +375,7 @@ export function linkPlannedRepo(dir: string, id: string, target: { path: string;
   const from = join(plannedRoot(ws.dir, id), PLANNED_MAP_ROOT);
   const ids = existsSync(from) ? readdirSync(from, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "changes").map((d) => d.name) : [];
 
-  if (existsSync(join(root, STATE_DIR))) {
+  if (hasStateDir(root)) {
     const existing = new Set(loadMap(root, loadConfig(root).mapRoot).map.components.map((c) => c.id.split("/")[0]));
     const clashes = ids.filter((c) => existing.has(c));
     if (clashes.length) throw new Error(`the repo's map already has ${clashes.join(", ")}: rename them in the workspace first`);
@@ -392,7 +392,7 @@ export function linkPlannedRepo(dir: string, id: string, target: { path: string;
     }
   }
   const written: string[] = [];
-  if (!existsSync(join(root, STATE_DIR))) written.push(...initMap(root));
+  if (!hasStateDir(root)) written.push(...initMap(root));
   const mapRoot = loadConfig(root).mapRoot;
   for (const c of ids) {
     cpSync(join(from, c), join(root, mapRoot, c), { recursive: true });

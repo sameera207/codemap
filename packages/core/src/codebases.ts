@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { isMap, isSeq, parse as parseYaml, parseDocument, stringify, YAMLMap, YAMLSeq } from "yaml";
-import { CONFIG_FILE, STATE_DIR, loadConfig } from "./config.js";
+import { CONFIG_FILE, hasStateDir, STATE_DIR, loadConfig } from "./config.js";
+import { isCodemapHome } from "./home.js";
 import { loadMap } from "./map.js";
 import { renderMap, writeRendered } from "./render.js";
 import { splitFrontmatter } from "./markdown.js";
@@ -92,7 +93,7 @@ export function parseCodebases(root: string, raw: unknown, file: string, finding
       id: e.id,
       name: typeof e.name === "string" && e.name.trim() ? e.name.trim() : e.id,
       ...(repo ? { repo } : {}),
-      ...(localPath ? { localPath, resolvedPath, found: existsSync(resolvedPath!), hasMap: existsSync(join(resolvedPath!, STATE_DIR)) } : {}),
+      ...(localPath ? { localPath, resolvedPath, found: existsSync(resolvedPath!), hasMap: hasStateDir(resolvedPath!) } : {}),
       home,
     });
   }
@@ -263,6 +264,7 @@ export function removeCodebase(root: string, id: string, components: Pick<Compon
  * config alone. Returns the files created or rendered, config first.
  */
 export function initMap(root: string): string[] {
+  if (isCodemapHome(join(root, STATE_DIR))) throw new Error(`${root} is your home folder, where Codemap itself is installed: choose the repo's own folder`);
   const written: string[] = [];
   const configPath = join(root, CONFIG_FILE);
   if (!existsSync(configPath)) {

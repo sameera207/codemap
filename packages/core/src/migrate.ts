@@ -7,7 +7,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeF
 import { join, posix, resolve } from "node:path";
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { normalizeRepoUrl, remoteTarget, repoRemotes, saveCodebase } from "./codebases.js";
-import { loadConfig, STATE_DIR } from "./config.js";
+import { hasStateDir, loadConfig } from "./config.js";
 import { loadMap } from "./map.js";
 import { renderMap, writeRendered } from "./render.js";
 import type { CodeMap } from "./types.js";
@@ -77,7 +77,7 @@ export function planMove(root: string, codebase: string): MovePlan {
   const cb = map.codebases.find((c) => c.id === codebase);
   if (!cb || cb.home) throw new Error(`${codebase} isn't another codebase in this map`);
   if (!cb.resolvedPath || !cb.found) throw new Error(`${cb.name} isn't checked out here: set where it is (local path) first`);
-  if (!existsSync(join(cb.resolvedPath, STATE_DIR))) throw new Error(`${cb.name} has no Codemap map yet: set one up in it first`);
+  if (!hasStateDir(cb.resolvedPath)) throw new Error(`${cb.name} has no Codemap map yet: set one up in it first`);
   const tops = labelsOf(map, codebase);
   if (!tops.length) throw new Error(`this map keeps no components for ${codebase}`);
   const moving = (id: string) => tops.some((t) => id === t || id.startsWith(t + "/"));
