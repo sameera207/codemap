@@ -23,7 +23,7 @@ import { buildCanvas, containerFor, type Canvas } from "./canvas";
 import { CodeActionsContext, type CodeActions } from "./CodeActions";
 import { playTransition, type TransitionKind } from "./transition";
 import { EdgePrompts } from "./EdgePrompts";
-import { Inspector } from "./Inspector";
+import { editableHere, Inspector } from "./Inspector";
 import { ConnectDialog, type ConnectSeed } from "./ConnectDialog";
 import { DeleteComponentDialog } from "./DeleteComponentDialog";
 import { NewComponentDialog, type NewComponentSeed } from "./NewComponentDialog";
@@ -362,6 +362,7 @@ function Editor({ state }: { state: EditorState }) {
   // Keyed by view, since a component can be a box in one view and nested in another.
   const dragged = useRef(new Set<string>());
   const shownView = useRef(viewKey(view));
+  const shownPeeked = useRef(peeked);
   // Fit the canvas to a node (or the whole view) once the next view's nodes are in.
   // Fit the next view once it's drawn: on `node`, or the whole view. A transition asks for an instant fit and is
   // told when it's done, so it can measure the box it shrinks into.
@@ -374,6 +375,10 @@ function Editor({ state }: { state: EditorState }) {
   useEffect(() => {
     const changedView = shownView.current !== viewKey(view);
     shownView.current = viewKey(view);
+    // Peeking changes how big boxes are: the ones pushed clear win over this session's drags (which are saved, so
+    // the graph starts from them).
+    if (shownPeeked.current !== peeked) dragged.current.clear();
+    shownPeeked.current = peeked;
     // Reuse existing node objects so React Flow keeps their measured size and handle bounds;
     // replacing them outright drops every edge until the nodes are re-measured. A new view starts fresh.
     setNodes((current) => {
@@ -476,6 +481,13 @@ function Editor({ state }: { state: EditorState }) {
     clearTimeout(reflowTimer.current);
     reflowTimer.current = setTimeout(() => canvas.classList.remove("reflowing"), 260);
   }, []);
+  const glidePeek = useCallback(
+    (id: string) => {
+      reflow();
+      togglePeek(id);
+    },
+    [reflow, togglePeek],
+  );
   /** Set which containers are open; false when nothing changed. Boxes pushed aside win over this session's drags. */
   const changeOpen = useCallback(
     (next: ReadonlySet<string>) => {
@@ -549,23 +561,30 @@ function Editor({ state }: { state: EditorState }) {
   );
 
   /**
-   * Double-click or Enter. On the system canvas: a container opens or closes in place, a component with nested
+   * Enter, or double-click on a container. On the system canvas: a container opens or closes in place, a component with nested
    * components shows them inside it. In a container's own view: drills in. A leaf is selected.
    */
   const drill = useCallback(
     (id: string) => {
       if (view.level === 2) {
         if (containerById(analysis, id)) return toggleOpen(id);
-        if (analysis.map.components.some((c) => c.parent === id) && nodes.some((n) => n.id === id)) {
-          reflow();
-          return togglePeek(id);
-        }
+        if (analysis.map.components.some((c) => c.parent === id) && nodes.some((n) => n.id === id)) return glidePeek(id);
         return select({ kind: "component", id });
       }
       if (canDrill(analysis, id)) navigate({ level: 3, focus: id });
       else select({ kind: "component", id });
     },
-    [analysis, view.level, nodes, navigate, select, toggleOpen, togglePeek, reflow],
+    [analysis, view.level, nodes, navigate, select, toggleOpen, glidePeek],
+  );
+  /** Double-click on a component: edit it in the inspector, showing the inspector if it's hidden. The canvas stays put. */
+  const editComponent = useCallback(
+    (id: string) => {
+      if (!panes.inspector) setPanes({ ...panes, inspector: true });
+      setSelection({ kind: "component", id });
+      // Another repo's component is only edited there: its summary shows instead.
+      if (editableHere(analysis, id)) setEditing(true);
+    },
+    [analysis, panes, setPanes, setSelection],
   );
   // L4: code opens in the user's own editor; a notice (too many files, editor not found) shows as a toast.
   const [toast, setToast] = useState<string>();
@@ -621,13 +640,13 @@ function Editor({ state }: { state: EditorState }) {
       else if (drillable && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(drillable);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
       else if (e.key === "Delete" && component) setDeleting(component);
-      else if (e.key === " " && component && analysis.map.components.some((c) => c.parent === component)) togglePeek(component);
+      else if (e.key === " " && component && analysis.map.components.some((c) => c.parent === component)) glidePeek(component);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, togglePeek, analysis, codeActions, panes, setPanes, view.level, navigate]);
+  }, [selection, creating, deleting, connecting, editing, describing, jumping, editingCodebase, drill, goUp, glidePeek, analysis, codeActions, panes, setPanes, view.level, navigate]);
 
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   // Repo setup lives in Settings → Repos (spec §7).
@@ -730,7 +749,7 @@ function Editor({ state }: { state: EditorState }) {
       />
       <main className="canvas" ref={canvasRef}>
         <SystemActionsContext.Provider value={systemActions}>
-        <PeekContext.Provider value={togglePeek}>
+        <PeekContext.Provider value={glidePeek}>
         <PickLine.Provider value={pickLine}>
         <ResizedContext.Provider value={resized}>
         <ReactFlow
@@ -757,8 +776,12 @@ function Editor({ state }: { state: EditorState }) {
             setNodes(reframe);
             place(n);
           }}
-          // Double-click drills in; on a component with nothing nested, it selects it.
-          onNodeDoubleClick={(_, n) => n.type !== "frame" && drill(n.type === "ghost" ? (n.data as GhostNodeData).target : n.id)}
+          // Double-click edits a component; it opens or closes a container, and goes to what a ghost stands for.
+          onNodeDoubleClick={(_, n) => {
+            if (n.type === "component") editComponent(n.id);
+            else if (n.type === "ghost") drill((n.data as GhostNodeData).target);
+            else if (n.type === "container") drill(n.id);
+          }}
           zoomOnDoubleClick={false}
           onEdgeClick={(_, e) => setSelection({ kind: e.data!.rollup ? "rollup" : "line", from: e.data!.from, to: e.data!.to })}
           onPaneClick={(e) => {

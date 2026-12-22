@@ -2247,9 +2247,10 @@ ul.adapters {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* While containers open or close, boxes glide to their new places and lines wait until they land. */
+/* While containers open or close, boxes glide to their new places and lines wait until they land. Sizes don't
+   animate: React Flow would measure a box half-grown and pin it to just fit its children. */
 .canvas.reflowing .react-flow__node {
-  transition: transform 220ms ease-out, width 220ms ease-out, height 220ms ease-out;
+  transition: transform 220ms ease-out;
 }
 .canvas.reflowing .react-flow__edges,
 .canvas.reflowing .react-flow__edgelabel-renderer {

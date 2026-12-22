@@ -744,8 +744,10 @@ Mockups: three directions on the design canvas
   planned connection (labelled with its port, else its note);
   red dashed = violation (undeclared dependency, with ref count); orange = breaking change pending;
   blue = non-breaking change pending; line thickness = number of references.
-- **Expand in place:** double-click a container to show its components inside it; double-click a component
-  with nested components to show those inside it (§11.5).
+- **Expand in place:** double-click a container to show its components inside it; a component with
+  nested components shows them with its › or Space (§11.5).
+- **Edit a component:** double-click it. The inspector opens on its edit form (and is shown if it was hidden);
+  another repo's component shows its summary, since it's edited in its own repo.
 
 ### 11.3 Contract change review (B)
 - Counts: breaking changes, non-breaking changes, impacted call sites.
@@ -776,7 +778,11 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
   view; ▾, double-click or Enter closes it. Esc goes from a selected component up to its container, then
   closes the container. Neighbouring cards make room and other boxes are pushed aside, keeping their order;
   boxes glide to their new places (220 ms) and lines reappear once they land; reduced motion jumps. A
-  component with nested components shows them inside it the same way (double-click, Enter or Space).
+  component with nested components shows them inside it the same way (its ›, Enter or Space);
+  double-clicking it edits it.
+- **No overlaps:** when a box grows, those in its way move right (if they were beside it) or down (if below),
+  and push on what they'd land on. This is worked out each time from the saved positions and not saved itself,
+  so closing the box puts the others back. Boxes saved on top of each other are drawn apart too.
 - **Going to things:** selecting a component anywhere else (the System tree, a line in the inspector, ⌘K, a
   focus request) opens the container that holds it, and the components it's nested in, then selects it.
   Enter on a component with nothing nested, or ⌘O, opens its code (§11.7).
@@ -784,7 +790,7 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
   0.6), a pill offers **Focus** on it; ⌘↓ on a selected container, or a component with nested ones, does the same.
 - **Focus:** the container inspector's **Focus** shows the container on its own: a band naming it, its
   components inside, neighbours outside as ghosts (§11.6). Esc, Backspace, ⌘↑ or the breadcrumb goes back to
-  the system canvas with that container open and selected. Double-click, Enter or ⌘↓ there drills into a
+  the system canvas with that container open and selected. Enter or ⌘↓ there drills into a
   component with nested components.
 - **Sidebar:** **System** lists codebases, their containers (dashed icon for virtual ones), then components.
   Clicking a container opens it in place; clicking a component goes to it.

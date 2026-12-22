@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyze, createComponent, moveComponent, readLayout, saveLayoutPosition, type Analysis } from "@codemap/core";
 import { buildCanvas, containerFor, OPEN_HEADER, OPEN_PAD } from "../src/renderer/canvas.js";
 import { buildGraph } from "../src/renderer/graph.js";
-import { buildSystemGraph, CARD_H, CARD_W, pushApart } from "../src/renderer/systemGraph.js";
+import { buildSystemGraph, CARD_H, CARD_W } from "../src/renderer/systemGraph.js";
+import { pushApart } from "../src/renderer/pushApart.js";
 import type { EditorState } from "../src/shared/state.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
@@ -30,6 +31,26 @@ describe("pushApart", () => {
   it("leaves everything in place when nothing grew", () => {
     const moved = pushApart([{ id: "a", x: 5, y: 6, w0: 10, h0: 10, w: 10, h: 10 }]);
     expect(moved.get("a")).toEqual({ x: 5, y: 6 });
+  });
+
+  it("clears the boxes a pushed box would land on, and moves nothing the second time", () => {
+    const boxes = [
+      { id: "a", x: 0, y: 0, w0: 200, h0: 100, w: 200, h: 400 },
+      { id: "b", x: 20, y: 180, w0: 200, h0: 100, w: 200, h: 100 },
+      { id: "c", x: 0, y: 460, w0: 200, h0: 100, w: 200, h: 100 },
+    ];
+    const moved = pushApart(boxes);
+    expect(moved.get("b")).toEqual({ x: 20, y: 460 });
+    expect(moved.get("c")).toEqual({ x: 0, y: 620 });
+    expect(pushApart(boxes.map((b) => ({ ...b, ...moved.get(b.id)! })))).toEqual(moved);
+  });
+
+  it("separates boxes saved on top of each other", () => {
+    const moved = pushApart([
+      { id: "a", x: 0, y: 0, w0: 200, h0: 100, w: 200, h: 100 },
+      { id: "b", x: 10, y: 60, w0: 200, h0: 100, w: 200, h: 100 },
+    ]);
+    expect(moved.get("b")!.y).toBeGreaterThan(100);
   });
 });
 
@@ -84,6 +105,24 @@ describe("the system canvas, with containers expanded in place", () => {
     expect(buildCanvas(state, opts, new Set(["commerce"])).nodes.some((n) => n.id === "commerce/payments/refunds")).toBe(false);
     const peeked = buildCanvas(state, opts, new Set(["commerce"]), new Set(["commerce/payments"]));
     expect(peeked.nodes.find((n) => n.id === "commerce/payments/refunds")?.parentId).toBe("commerce/payments");
+  });
+
+  it("a peeked component pushes a box saved just below it clear, and folding puts it back", () => {
+    const layout = { ...state.layout, views: { ...state.layout.views, commerce: { "commerce/payments": { x: 0, y: 0 }, "commerce/orders": { x: 16, y: 130 } } } };
+    const s = { ...state, layout } as EditorState;
+    const at = (peeked: Set<string>) => {
+      const c = buildCanvas(s, opts, new Set(["commerce"]), peeked);
+      const n = (id: string) => c.nodes.find((x) => x.id === id)!;
+      return { payments: n("commerce/payments"), orders: n("commerce/orders"), commerce: n("commerce") };
+    };
+    const folded = at(new Set());
+    const open = at(new Set(["commerce/payments"]));
+    const bottom = (n: (typeof open)["orders"]) => n.position.y + (n.style!.height as number);
+    // It does grow over where Orders was, and Orders is moved clear, inside a container that grew to hold it.
+    expect(bottom(open.payments)).toBeGreaterThan(folded.orders.position.y);
+    expect(open.orders.position.y).toBeGreaterThan(bottom(open.payments));
+    expect(bottom(open.orders)).toBeLessThanOrEqual(open.commerce.style!.height as number);
+    expect(at(new Set()).orders.position).toEqual(folded.orders.position);
   });
 
   it("draws lines to the components on screen, keeping roll-ups only between closed containers", () => {

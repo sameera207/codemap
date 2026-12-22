@@ -85,7 +85,7 @@ export function ComponentNode({ id, data, selected }: NodeProps<Node<ComponentNo
         {nested > 0 && (
           <button
             className={`peek nodrag${peeked ? " peek-open" : ""}`}
-            title={peeked ? "Hide nested components (Space)" : "Peek inside (Space); double-click to open"}
+            title={peeked ? "Hide nested components (Space)" : "Show nested components (Space)"}
             aria-label={peeked ? "Hide nested components" : "Peek inside"}
             aria-expanded={peeked}
             onClick={(e) => {
@@ -101,7 +101,7 @@ export function ComponentNode({ id, data, selected }: NodeProps<Node<ComponentNo
           {component.label}
         </span>
         {nested > 0 && !peeked && (
-          <span className="nested-badge" title={`${nested} nested component${nested === 1 ? "" : "s"}: double-click to open`}>
+          <span className="nested-badge" title={`${nested} nested component${nested === 1 ? "" : "s"}: › or Space shows them`}>
             ▸ {nested}
           </span>
         )}

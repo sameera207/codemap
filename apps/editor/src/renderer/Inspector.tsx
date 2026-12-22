@@ -729,7 +729,7 @@ function CodebaseLine({ codebases, component }: { codebases: Codebase[]; compone
  * them needs the repo first. Link offers to pick its checkout or create a folder for it.
  */
 /** This repo's own components, and a planned repo's (kept in the workspace), are edited here; another repo's aren't. */
-const editableHere = (analysis: Analysis, id: string) => {
+export const editableHere = (analysis: Analysis, id: string) => {
   const f = analysis.map.components.find((c) => c.id === id)?.foreign;
   return !f || !!f.planned;
 };

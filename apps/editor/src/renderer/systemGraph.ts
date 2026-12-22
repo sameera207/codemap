@@ -5,6 +5,7 @@ import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { Analysis, Component, Container, ContainerLine, ContainerLineStatus, Layout, Position } from "@codemap/core";
 import type { EditorState } from "../shared/state";
 import { codebaseColor, isExternal, type ComponentNodeData, type LineEdgeData, type LineStatus } from "./graph";
+import { pushApart } from "./pushApart";
 
 export const CARD_W = 200;
 export const CARD_H = 112;
@@ -89,27 +90,6 @@ export function rollupLabel(a: Analysis, l: ContainerLine): string | undefined {
 type Size = { w: number; h: number };
 
 /**
- * Where top-level boxes go once some have grown: each box that grew pushes what sits to its right (and overlaps it
- * vertically) right by the extra width, and what sits below it (and overlaps it across) down by the extra height.
- * Boxes keep their order and gaps, so the map you know stays recognisable. `w0`/`h0` are the sizes before growing.
- */
-export function pushApart(boxes: { id: string; x: number; y: number; w0: number; h0: number; w: number; h: number }[]): Map<string, Position> {
-  const at = boxes.map((b) => ({ ...b }));
-  const overlaps = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
-  for (const g of [...at].sort((p, q) => p.y - q.y || p.x - q.x)) {
-    const dw = g.w - g.w0;
-    const dh = g.h - g.h0;
-    if (!dw && !dh) continue;
-    for (const o of at) {
-      if (o === g) continue;
-      if (dw && o.x >= g.x + g.w0 - 1 && overlaps(o.y, o.y + o.h, g.y, g.y + g.h)) o.x += dw;
-      else if (dh && o.y >= g.y + g.h0 - 1 && overlaps(o.x, o.x + o.w, g.x, g.x + g.w)) o.y += dh;
-    }
-  }
-  return new Map(at.map((b) => [b.id, { x: b.x, y: b.y }]));
-}
-
-/**
  * The L2 canvas. `sizes` gives the size of each container that is open (expanded in place): it grows where it is,
  * cards in its frame make room, and other top-level boxes are pushed aside (see `pushApart`). Its components are
  * added by `buildCanvas`.
@@ -118,8 +98,7 @@ export function buildSystemGraph(state: EditorState, sizes: ReadonlyMap<string, 
   const a = state.analysis as Analysis;
   const closed = systemNodes(state, () => undefined);
   const edges = rollupEdges(a);
-  if (!sizes.size) return { nodes: closed, edges };
-  const nodes = systemNodes(state, (id) => sizes.get(id));
+  const nodes = sizes.size ? systemNodes(state, (id) => sizes.get(id)) : closed;
   const size = (n: SystemNode): Size => ({ w: n.style!.width as number, h: n.style!.height as number });
   const base = new Map(closed.filter((n) => !n.parentId).map((n) => [n.id, n]));
   const moved = pushApart(

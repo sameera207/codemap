@@ -2,6 +2,7 @@ import dagre from "@dagrejs/dagre";
 import { MarkerType, type Edge, type Node } from "@xyflow/react";
 import type { Analysis, ChangeNote, Component, Codebase, Goal, ObservedLine, Line, Layout, Position } from "@codemap/core";
 import type { EditorState } from "../shared/state";
+import { pushApart } from "./pushApart";
 import type { ContainerNodeData, FrameNodeData } from "./systemGraph";
 import { containerById, ghostFor, ghostKind, isInside, nodeLabel, viewContainer, viewKey, viewRoots, type View } from "./views";
 
@@ -466,16 +467,25 @@ export function buildGraph(
 
   const lines = a.map.lines.filter((l) => ends(l));
   const observed = a.observed.filter((o) => ends(o));
-  const pos = autoLayout(
-    components,
-    [...lines, ...observed].map((l) => ({ from: boxFor(l.from)!, to: boxFor(l.to)! })).filter((l) => !isGhostId(l.from) && !isGhostId(l.to)),
-    state.layout.sizes,
-  );
+  const links = [...lines, ...observed].map((l) => ({ from: boxFor(l.from)!, to: boxFor(l.to)! })).filter((l) => !isGhostId(l.from) && !isGhostId(l.to));
+  const pos = autoLayout(components, links, state.layout.sizes);
+  // The view's top-level boxes start where they sit with everything folded, so peeking keeps the map recognisable.
+  const tops = components.filter((b) => !b.parent);
+  const folded = focus && tops.length < components.length ? autoLayout(tops, links, state.layout.sizes) : new Map(pos);
   // Saved positions (the view's top-level boxes) win over auto-layout.
   for (const [id, p] of Object.entries(viewPositions(state.layout, view ? viewKey(view) : "system"))) {
-    const cur = pos.get(id);
-    if (cur && !byId.get(id)?.parent) pos.set(id, { ...cur, ...p });
+    const cur = folded.get(id);
+    if (cur && !byId.get(id)?.parent) folded.set(id, { ...cur, ...p });
   }
+  // Then boxes that grew (peeked ones) push the others clear, so none is drawn over another.
+  const placed = pushApart(
+    tops.map(({ id }) => {
+      const f = folded.get(id)!;
+      const { w, h } = pos.get(id)!;
+      return { id, x: f.x, y: f.y, w0: f.w, h0: f.h, w, h };
+    }),
+  );
+  for (const [id, p] of placed) pos.set(id, { ...pos.get(id)!, ...p });
 
   const usedBy = (id: string) => [...new Set(a.observed.filter((o) => isWithin(id, o.to) && isLibraryUse(a.map.lines, o)).map((o) => o.from))].sort();
   const count = (id: string, severity: string) => a.findings.filter((f) => f.component === id && f.severity === severity).length;
