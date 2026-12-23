@@ -62,6 +62,21 @@ smoke test, and publishes a GitHub release with `codemap-<version>-darwin-arm64.
 `install.sh` and `latest.json`. Installed machines pick it up within 6 hours, or immediately with
 `codemap update`. To rebuild an existing tag, run the workflow by hand ("Run workflow", with the tag).
 
+### When GitHub can't build it
+
+GitHub is sometimes short of Apple Silicon runners: the run stays queued, then fails after 15 minutes with
+"The job was not acquired by Runner of type hosted". Run it again later, or publish the tag from this machine:
+
+```sh
+pnpm release:publish      # --dry-run to do everything but publish
+```
+
+It does what the workflow does, for the version checked out here: checks the commit is the one tagged on
+GitHub and isn't released yet, builds, tests, packages, and installs the package into a temp folder. Then it
+asks, cancels a run still waiting for a runner, publishes the release and checks the uploaded package. If a
+run is already building, it stops and leaves that run to finish. Don't re-run the workflow afterwards: it would
+replace the published files with a new build.
+
 The Node adapter keeps its own version. Bump `adapters/node/package.json` by hand when its output
 changes, so repos that pin `node@^x` keep resolving.
 

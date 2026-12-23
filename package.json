@@ -12,6 +12,7 @@
     "codemap": "node packages/core/dist/cli.js",
     "package": "pnpm build && node scripts/release/package.mjs",
     "release": "node scripts/release/release.mjs",
+    "release:publish": "node scripts/release/publish.mjs",
     "release:try": "node scripts/release/try-local.mjs"
   },
   "devDependencies": {
