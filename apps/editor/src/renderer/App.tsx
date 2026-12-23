@@ -16,7 +16,7 @@ import type { EditorState, CodemapBridge } from "../shared/state";
 import { ComponentNode } from "./ComponentNode";
 import { LineEdge, PickLine } from "./LineEdge";
 import { ResizedContext } from "./resize";
-import { absoluteRects, BAND_ID, buildGraph, changeScope, nowAnalysis, frameLayout, isGhostId, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
+import { absoluteRects, BAND_ID, buildGraph, changeScope, nowAnalysis, frameLayout, lineKey, isWithin, nearestSides, type CanvasNode, type GhostNodeData, type LineEdgeData } from "./graph";
 import { BandNode, GhostNode, PeekContext } from "./FrameNodes";
 import { ContainerNode, FrameNode, SystemActionsContext } from "./ContainerNodes";
 import { buildCanvas, containerFor, type Canvas } from "./canvas";
@@ -560,6 +560,17 @@ function Editor({ state }: { state: EditorState }) {
     [analysis, view, navigate, setSelection, peeked, nodes, flow, setNodes, reveal],
   );
 
+  // A component just created, or just made from a container (`plain`): shown once the map has reloaded with it, since
+  // the container it's drawn in is only known then.
+  const [arriving, setArriving] = useState<{ id: string; plain?: boolean }>();
+  useEffect(() => {
+    if (!arriving || !analysis.map.components.some((c) => c.id === arriving.id)) return;
+    const isContainer = !!containerById(analysis, arriving.id);
+    if (arriving.plain && isContainer) return;
+    setArriving(undefined);
+    select({ kind: isContainer ? "container" : "component", id: arriving.id });
+  }, [arriving, analysis, select]);
+
   /**
    * Enter, or double-click on a container. On the system canvas: a container opens or closes in place, a component with nested
    * components shows them inside it. In a container's own view: drills in. A leaf is selected.
@@ -651,7 +662,7 @@ function Editor({ state }: { state: EditorState }) {
   // New components go inside the view's focus when it's a component (a virtual container, or a component drilled into).
   // Repo setup lives in Settings → Repos (spec §7).
   const systemActions = useMemo(() => ({ addCodebase: () => setSettings(true), toggleOpen, manageRepos: () => setSettings(true) }), [toggleOpen]);
-  // On the system canvas the primary action makes a container, unless you're working inside an open one: then a
+  // On the system canvas the primary action asks what to make (a component, a container or a repo), unless you're working inside an open one: then a
   // component goes in it (a virtual container is a component; a codebase or Ungrouped takes top-level ones).
   const workingIn =
     view.level === 2
@@ -723,7 +734,7 @@ function Editor({ state }: { state: EditorState }) {
         </div>
         <div className="actions">
           <button className="button" onClick={() => setCreating(newHere)}>
-            {"container" in newHere ? "+ New container" : "+ New component"}
+            {"container" in newHere ? "+ New…" : "+ New component"}
           </button>
           <button className="button button-quiet" onClick={() => window.codemap.refresh()} disabled={state.running}>
             {state.running ? "Check…" : "Run checks"}
@@ -792,13 +803,9 @@ function Editor({ state }: { state: EditorState }) {
           // for an open goal; the dialog picks which), or across codebases (code in this repo can't show those).
           nodesConnectable
           isValidConnection={(c) =>
-            // Between components: in a container's own view, or on the system canvas inside open containers.
-            nodes.find((n) => n.id === c.source)?.type === "component" &&
-            nodes.find((n) => n.id === c.target)?.type === "component" &&
-            !!c.source &&
-            !!c.target &&
-            !isGhostId(c.source) &&
-            !isGhostId(c.target) &&
+            // Between components, virtual containers included; not ghosts, Ungrouped or a whole codebase.
+            analysis.map.components.some((b) => b.id === c.source) &&
+            analysis.map.components.some((b) => b.id === c.target) &&
             !isWithin(c.source, c.target) &&
             !isWithin(c.target, c.source)
             // Between built components the dialog plans the connection for a goal, and can add one.
@@ -837,7 +844,7 @@ function Editor({ state }: { state: EditorState }) {
         <Legend show={show} onShow={setShow} showLibraryUse={showLibraryUse} onToggleLibraryUse={setShowLibraryUse} />
       </main>
       <CodeActionsContext.Provider value={codeActions}>
-      <Inspector onNewComponent={setCreating} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} open={open} onToggleOpen={toggleOpen} onFocus={(id) => navigate({ level: 3, focus: id })} />
+      <Inspector onNewComponent={setCreating} onMadeComponent={(id) => setArriving({ id, plain: true })} onDelete={setDeleting} onDescribe={setDescribing} editing={editing} setEditing={setEditing} state={state} analysis={analysis} selection={selection} onSelect={select} open={open} onToggleOpen={toggleOpen} onFocus={(id) => navigate({ level: 3, focus: id })} />
       </CodeActionsContext.Provider>
       {toast && (
         <div className="toast" role="status" onClick={() => setToast(undefined)}>
@@ -851,7 +858,8 @@ function Editor({ state }: { state: EditorState }) {
           onClose={() => setCreating(undefined)}
           onCreated={(id) => {
             setCreating(undefined);
-            select(id.startsWith("codebase:") ? { kind: "container", id } : { kind: "component", id });
+            if (id.startsWith("codebase:")) select({ kind: "container", id });
+            else setArriving({ id });
           }}
         />
       )}

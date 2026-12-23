@@ -24,6 +24,8 @@ interface Props {
   /** Containers open in place on the system canvas, and opening or closing one. */
   open: ReadonlySet<string>;
   onToggleOpen(id: string): void;
+  /** A virtual container was made a plain component. */
+  onMadeComponent(id: string): void;
   /** Show a container on its own (its L3 view). */
   onFocus(id: string): void;
 }
@@ -1505,7 +1507,7 @@ const ROLLUP_STATUS: Record<string, string> = {
  * A container (C4 levels spec, Inspector for a container): what its boundary is, its components with their health,
  * its rolled-up lines, and the live changes inside it.
  */
-function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen, onFocus }: { state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; open: boolean; onToggleOpen(id: string): void; onFocus(id: string): void }) {
+function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen, onFocus, onMadeComponent }: { onMadeComponent(id: string): void; state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; open: boolean; onToggleOpen(id: string): void; onFocus(id: string): void }) {
   const container = analysis.containers.find((c) => c.id === id);
   if (!container) return <div className="tab-body field-note">No container {id}.</div>;
   const codebase = container.codebase === "." ? analysis.map.systemLabel : (analysis.map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
@@ -1519,6 +1521,19 @@ function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen,
     return mine.some((f) => f.severity === "error") ? "dot-error" : mine.length ? "dot-warning" : "dot-ok";
   };
   const changes = (state.changes ?? []).filter((c) => c.component && analysis.containerOf[c.component] === id);
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const makeComponent = async () => {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await window.codemap.updateComponent(id, { container: false });
+      onMadeComponent(id);
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setSaving(false);
+    }
+  };
   return (
     <>
       <header className="inspector-head">
@@ -1534,12 +1549,18 @@ function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen,
           <button className="button button-quiet" onClick={() => onFocus(id)} title="Show just this container, on a canvas of its own">
             Focus
           </button>
+          {container.virtual && !container.ungrouped && editableHere(analysis, id) && (
+            <button className="button button-quiet" onClick={() => void makeComponent()} disabled={saving} title="Keep it, its files and its lines, as a plain component rather than a container">
+              Make it a component
+            </button>
+          )}
           {container.virtual && !container.ungrouped && (
             <button className="button button-quiet" disabled title="Comes in a later release">
               Extract to codebase…
             </button>
           )}
         </div>
+        {error && <div className="text-error field-note">{error}</div>}
       </header>
       <div className="tab-body">
         <div className="label">Boundary</div>
@@ -2006,14 +2027,14 @@ function ChangeInspector({ analysis, id, waiting, onSelect }: { analysis: Analys
   );
 }
 
-export function Inspector({ state, analysis, selection, onSelect, open, onToggleOpen, onFocus, editing, setEditing, onNewComponent, onDelete, onDescribe }: Props) {
+export function Inspector({ state, analysis, selection, onSelect, open, onToggleOpen, onFocus, editing, setEditing, onNewComponent, onMadeComponent, onDelete, onDescribe }: Props) {
   return (
     <aside className="inspector">
       {!selection && <Overview analysis={analysis} onSelect={onSelect} />}
       {selection?.kind === "component" && !editableHere(analysis, selection.id) && <ForeignInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
       {selection?.kind === "component" && editableHere(analysis, selection.id) && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
-      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} />}
+      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} onMadeComponent={onMadeComponent} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (

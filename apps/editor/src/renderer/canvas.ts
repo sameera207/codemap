@@ -70,11 +70,13 @@ export function buildCanvas(state: EditorState, opts: GraphOptions, open: Readon
     }
     return node && onCanvas.has(node) ? node : undefined;
   };
-  // Lines with an end inside an open container are drawn here; the rest are the roll-ups between L2 nodes.
+  // Lines with an end in an open container, or on the open container itself, are drawn here; the rest are the
+  // roll-ups between L2 nodes.
+  const inOpen = (id: string) => inner.has(a.containerOf[id]);
   const ends = (l: { from: string; to: string }) => {
     const source = box(l.from);
     const target = box(l.to);
-    if (!source || !target || source === target || (!innerIds.has(source) && !innerIds.has(target))) return undefined;
+    if (!source || !target || source === target || (!inOpen(l.from) && !inOpen(l.to))) return undefined;
     return { source, target };
   };
   const byId = new Map<string, Component>();

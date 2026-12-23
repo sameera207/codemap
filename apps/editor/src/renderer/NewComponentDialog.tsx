@@ -8,7 +8,7 @@ import { isExternal } from "./graph";
 export interface NewComponentSeed {
   /** Nest the new component inside this component. */
   parent?: string;
-  /** Create a virtual container (a top-level module drawn at L2) rather than a component. */
+  /** Made on the system canvas: ask whether it's a component, a virtual container or a repo. */
   container?: boolean;
   covers?: string[];
   /** Start the dialog with "Planned" on. */
@@ -52,14 +52,16 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
   const [change, setChange] = useState(seed.change ?? "");
   const [covers, setCovers] = useState<string[]>(seed.covers ?? []);
   const [ownCodebase, setOwnCodebase] = useState(seed.codebase ?? "");
-  // A new container is a repo, or an area inside this repo (a virtual container): spec §6.
-  const [what, setWhat] = useState<"repo" | "area">(seed.container ? "repo" : "area");
+  // On the system canvas: a plain component, a virtual container in this repo, or a repo (spec §6).
+  const [what, setWhat] = useState<"component" | "container" | "repo">("component");
   const [repoUrl, setRepoUrl] = useState("");
   const [repoPath, setRepoPath] = useState("");
   const [notYet, setNotYet] = useState(false);
   const [mine, setMine] = useState<boolean | undefined>(true);
   const [setUpMap, setSetUpMap] = useState(true);
   const asRepo = !!seed.container && what === "repo";
+  const asContainer = !!seed.container && what === "container";
+  const noun = asRepo ? "repo" : asContainer ? "container" : "component";
   const [idProblem, setIdProblem] = useState<string>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -125,7 +127,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
         covers,
         ...(planned ? { status: "planned" as const, goal, ...(change ? { change } : {}) } : {}),
         ...(!parent && ownCodebase ? { codebase: ownCodebase } : {}),
-        ...(seed.container ? { container: true } : {}),
+        ...(asContainer ? { container: true } : {}),
       });
       onCreated(id);
     } catch (e) {
@@ -139,14 +141,14 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
       <div
         className="modal"
         role="dialog"
-        aria-label={seed.container ? "New container" : "New component"}
+        aria-label={`New ${noun}`}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !saving) onClose();
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void create();
         }}
       >
         <header className="modal-head">
-          <div className="inspector-title">{seed.container ? "New container" : "New component"}</div>
+          <div className="inspector-title">New {noun}</div>
           <button className="icon-button" onClick={onClose} disabled={saving} title="Close">
             ✕
           </button>
@@ -166,18 +168,33 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
             {seed.container && (
               <>
                 <label>What is it?</label>
-                <div className="segmented" role="group" aria-label="What the container is">
-                  <button type="button" aria-pressed={what === "repo"} onClick={() => setWhat("repo")} disabled={saving}>
-                    A repo (codebase)
+                <div className="segmented" role="group" aria-label="What to create">
+                  <button type="button" aria-pressed={what === "component"} onClick={() => setWhat("component")} disabled={saving}>
+                    A component
                   </button>
-                  <button type="button" aria-pressed={what === "area"} onClick={() => setWhat("area")} disabled={saving}>
-                    An area inside this repo
+                  <button
+                    type="button"
+                    aria-pressed={what === "container"}
+                    onClick={() => {
+                      // Only a top-level module can be a container.
+                      setWhat("container");
+                      setParent("");
+                      setKind("module");
+                    }}
+                    disabled={saving}
+                  >
+                    A container
+                  </button>
+                  <button type="button" aria-pressed={what === "repo"} onClick={() => setWhat("repo")} disabled={saving}>
+                    Another repo
                   </button>
                 </div>
                 <div className="field-note">
                   {asRepo
                     ? "A repo of its own, with its own map. Its components and anything created inside it live in that repo."
-                    : "A virtual container: a boundary carved inside this repo, drawn at L2 and checked like any component boundary. Move components into it, or give it files of its own."}
+                    : what === "component"
+                      ? "A part of this repo with its own code: a module, a database, a queue… To group several components, make a container."
+                      : "A virtual container: a boundary carved inside this repo, drawn at L2 and checked like any component boundary. Move components into it, or give it files of its own."}
                 </div>
               </>
             )}
@@ -236,7 +253,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
                 {!analysis.workspace && <div className="field-note">Repos are kept in a workspace. You'll choose a folder for one first, with this repo in it.</div>}
               </>
             )}
-            {!seed.container && (
+            {!asRepo && !asContainer && (
             <div className="form-row">
               <div className="form-col">
                 <label htmlFor="nb-parent">Inside</label>
@@ -353,7 +370,7 @@ export function NewComponentDialog({ analysis, seed, onClose, onCreated }: Props
             Cancel
           </button>
           <button className="button" onClick={() => void create()} disabled={!canCreate}>
-            {saving ? "Creating…" : asRepo ? "Add repo" : seed.container ? "Create container" : "Create component"}
+            {saving ? "Creating…" : asRepo ? "Add repo" : `Create ${noun}`}
           </button>
         </footer>
       </div>

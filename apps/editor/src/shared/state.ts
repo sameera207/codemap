@@ -70,6 +70,8 @@ export interface ComponentEdit {
   codebase?: string | null;
   /** For a planned component: the change it's part of, or null to take it out. */
   change?: string | null;
+  /** False makes a virtual container a plain component. */
+  container?: false;
 }
 
 export interface NewComponentSpec {

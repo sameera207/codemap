@@ -10,11 +10,13 @@ const POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bo
 /** Actions the L2 cards offer: the next step on a new map (adding a codebase), and opening a container in place. */
 export const SystemActionsContext = createContext<{ addCodebase(): void; toggleOpen(id: string): void; manageRepos(): void }>({ addCodebase() {}, toggleOpen() {}, manageRepos() {} });
 
-function Anchors() {
+/** `connectable`: the container is a component itself, so connections can be dragged from and to it. */
+function Anchors({ connectable }: { connectable: boolean }) {
+  const main = connectable ? { className: "handle-default", style: { top: 26 } } : { className: "handle-anchor", isConnectable: false };
   return (
     <>
-      <Handle type="target" position={Position.Left} id="in" className="handle-anchor" isConnectable={false} />
-      <Handle type="source" position={Position.Right} id="out" className="handle-anchor" isConnectable={false} />
+      <Handle type="target" position={Position.Left} id="in" {...main} />
+      <Handle type="source" position={Position.Right} id="out" {...main} />
       {SIDES.map((s) => (
         <Handle key={`in-${s}`} type="target" position={POSITION[s]} id={`in-${s}`} className="handle-anchor" isConnectable={false} />
       ))}
@@ -32,6 +34,8 @@ function Anchors() {
 export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNodeData>>) {
   const { container, meta, codebase, starting, open, minSize, repo } = data;
   const actions = useContext(SystemActionsContext);
+  // Ungrouped and whole codebases aren't components: a line can't start or end on them.
+  const connectable = container.virtual && !container.ungrouped;
   const classes = ["container-card", container.virtual ? "container-virtual" : "container-deployed", container.ungrouped ? "container-ungrouped" : "", container.errors ? "has-errors" : "", open ? "container-open" : "", selected ? "selected" : "", repo?.status === "planned" ? "container-planned" : ""];
   const chevron = (
     <button
@@ -51,7 +55,7 @@ export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNo
   if (open) {
     return (
       <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined}>
-        <Anchors />
+        <Anchors connectable={connectable} />
         <div className="container-open-head">
           {chevron}
           {container.virtual && <i className="icon-container" aria-label="virtual container" />}
@@ -66,7 +70,7 @@ export function ContainerNode({ id, data, selected }: NodeProps<Node<ContainerNo
   }
   return (
     <div className={classes.filter(Boolean).join(" ")} style={codebase?.color ? ({ "--codebase": codebase.color } as React.CSSProperties) : undefined} title="Double-click to show its components here">
-      <Anchors />
+      <Anchors connectable={connectable} />
       {selected && minSize && <ResizeGrips id={id} min={minSize} />}
       <div className="component-head">
         {chevron}

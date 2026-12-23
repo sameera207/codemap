@@ -390,7 +390,7 @@ covers: []          # usually none: its code is in the components nested in it
   PostToolUse hooks list the container pairs crossed first, then each finding.
 - Briefs know containers: the session-start index and `codemap brief` list components under their
   containers once a codebase is carved, and `codemap brief <container>` briefs one container.
-- Carving is by hand for now: `+ New container` in the editor, or `container: true`, then move components
+- Carving is by hand for now: `+ New…` → **A container** in the editor (**Make it a component** in its inspector undoes it), or `container: true`, then move components
   in (drag in the sidebar, or `moveComponent`).
 
 Container IDs: a virtual container is its component ID; a codebase that is one container is
@@ -731,6 +731,7 @@ Mockups: three directions on the design canvas
   at least one end is planned, or either end has open goals: direction (with Reverse), the port (preset
   when dropped on a port handle), the goal it's for (between built components) and a required "what does
   this connection mean?" note. Other lines between built components can't be drawn; they come from the code.
+  Virtual containers connect the same way, open or closed; Ungrouped and whole codebases can't be connected.
 - **Goals:** a component's inspector lists its open goals (add, edit, pick a change, copy
   `/codemap:build <component>#<goal>`, remove as built or dropped) and each goal's connections.
 - **Changes:** the sidebar lists changes; selecting one lights up its goals and lines on the canvas, and
@@ -772,7 +773,7 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
 
 - **Top bar:** a breadcrumb (`System › monolith › Billing › Invoicing` in a container's own view; every part
   but the last is a link), a level chip (`L2 · Containers` / `L3 · Components`), and **Expand all** /
-  **Collapse all** on the system canvas. The primary action is **+ New container**, or **+ New component**
+  **Collapse all** on the system canvas. The primary action is **+ New…** (a component, a container or another repo), or **+ New component**
   while you work inside an open container (it goes in that container) or in a container's own view.
 - **Opening and closing:** double-click, Enter or the card's ▸ opens a container in place and brings it into
   view; ▾, double-click or Enter closes it. Esc goes from a selected component up to its container, then

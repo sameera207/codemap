@@ -261,7 +261,7 @@ export function Sidebar({ analysis, changes, selection, onSelect, onNewComponent
       <LiveChanges analysis={analysis} changes={changes} selection={selection} onSelect={onSelect} />
       <div className={`section-title section-row ${over === "" ? "drop-target" : ""}`} {...dropProps("")}>
         <span>System</span>
-        <button className="icon-button" onClick={onNewComponent} title={view.level === 2 ? "New container" : "New component"}>
+        <button className="icon-button" onClick={onNewComponent} title={view.level === 2 ? "New component, container or repo" : "New component"}>
           +
         </button>
       </div>

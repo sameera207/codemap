@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { analyze, createComponent, moveComponent, readLayout, saveLayoutPosition, type Analysis } from "@codemap/core";
+import { analyze, connectComponents, createComponent, moveComponent, readLayout, saveLayoutPosition, type Analysis } from "@codemap/core";
 import { buildCanvas, containerFor, OPEN_HEADER, OPEN_PAD } from "../src/renderer/canvas.js";
 import { buildGraph } from "../src/renderer/graph.js";
 import { buildSystemGraph, CARD_H, CARD_W } from "../src/renderer/systemGraph.js";
@@ -168,5 +168,26 @@ describe("the system canvas, with containers expanded in place", () => {
     expect(containerFor(state, "commerce/payments/refunds")).toBe("commerce");
     expect(containerFor(state, "legacy")).toBe("ungrouped:.");
     expect(containerFor(state, "stripe")).toBeUndefined();
+  });
+});
+
+describe("a connection between two virtual containers", () => {
+  let root: string;
+  let state: EditorState;
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-connect-"));
+    cpSync(fixture, root, { recursive: true });
+    const config = join(root, ".codemap/config.yaml");
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    createComponent(root, { id: "core", label: "Core", container: true, status: "planned" });
+    createComponent(root, { id: "model-port", label: "Model port", container: true, status: "planned" });
+    connectComponents(root, { from: "core", to: "model-port", note: "Core asks for a completion" });
+    state = { root, analysis: await analyze(root), layout: readLayout(root), coverStats: {}, ranAt: 0, running: false, changes: [] } as unknown as EditorState;
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it.each([[[]], [["core"]], [["model-port"]], [["core", "model-port"]]])("is drawn once between them with %j open", (open) => {
+    const c = buildCanvas(state, opts, new Set(open));
+    expect(c.edges.filter((e) => e.source === "core" && e.target === "model-port")).toHaveLength(1);
   });
 });
