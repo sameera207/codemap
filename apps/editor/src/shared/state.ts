@@ -1,4 +1,4 @@
-import type { Analysis, ComponentKind, LinkResult, MovePlan, MoveResult, OwnershipGuess, PrStatus, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
+import type { Analysis, ComponentKind, LinkResult, MovePlan, MoveResult, OwnershipGuess, PrStatus, RegisteredWorkspace, WorkspaceRepoSpec, Layout, Position, SavedView, Size, CodebaseSpec, ComponentStructure, CoverPreview, DeletePlan, NestedChoice, GroupingResult, GroupSpec, LineRef, NoteEdit, RemovalGoal } from "@codemap/core";
 
 /** Everything the renderer needs to draw one repo; sent from main on every check run. */
 export interface EditorState {
@@ -167,10 +167,10 @@ export interface CodemapBridge {
   writeGrouping(parent: string, groups: DescribeGroup[], description?: string): Promise<void>;
   /** Drop a describe proposal without writing it (a waiting Claude session hears it was dismissed). */
   dismissDescribe(component: string): Promise<void>;
-  /** What deleting a component would remove; nothing changes. */
-  planDeleteComponent(id: string): Promise<DeletePlan>;
+  /** What deleting a component or virtual container would remove; nothing changes. `nested`: what happens to the components inside it. */
+  planDeleteComponent(id: string, nested?: NestedChoice): Promise<DeletePlan>;
   /** Delete a component's map folder and lines to it; its source files stay and become unmapped. */
-  deleteComponent(id: string): Promise<void>;
+  deleteComponent(id: string, nested?: NestedChoice): Promise<void>;
   /** Move a component (and its nested components) inside `parent`, or to the top level; resolves to its new ID. */
   moveComponent(id: string, parent: string | undefined): Promise<string>;
   /** Why the move can't happen, or undefined if it can. */

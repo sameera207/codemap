@@ -2104,6 +2104,10 @@ ul.adapters {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+  flex-wrap: wrap;
+}
+.inspector-actions .button {
+  white-space: nowrap;
 }
 .plain-list {
   list-style: none;

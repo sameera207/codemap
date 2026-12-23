@@ -781,6 +781,9 @@ A container can also be shown on its own, `{ level: 3, focus }`, for one too big
   boxes glide to their new places (220 ms) and lines reappear once they land; reduced motion jumps. A
   component with nested components shows them inside it the same way (its ›, Enter or Space);
   double-clicking it edits it.
+- **Deleting:** **Delete** in the inspector, ⌘⌫ or the Delete key, on a component or a virtual container. The dialog
+  lists the map files and lines that go; source files stay and become unmapped. For the components inside, choose
+  **Keep them** (the default: they move up a level) or **Delete them too**.
 - **No overlaps:** when a box grows, those in its way move right (if they were beside it) or down (if below),
   and push on what they'd land on. This is worked out each time from the saved positions and not saved itself,
   so closing the box puts the others back. Boxes saved on top of each other are drawn apart too.

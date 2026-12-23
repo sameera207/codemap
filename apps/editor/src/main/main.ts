@@ -22,6 +22,7 @@ import {
   checkMoveComponent,
   moveComponent,
   planDeleteComponent,
+  type NestedChoice,
   findRepoRoot,
   hasStateDir,
   isCodemapHome,
@@ -838,13 +839,13 @@ ipcMain.handle("codemap:write-grouping", async (_e, parent: string, groups: Desc
   await refresh();
 });
 ipcMain.handle("codemap:dismiss-describe", (_e, component: string) => settleDescribe(repoRoot(), { component, outcome: "dismissed" }));
-ipcMain.handle("codemap:plan-delete-component", (_e, id: string) => {
+ipcMain.handle("codemap:plan-delete-component", (_e, id: string, nested?: NestedChoice) => {
   const r = routed(id);
-  return planDeleteComponent(r.root, r.id);
+  return planDeleteComponent(r.root, r.id, nested);
 });
-ipcMain.handle("codemap:delete-component", async (_e, id: string) => {
+ipcMain.handle("codemap:delete-component", async (_e, id: string, nested?: NestedChoice) => {
   const r = routed(id);
-  deleteComponent(r.root, r.id);
+  deleteComponent(r.root, r.id, nested);
   await refresh();
 });
 ipcMain.handle("codemap:move-component", async (_e, id: string, parent?: string) => {

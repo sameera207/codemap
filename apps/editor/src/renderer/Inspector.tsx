@@ -315,7 +315,7 @@ function ComponentHeader({
         <button className="button button-quiet" onClick={() => setEditing(true)} title="Rename or describe this component">
           Edit
         </button>
-        <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(component.id)} title="Delete this component (source files stay)">
+        <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(component.id)} title="Delete this component (⌘⌫); source files stay">
           Delete
         </button>
       </div>
@@ -1507,7 +1507,7 @@ const ROLLUP_STATUS: Record<string, string> = {
  * A container (C4 levels spec, Inspector for a container): what its boundary is, its components with their health,
  * its rolled-up lines, and the live changes inside it.
  */
-function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen, onFocus, onMadeComponent }: { onMadeComponent(id: string): void; state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; open: boolean; onToggleOpen(id: string): void; onFocus(id: string): void }) {
+function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen, onFocus, onMadeComponent, onDelete }: { onMadeComponent(id: string): void; onDelete(id: string): void; state: EditorState; analysis: Analysis; id: string; onSelect(sel: Selection): void; open: boolean; onToggleOpen(id: string): void; onFocus(id: string): void }) {
   const container = analysis.containers.find((c) => c.id === id);
   if (!container) return <div className="tab-body field-note">No container {id}.</div>;
   const codebase = container.codebase === "." ? analysis.map.systemLabel : (analysis.map.codebases.find((c) => c.id === container.codebase)?.name ?? container.codebase);
@@ -1557,6 +1557,11 @@ function ContainerInspector({ state, analysis, id, onSelect, open, onToggleOpen,
           {container.virtual && !container.ungrouped && (
             <button className="button button-quiet" disabled title="Comes in a later release">
               Extract to codebase…
+            </button>
+          )}
+          {container.virtual && !container.ungrouped && editableHere(analysis, id) && (
+            <button className="button button-quiet button-danger-quiet" onClick={() => onDelete(id)} title="Delete this container (⌘⌫); you choose what happens to the components in it">
+              Delete…
             </button>
           )}
         </div>
@@ -2034,7 +2039,7 @@ export function Inspector({ state, analysis, selection, onSelect, open, onToggle
       {selection?.kind === "component" && !editableHere(analysis, selection.id) && <ForeignInspector key={selection.id} analysis={analysis} id={selection.id} onSelect={onSelect} />}
       {selection?.kind === "component" && editableHere(analysis, selection.id) && <ComponentInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} editing={editing} setEditing={setEditing} onNewComponent={onNewComponent} onDelete={onDelete} onDescribe={onDescribe} />}
       {selection?.kind === "rollup" && <RollupInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
-      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} onMadeComponent={onMadeComponent} />}
+      {selection?.kind === "container" && <ContainerInspector key={selection.id} state={state} analysis={analysis} id={selection.id} onSelect={onSelect} open={open.has(selection.id)} onToggleOpen={onToggleOpen} onFocus={onFocus} onMadeComponent={onMadeComponent} onDelete={onDelete} />}
       {selection?.kind === "line" && <LineInspector analysis={analysis} from={selection.from} to={selection.to} onSelect={onSelect} />}
       {selection?.kind === "change" && <ChangeInspector key={selection.id} analysis={analysis} id={selection.id} waiting={state.waiting?.change === selection.id ? state.waiting : undefined} onSelect={onSelect} />}
       {selection?.kind === "file" && (

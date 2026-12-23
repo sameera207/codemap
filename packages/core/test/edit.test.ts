@@ -123,6 +123,8 @@ describe("creating components on a copy of fixtures/node-sample", () => {
       ownedFiles: 1,
       linesRemoved: [{ from: "orders", to: "payments", via: "ChargeCustomer" }],
       nested: [],
+      container: false,
+      moves: [],
     });
   });
 
@@ -151,6 +153,44 @@ describe("creating components on a copy of fixtures/node-sample", () => {
     expect(existsSync(join(root, "docs/arch/payments/payments.md"))).toBe(true);
     deleteComponent(root, "payments/gateway");
     expect(existsSync(join(root, "docs/arch/payments/gateway"))).toBe(false);
+  });
+
+  it("deletes a container and keeps its components: they move up, with their lines, ports and codebase", () => {
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    moveComponent(root, "payments", "commerce");
+    createComponent(root, { id: "commerce/payments/gateway", label: "Gateway" });
+    const plan = planDeleteComponent(root, "commerce", "keep");
+    expect(plan).toMatchObject({ container: true, moves: [{ from: "commerce/payments", to: "payments" }], mapFiles: ["docs/arch/commerce/commerce.md"], ownedFiles: 0, linesRemoved: [] });
+    deleteComponent(root, "commerce", "keep");
+    expect(existsSync(join(root, "docs/arch/commerce"))).toBe(false);
+    const { map, findings } = loadMap(root, "docs/arch");
+    expect(findings.filter((f) => f.check === "map" || f.check === "parse")).toEqual([]);
+    expect(map.components.map((b) => b.id)).toEqual(expect.arrayContaining(["payments", "payments/gateway"]));
+    expect(map.lines).toContainEqual(expect.objectContaining({ from: "orders", to: "payments", via: "ChargeCustomer" }));
+    expect(existsSync(join(root, "docs/arch/payments/ports/charge_customer.yaml"))).toBe(true);
+  });
+
+  it("deletes a container with everything in it, and the lines to any of it", () => {
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    moveComponent(root, "payments", "commerce");
+    const plan = planDeleteComponent(root, "commerce", "delete");
+    expect(plan.linesRemoved.map((l) => [l.from, l.to])).toEqual([["orders", "commerce/payments"]]);
+    expect(plan.mapFiles).toContain("docs/arch/commerce/payments/payments.md");
+    expect(plan.ownedFiles).toBeGreaterThan(0);
+    deleteComponent(root, "commerce", "delete");
+    const { map, findings } = loadMap(root, "docs/arch");
+    expect(map.components.some((b) => b.id.startsWith("commerce"))).toBe(false);
+    expect(findings.filter((f) => f.check === "map")).toEqual([]);
+    expect(existsSync(join(root, "src/payments/charge.ts"))).toBe(true);
+  });
+
+  it("changes nothing when a kept component's new ID is taken", () => {
+    createComponent(root, { id: "commerce", label: "Commerce", container: true });
+    createComponent(root, { id: "commerce/billing", label: "Billing" });
+    createComponent(root, { id: "commerce/orders", label: "Orders" });
+    expect(planDeleteComponent(root, "commerce", "keep").problem).toMatch(/orders already exists/);
+    expect(() => deleteComponent(root, "commerce", "keep")).toThrow(/already exists/);
+    expect(loadMap(root, "docs/arch").map.components.map((b) => b.id)).toEqual(expect.arrayContaining(["commerce", "commerce/billing", "commerce/orders", "orders"]));
   });
 
   it("moves a component inside another: folder, id, ports and inbound lines follow", () => {

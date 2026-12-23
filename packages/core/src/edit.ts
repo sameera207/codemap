@@ -725,61 +725,86 @@ export function removeLinesTo(text: string, target: string): string {
   return `---\n${doc.toString({ lineWidth: 0 }).trimEnd()}\n---\n${text.slice(m[0].length)}`;
 }
 
+/** What happens to the components nested in a deleted one: `keep` moves them up a level, `delete` deletes them too. */
+export type NestedChoice = "keep" | "delete";
+
 export interface DeletePlan {
   id: string;
   label: string;
+  /** True for a virtual container. */
+  container: boolean;
   /** Map files that go away with the component folder (component file, ports, anything else in it). */
   mapFiles: string[];
   /** Source files the component owns today; they stay on disk and become unmapped. */
   ownedFiles: number;
-  /** Lines in other components that point at this one and will be removed. */
+  /** Lines in components that stay, to one that goes: they will be removed. */
   linesRemoved: Line[];
-  /** Nested components; a component with any can't be deleted until they're deleted or moved. */
+  /** Nested components, at any depth; deleting a component with any needs a `NestedChoice`. */
   nested: string[];
+  /** With `keep`: the ones directly inside, and the IDs they get. */
+  moves: { from: string; to: string }[];
+  /** With `keep`: why they can't move up, if they can't. */
+  problem?: string;
 }
 
-/** What deleting component `id` would do, without changing anything. */
-export function planDeleteComponent(root: string, id: string): DeletePlan {
+/** What deleting component `id` would do, without changing anything. `nested`: what happens to the components inside it. */
+export function planDeleteComponent(root: string, id: string, nested?: NestedChoice): DeletePlan {
   const config = loadConfig(root);
   const { map } = loadMap(root, config.mapRoot);
   const component = map.components.find((b) => b.id === id);
   if (!component) throw new Error(`no component ${id}`);
   const dir = posix.join(config.mapRoot, id);
+  const inside = map.components.filter((b) => isAncestor(id, b.id)).map((b) => b.id);
+  const children = nested === "keep" ? map.components.filter((b) => b.parent === id).map((b) => b.id) : [];
+  const staying = new Set(children.map((c) => posix.join(config.mapRoot, c)));
+  const gone = new Set(nested === "delete" ? [id, ...inside] : [id]);
   const mapFiles: string[] = [];
   const walk = (rel: string) => {
     for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
       const p = posix.join(rel, e.name);
+      if (staying.has(p)) continue;
       if (e.isDirectory()) walk(p);
       else mapFiles.push(p);
     }
   };
   walk(dir);
   const { filesByComponent } = resolveOwnership(map, listRepoFiles(root), config);
+  const problem = children.map((c) => checkMoveComponent(root, c, component.parent)).find((p) => p);
   return {
     id,
     label: component.label,
+    container: !!component.container,
     mapFiles: mapFiles.sort(),
-    ownedFiles: filesByComponent.get(id)?.length ?? 0,
-    linesRemoved: map.lines.filter((l) => l.to === id && l.from !== id),
-    nested: map.components.filter((b) => isAncestor(id, b.id)).map((b) => b.id),
+    ownedFiles: [...gone].reduce((n, b) => n + (filesByComponent.get(b)?.length ?? 0), 0),
+    linesRemoved: map.lines.filter((l) => gone.has(l.to) && !gone.has(l.from)),
+    nested: inside,
+    moves: children.map((c) => ({ from: c, to: movedId(c, component.parent) })),
+    ...(problem ? { problem } : {}),
   };
 }
 
 /**
  * Delete component `id`: remove its map folder, drop other components' lines to it and its saved
  * layout position, then re-render. Source files are never touched; the component's files become
- * unmapped. Refuses a component that still has nested components. Returns the map files changed or removed.
+ * unmapped. A component with nested ones needs `nested`: move them up a level first, or delete them too.
+ * Returns the map files changed or removed.
  */
-export function deleteComponent(root: string, id: string): string[] {
-  const plan = planDeleteComponent(root, id);
-  if (plan.nested.length) throw new Error(`${id} has nested components (${plan.nested.join(", ")}); delete or move them first`);
-  const config = loadConfig(root);
-  const { map } = loadMap(root, config.mapRoot);
+export function deleteComponent(root: string, id: string, nested?: NestedChoice): string[] {
+  const first = planDeleteComponent(root, id, nested);
+  if (first.nested.length && !nested) throw new Error(`${id} has nested components (${first.nested.join(", ")}); delete or move them first`);
+  // Checked for every one before any moves, so a clash leaves the map as it was.
+  if (first.problem) throw new Error(first.problem);
   const changed: string[] = [];
+  const config = loadConfig(root);
+  const parent = loadMap(root, config.mapRoot).map.components.find((b) => b.id === id)!.parent;
+  for (const m of first.moves) changed.push(...moveComponent(root, m.from, parent).changed);
+  // Moving rewrote IDs and lines: work out the rest from the map as it is now.
+  const plan = first.moves.length ? planDeleteComponent(root, id) : first;
+  const { map } = loadMap(root, config.mapRoot);
   for (const from of new Set(plan.linesRemoved.map((l) => l.from))) {
     const file = map.components.find((b) => b.id === from)!.file;
     const before = readFileSync(join(root, file), "utf8");
-    const after = removeLinesTo(before, id);
+    const after = plan.linesRemoved.filter((l) => l.from === from).reduce((text, l) => removeLinesTo(text, l.to), before);
     if (after !== before) {
       writeFileSync(join(root, file), after);
       changed.push(file);

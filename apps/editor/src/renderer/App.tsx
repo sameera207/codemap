@@ -631,7 +631,7 @@ function Editor({ state }: { state: EditorState }) {
   }, [analysis, view, navigate, selection, state, open, select, toggleOpen, changeOpen]);
 
   // Keys (never while typing or in a dialog): Enter or ⌘↓ drills in, Esc, Backspace or ⌘↑ goes up,
-  // Delete asks to delete the selected component, ⌘K jumps anywhere, ⌘O (or Enter on a leaf) opens its code.
+  // Delete or ⌘⌫ asks to delete the selected component or container, ⌘K jumps anywhere, ⌘O (or Enter on a leaf) opens its code.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -639,6 +639,8 @@ function Editor({ state }: { state: EditorState }) {
       const mod = e.metaKey || e.ctrlKey;
       const component = selection?.kind === "component" ? selection.id : undefined;
       const drillable = component ?? (selection?.kind === "container" ? selection.id : undefined);
+      // A component or a virtual container of this map; Ungrouped and whole codebases aren't components.
+      const deletable = drillable && analysis.map.components.some((c) => c.id === drillable) && editableHere(analysis, drillable) ? drillable : undefined;
       if (mod && e.key === "\\") setPanes(panes.side || panes.inspector ? { side: false, inspector: false } : { side: true, inspector: true });
       else if (mod && e.code === "KeyB" && e.altKey) setPanes({ ...panes, inspector: !panes.inspector });
       else if (mod && e.code === "KeyB") setPanes({ ...panes, side: !panes.side });
@@ -649,8 +651,9 @@ function Editor({ state }: { state: EditorState }) {
       // On the system canvas ⌘↓ shows a container, or a component with nested ones, on its own (Focus).
       else if (drillable && mod && e.key === "ArrowDown" && view.level === 2 && (containerById(analysis, drillable) || canDrill(analysis, drillable))) navigate({ level: 3, focus: drillable });
       else if (drillable && (e.key === "Enter" || (mod && e.key === "ArrowDown"))) drill(drillable);
+      // The Mac's delete key is Backspace, which goes up on its own; with ⌘ it deletes, as in Finder.
+      else if (deletable && (e.key === "Delete" || (mod && e.key === "Backspace"))) setDeleting(deletable);
       else if (e.key === "Escape" || e.key === "Backspace" || (mod && e.key === "ArrowUp")) goUp();
-      else if (e.key === "Delete" && component) setDeleting(component);
       else if (e.key === " " && component && analysis.map.components.some((c) => c.parent === component)) glidePeek(component);
       else return;
       e.preventDefault();
@@ -908,10 +911,6 @@ function Editor({ state }: { state: EditorState }) {
           onDeleted={() => {
             setDeleting(undefined);
             setSelection(undefined);
-          }}
-          onSelectComponent={(id) => {
-            setDeleting(undefined);
-            select({ kind: "component", id });
           }}
         />
       )}
