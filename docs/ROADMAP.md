@@ -142,5 +142,6 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [x] `codemap adapters install`; Codemap's installer no longer includes adapters
 - [x] Releases include the contract package, for the adapters repo's conformance tests
 - [ ] Publish the contract to npm, once others write adapters (`@codemap` is taken there; `codemap-contract` is free)
-- [ ] Python adapter (`grimp`), then Elixir (`mix xref`), Java, .NET, in `codemap-adapters`
+- [x] Python adapter (`ast`), in `codemap-adapters`; `codemap init` picks it
+- [ ] Elixir (`mix xref`), Java and .NET adapters
 - [ ] GitHub Action: checks + before/after Mermaid PR comment

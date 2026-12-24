@@ -625,7 +625,7 @@ codemap-adapter-<lang> messages --root <dir>
 |---|---|---|
 | **Ruby** | Constant references resolved to files via Zeitwerk conventions (Prism parser) | No `require`s in Rails. Must handle Rails magic: `has_many`/`belongs_to`/`has_one` → model constants, `constantize`, `send` (best-effort, flagged). Optional precise mode: generate temporary Packwerk `package.yml` from the map, run `packwerk check`, map back. |
 | **Elixir** | `mix xref graph --format json` (Mix 1.19+) | File-level compile/runtime deps for free, without lines. |
-| **Python** | `grimp`, installed with import-linter | Every import with its line; module names are mapped to files. |
+| **Python** | `ast`, in Python's standard library | Every import with its line; module names are mapped to files from the project's layout, without running it. |
 | **Node/TS** | TS compiler API | Every import with its line, resolved through each package's tsconfig. |
 
 ### 8.3 Distribution

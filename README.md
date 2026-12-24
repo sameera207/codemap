@@ -152,9 +152,10 @@ without its adapter, a language's references aren't checked, which is only a war
 | Language | Picked when the repo has | What it follows |
 |---|---|---|
 | Node / TypeScript | `package.json` | imports, `require()`, dynamic `import()`, re-exports |
+| Python | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt` or `Pipfile` | `import` and `from … import`, absolute and relative |
 | Ruby / Rails | `Gemfile` | constant references (resolved like Ruby and Zeitwerk do), Rails associations, `require` |
 
-The Ruby adapter runs on your Ruby and needs prism 1.0+ (`gem install prism` on Ruby 3.3). Adapters live in
+The Python adapter needs Python 3.9+. The Ruby adapter runs on your Ruby and needs prism 1.0+ (`gem install prism` on Ruby 3.3). Adapters live in
 [codemap-adapters](https://github.com/sameera207/codemap-adapters), with what each one reports and how to add a
 language.
 

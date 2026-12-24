@@ -30,6 +30,10 @@ describe("codemap init picks adapters from the repo's languages", () => {
     expect(init(["package.json", "Gemfile"])).toEqual(["node@^0.1", "ruby@^0.1"]);
   });
 
+  it.each(["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile"])("python for a %s", (file) => {
+    expect(init([file])).toEqual(["python@^0.1"]);
+  });
+
   it("none for neither", () => {
     expect(init([])).toEqual([]);
     expect(readFileSync(join(root!, ".codemap/config.yaml"), "utf8")).toContain("adapters:\n  []");
