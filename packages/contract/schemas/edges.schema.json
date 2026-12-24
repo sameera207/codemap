@@ -5,13 +5,13 @@
   "type": "array",
   "items": {
     "type": "object",
-    "required": ["from", "kind", "line"],
+    "required": ["from", "kind"],
     "properties": {
       "from": { "type": "string", "description": "Repo-relative path, forward slashes" },
       "to": { "type": "string", "description": "Repo-relative target file" },
       "package": { "type": "string", "description": "External package name (kind: package)" },
       "kind": { "enum": ["import", "type-import", "dynamic-import", "require", "export", "constant", "package"] },
-      "line": { "type": "integer", "minimum": 0 },
+      "line": { "type": "integer", "minimum": 0, "description": "Line in `from`, from 1; leave it out (or 0) when the tool doesn't report one" },
       "dynamic": { "type": "boolean" }
     },
     "if": { "properties": { "kind": { "const": "package" } } },

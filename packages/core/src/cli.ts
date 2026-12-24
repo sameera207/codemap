@@ -223,7 +223,9 @@ async function check(args: Args): Promise<number> {
     else console.log("✔ checks clear: nothing changed");
     return 0;
   }
-  const a = await analyze(root, { files, strict: args.flags.has("strict") || undefined, fetch: args.flags.has("fetch") });
+  // With --base (CI), the code is taken as built; without it, these are edits in progress.
+  const unbuilt = files !== undefined && !flag(args, "base");
+  const a = await analyze(root, { files, strict: args.flags.has("strict") || undefined, fetch: args.flags.has("fetch"), unbuilt });
   const ok = !a.findings.some((f) => f.severity === "error");
   if (flag(args, "format") === "json") {
     console.log(JSON.stringify({ ok, findings: a.findings, scope: a.scope, observed: a.observed, durationMs: a.durationMs }, null, 2));

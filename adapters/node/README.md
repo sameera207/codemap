@@ -1,7 +1,7 @@
 # @codemap/adapter-node
 
-Reference Node/TypeScript adapter, built on the TypeScript compiler API. It lives here until the
-contract is proven, then moves out.
+Reference Node/TypeScript adapter, built on the TypeScript compiler API. It ships with Codemap; other
+languages' adapters live in the shared `codemap-adapters` repo (D16).
 
 ```sh
 codemap-adapter-node describe

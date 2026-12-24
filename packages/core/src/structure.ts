@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import type { Analysis } from "./analyze.js";
+import { edgeAt, type Analysis } from "./analyze.js";
 import { isAncestor, matcher } from "./ownership.js";
 import { MAX_NESTING, nestingDepth, nestingParent } from "./nesting.js";
 
@@ -582,7 +582,7 @@ export function tryGrouping(analysis: Analysis, parentId: string, specs: GroupSp
     const key = `${from}\0${to}`;
     const p = pairs.get(key) ?? { from, to, count: 0, examples: [] };
     p.count++;
-    if (p.examples.length < 3) p.examples.push(`${e.from}:${e.line} → ${e.to}`);
+    if (p.examples.length < 3) p.examples.push(`${edgeAt(e)} → ${e.to}`);
     pairs.set(key, p);
   }
   const lines = [...pairs.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));

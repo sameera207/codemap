@@ -8,6 +8,16 @@ describe("contract validators", () => {
     expect(validateSignatures([{ name: "charge", arity: 1, params: [{ name: "id", kind: "keyreq" }] }])).toHaveLength(1);
   });
 
+  it("accepts edges without a line, for tools that don't report one", () => {
+    expect(validateEdges([{ from: "a.ex", to: "b.ex", kind: "constant" }])[0].line).toBeUndefined();
+    expect(() => validateEdges([{ from: "a", to: "b", kind: "import", line: "3" }])).toThrow(/line/);
+  });
+
+  it("accepts an adapter that says it needs a build", () => {
+    expect(validateDescribe({ contract: 1, language: "java", commands: ["edges"], needsBuild: true }).needsBuild).toBe(true);
+    expect(() => validateDescribe({ contract: 1, language: "java", commands: [], needsBuild: "yes" })).toThrow(/needsBuild/);
+  });
+
   it("rejects invalid output with a path", () => {
     expect(() => validateDescribe({ contract: 2, language: "x", commands: [] })).toThrow(ContractError);
     expect(() => validateEdges([{ from: "a", kind: "import", line: 1 }])).toThrow(/\$\[0\]\.to/);

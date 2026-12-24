@@ -95,13 +95,21 @@ handling; optional precise mode via generated temporary Packwerk config.
 **Why:** One developer works across Ruby, Elixir, Python and Node repos; polyglot repos need
 several adapters at once.
 
-### D16. Monorepo for core + plugin + editor; adapters in separate repos
+### D16. Monorepo for core + plugin + editor + Node adapter; other adapters in one shared repo
 **Decision:** This repo (pnpm + Turborepo + Changesets) holds `core`, `contract`, `plugin`,
-`editor` and a reference Node adapter. Ruby/Elixir/Python adapters live in
-`codemap-adapter-<lang>` repos.
+`editor` and the Node adapter, which ships with Codemap. Every other adapter (Ruby, Python, Elixir, …) lives in
+one shared repo, `codemap-adapters`, each released on its own. They aren't on this repo's map: that
+repo has its own, with lines to the contract's port here (D29).
 **Why:** Plugin and editor must ship as one unit with the core they were built against;
-atomic format changes. Adapters use their own toolchains and registries.
-**Mitigation:** Explicit contract version; conformance suite runs in each adapter's CI.
+atomic format changes. Codemap already runs on Node, so the Node adapter needs no other toolchain; the others
+bring theirs, and would bring it into this repo's build and tests.
+**Mitigation:** Explicit contract version; the contract is published so the adapters repo can depend on it;
+the conformance suite runs in that repo's CI.
+**Rejected (2026-12-24):** A repo per language, as first decided. Adapters are thin (D30), too small to each
+carry their own CI, releases and issues, and a contract change can be made and tested across all of them in one
+pull request. The cost is a CI that needs every language installed. Anyone can still publish an adapter from
+their own repo: the contract is all it needs.
+**Until it moves:** the Ruby adapter is still in `adapters/ruby`.
 
 ### D17. Core in TypeScript
 **Decision:** `@codemap/core` is TypeScript, shared by the Electron editor and the plugin.
@@ -280,6 +288,29 @@ against and sees what changed. Opening the app shouldn't need a repo: the worksp
 teams' hubs disagree); copying other repos' maps into a workspace (a second copy drifts); a central
 registry of callers (a CI step may collect them later); opening PRs automatically.
 See [specs/multi-repo.md](specs/multi-repo.md).
+
+### D30. Adapters wrap existing tools; Codemap does the judging
+**Decision:** An adapter runs a dependency tool its language already has and converts the output to the
+contract's `edges`. The tool reads the code; core alone compares it with the map. The tool isn't bundled: it's a
+dependency the user installs in their project. We write our own extraction only where no tool fits. An adapter runs the
+tool with its own settings, not the team's, and says clearly when the tool is missing or too old. The contract allows for what such tools
+can't give: `line` is optional, and an adapter that reads compiled code says `needsBuild`, so core leaves it
+out of checks made straight after an edit.
+**Why:** A parser and import resolver per language is more than we can maintain, and the tools' authors already
+keep up with their languages. Judging in core keeps one set of rules (boundaries, containers, nesting, kinds)
+for every language, and gives the canvas every reference, not only the violations. In the project, the team
+controls the tool's version and CI gets the same one.
+**Tried (2026-12-24):** import-linter's engine, `grimp`, gives every import with its line. dependency-cruiser
+found the same file references as our Node adapter, but has no line numbers and leaves workspace packages pointing at
+`dist/`. ArchUnit needs compiled classes and misses references to inlined constants, which `jdeps` sees.
+Packwerk needs a Rails app that boots, and only sees references between packages, which are folders. NetArchTest names
+the failing types and nothing else.
+**Rejected:** Generating each tool's rules from the map and importing its violations. The map would need translating
+into every tool's rule language, several can't express covers that cut across folders, and violations alone
+can't draw what the code does. Also rejected: using a team's own config for the tool, whose excludes would
+silently hide references.
+**So:** Node stays on the TypeScript compiler API, already an existing tool. Ruby keeps its Prism-based extraction,
+as Packwerk doesn't fit. Python comes first, on `grimp`.
 
 ---
 

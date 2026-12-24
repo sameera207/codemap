@@ -18,6 +18,11 @@ export interface DescribeOutput {
   version?: string;
   /** File extensions the adapter parses, e.g. [".ts", ".tsx"]. */
   extensions?: string[];
+  /**
+   * True when the adapter reads compiled output (class files, assemblies), so its answers are only as fresh as
+   * the last build. Core leaves it out of checks made straight after an edit.
+   */
+  needsBuild?: boolean;
   commands: AdapterCommand[];
 }
 
@@ -41,7 +46,8 @@ export interface Edge {
   /** External package name, for `kind: "package"`. */
   package?: string;
   kind: EdgeKind;
-  line: number;
+  /** Line in `from`. Absent (or 0) when the tool the adapter wraps doesn't report one. */
+  line?: number;
   /** True when the adapter could not resolve the reference statically. */
   dynamic?: boolean;
 }
@@ -108,6 +114,7 @@ export function validateDescribe(v: Json): DescribeOutput {
       "expected an array of strings",
     );
   }
+  expect(v.needsBuild === undefined || typeof v.needsBuild === "boolean", c, "$.needsBuild", "expected a boolean");
   return v as unknown as DescribeOutput;
 }
 
@@ -119,7 +126,7 @@ export function validateEdges(v: Json): Edge[] {
     expect(isObject(e), c, p, "expected an object");
     expect(typeof e.from === "string", c, `${p}.from`, "expected a string");
     expect(EDGE_KINDS.includes(e.kind as EdgeKind), c, `${p}.kind`, `unknown kind ${JSON.stringify(e.kind)}`);
-    expect(Number.isInteger(e.line) && (e.line as number) >= 0, c, `${p}.line`, "expected a non-negative integer");
+    expect(e.line === undefined || (Number.isInteger(e.line) && (e.line as number) >= 0), c, `${p}.line`, "expected a non-negative integer, or nothing");
     if (e.kind === "package") {
       expect(typeof e.package === "string", c, `${p}.package`, "expected a string for kind package");
     } else {

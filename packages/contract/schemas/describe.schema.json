@@ -9,6 +9,7 @@
     "language": { "type": "string", "minLength": 1 },
     "version": { "type": "string" },
     "extensions": { "type": "array", "items": { "type": "string" } },
+    "needsBuild": { "type": "boolean", "description": "True when it reads compiled output, so its answers are only as fresh as the last build" },
     "commands": {
       "type": "array",
       "items": { "enum": ["edges", "signatures", "routes", "tables", "messages"] }

@@ -58,7 +58,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Baseline: `codemap baseline`, legacy violations don't fail
 - [x] Fixture repo: Node sample with known violations
 
-## M4 — Ruby adapter (`codemap-adapter-ruby`, separate repo)
+## M4 — Ruby adapter (`codemap-adapter-ruby`, moving to the `codemap-adapters` repo)
 - [ ] Gem skeleton + executable `codemap-adapter-ruby`
 - [ ] Prism-based constant reference extraction
 - [ ] Zeitwerk resolution (autoload paths, namespaces → files)
@@ -137,7 +137,9 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Open and link PRs from the editor; a CI step that collects every repo's outbound lines
 
 ## M9 — More adapters + GitHub
-- [ ] `codemap-adapter-elixir` (`mix xref`)
-- [ ] `codemap-adapter-python` (`ast`)
+- [x] Contract: optional `line`, `needsBuild` for adapters that read compiled code (D30)
+- [ ] Publish `@codemap/contract`, with the conformance suite (M2)
+- [ ] `codemap-adapters` repo (D16): move the Ruby adapter there with its history, and off this repo's map
+- [ ] Installers fetch the Ruby adapter from its releases instead of copying `adapters/ruby`
+- [ ] Python adapter (`grimp`), then Elixir (`mix xref`), Java, .NET, in `codemap-adapters`
 - [ ] GitHub Action: checks + before/after Mermaid PR comment
-- [ ] Move `adapters/node` to `codemap-adapter-node` once the contract is stable

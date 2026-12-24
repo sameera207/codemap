@@ -1,7 +1,7 @@
 {
   "name": "@codemap/adapter-node",
   "version": "0.1.0",
-  "description": "Reference Node/TypeScript adapter. Lives here until the contract is proven, then moves out.",
+  "description": "Reference Node/TypeScript adapter. Ships with Codemap.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
