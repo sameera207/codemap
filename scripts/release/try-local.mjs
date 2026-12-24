@@ -43,7 +43,7 @@ run("node", [join(repo, "scripts/release/update.mjs"), "install", join(release, 
 const cli = join(home, "bin/codemap");
 assert(capture(cli, ["--version"]) === latest.version, `CLI reports ${latest.version}`);
 run(cli, ["check"]);
-assert(true, "codemap check passes with the installed CLI and adapter");
+assert(true, "codemap check passes with the installed CLI");
 
 step("Publishing a fake newer version to a local feed");
 // The next patch version, so the editor (still the current version inside) sees an update to offer.

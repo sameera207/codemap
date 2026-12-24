@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { analyze, renderMap, writeRendered, loadMap, componentStructure, coversForFiles, folderView, groupingClean, structureBrief, tryGrouping, writeGrouping } from "../src/index.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 let root: string;
 
 function write(file: string, text: string) {

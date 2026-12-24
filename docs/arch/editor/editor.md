@@ -23,15 +23,13 @@ flowchart LR
     editor_main["main"]
     editor_renderer["renderer"]
   end
-  adapters["language Packages ↗"]
   contract["Language Interface ↗"]
   core["Core - Cli ↗"]
   plugin["Claude Code Plugin ↗"]
-  adapters -->|AdapterContract| contract
   core -->|AdapterContract| contract
   editor -->|CoreApi| core
   plugin -->|CoreApi| core
   classDef ghost stroke-dasharray:3 3,fill:#f7f5f0,color:#6b6f76
-  class adapters,contract,core,plugin ghost
+  class contract,core,plugin ghost
 ```
 <!-- codemap:generated:end -->

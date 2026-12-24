@@ -13,7 +13,7 @@ import { zoomTier } from "../src/renderer/EdgePrompts.js";
 import { canDrill, crumbs, ghostFor, jumpTargets, levelCounts, parentView, searchTargets, startView, viewComponents, viewExists, viewOf, viewRoots } from "../src/renderer/views.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 
 describe("views on fixtures/node-sample as is: one container", () => {
   let a: Analysis;
@@ -42,7 +42,7 @@ describe("views with virtual containers", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-views-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     createComponent(root, { id: "commerce", label: "Commerce", container: true });
     moveComponent(root, "orders", "commerce");
     moveComponent(root, "payments", "commerce");

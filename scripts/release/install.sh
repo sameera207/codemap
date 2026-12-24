@@ -43,6 +43,6 @@ cat <<EOF
 Put the CLI on your PATH (add this to ~/.zshrc):
   export PATH="$HOME_DIR/bin:\$PATH"
 
-Then, in a repo: codemap init, and codemap open for the editor.
+Then, in a repo: codemap init, codemap adapters install for its languages, and codemap open for the editor.
 In Claude Code, start a new session to load the plugin (/codemap:init, /codemap:open).
 EOF

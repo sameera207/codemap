@@ -589,8 +589,8 @@ version and hash to `ports.lock`. The PR diff on `ports.lock` makes contract cha
 ## 8. Adapters (language adapters)
 
 ### 8.1 Contract
-A adapter is an **executable** that speaks JSON over stdin/stdout. Adapters are written in their
-own language (Ruby adapter in Ruby using Prism, Elixir adapter uses `mix xref`, etc.).
+An adapter is an **executable** that speaks JSON over stdin/stdout. It runs a tool its language already has
+and converts the output (D30); the user installs that tool in their project.
 
 ```
 codemap-adapter-<lang> describe
@@ -614,21 +614,28 @@ codemap-adapter-<lang> messages --root <dir>
 
 - Output validated against `@codemap/contract` JSON schema.
 - Core merges output from multiple adapters (polyglot repos).
+- `line` is optional in `edges` (absent or 0: the tool doesn't report it); findings then name only the file.
+- `describe` may say `"needsBuild": true` when the adapter reads compiled code. Checks of edits in progress (the
+  hooks, `--files`, `--changed` without `--base`) leave it out with a `skipped` warning, since it would report on the
+  last build. Full checks and `--base` run it, so CI must build first.
 - Adapters declare `commands` they support; checks skip rules a adapter can't serve.
 
 ### 8.2 Per-language notes
 | Adapter | Edges | Notes |
 |---|---|---|
 | **Ruby** | Constant references resolved to files via Zeitwerk conventions (Prism parser) | No `require`s in Rails. Must handle Rails magic: `has_many`/`belongs_to`/`has_one` → model constants, `constantize`, `send` (best-effort, flagged). Optional precise mode: generate temporary Packwerk `package.yml` from the map, run `packwerk check`, map back. |
-| **Elixir** | `mix xref graph --format` output | Easiest adapter: file-level compile/runtime deps for free. |
-| **Python** | `ast` imports | Resolve relative imports against package roots. |
-| **Node/TS** | TS compiler API or dependency-cruiser | Reference adapter lives in this monorepo (`adapters/node`). |
+| **Elixir** | `mix xref graph --format json` (Mix 1.19+) | File-level compile/runtime deps for free, without lines. |
+| **Python** | `grimp`, installed with import-linter | Every import with its line; module names are mapped to files. |
+| **Node/TS** | TS compiler API | Every import with its line, resolved through each package's tsconfig. |
 
 ### 8.3 Distribution
-- Ruby → gem, Elixir → Hex/escript, Python → PyPI, Node → npm, or GitHub release binaries.
-- The plugin's adapter manager installs into a global cache `~/.codemap/adapters/<lang>@<version>/`,
-  shared across repos; each repo pins versions in `.codemap/config.yaml`.
-- Each adapter's CI runs the `@codemap/contract` conformance suite.
+- Adapters are released from the `codemap-adapters` repo (D16), whose `index.json` lists each version with its
+  download, checksum and contract version. Codemap's own installer includes none.
+- `codemap adapters install` puts the newest version each repo's `.codemap/config.yaml` allows into a global cache,
+  `~/.codemap/adapters/<lang>@<version>/`, shared across repos. Naming adapters (`install node ruby@^0.1`) works
+  outside a repo too. A download that doesn't match its checksum isn't installed. `CODEMAP_ADAPTERS_INDEX` (a URL or
+  a file) replaces the index, for a mirror.
+- Each adapter's CI runs the `@codemap/contract` conformance suite, `codemap-conformance` (see `packages/contract/README.md`).
 
 ---
 
@@ -650,7 +657,8 @@ codemap diff [ref]        # semantic map diff vs a git ref
 codemap approve <Port>    # bump version + update ports.lock
 codemap baseline          # freeze current violations
 codemap plan              # print/emit the pending change plan
-codemap adapters install    # install adapters listed in config
+codemap adapters install [<name>[@<range>]...]
+                          # download the adapters listed in config, or the ones named (§8.3)
 codemap brief <c> --internal [--depth <n|files>] [--grouping <file> [--write]]
                           # structure inside a component from its references (hubs, loops, layers,
                           # entry points, tests), by folder past 60 code files (--depth to change);

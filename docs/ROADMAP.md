@@ -46,9 +46,9 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M2 — Contract + reference Node adapter
 - [x] `@codemap/contract`: JSON schemas for `describe`, `edges`, `signatures` (`routes`, `tables`, `messages` to come)
-- [ ] Conformance suite (fixtures + expected outputs), runnable from any adapter's CI
+- [x] Conformance suite (`codemap-conformance`: a sample project + expected output), runnable from any adapter's CI
 - [x] Adapter runner in core: spawn, timeout, validate, merge multi-adapter output
-- [x] `adapters/node`: `describe`, `edges` (TS compiler API), `signatures`
+- [x] Node adapter (now in `codemap-adapters`): `describe`, `edges` (TS compiler API), `signatures`
 
 ## M3 — Checks v1
 - [x] Boundary check (undeclared lines)
@@ -58,14 +58,14 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Baseline: `codemap baseline`, legacy violations don't fail
 - [x] Fixture repo: Node sample with known violations
 
-## M4 — Ruby adapter (`codemap-adapter-ruby`, separate repo)
+## M4 — Ruby adapter (`codemap-adapter-ruby`, in the `codemap-adapters` repo)
 - [ ] Gem skeleton + executable `codemap-adapter-ruby`
 - [ ] Prism-based constant reference extraction
 - [ ] Zeitwerk resolution (autoload paths, namespaces → files)
 - [ ] Rails associations (`has_many`, `belongs_to`, `has_one`, `through`)
 - [ ] Flag unresolvable dynamic dispatch (`send`, `constantize`)
 - [ ] `signatures` (method name, arity, kwargs)
-- [ ] Passes `@codemap/contract` conformance in CI
+- [x] Passes the `@codemap/contract` conformance suite (`pnpm test`)
 - [ ] **Milestone demo:** observe + baseline on the real monolith
 
 ## M5 — Claude Code plugin (`@codemap/plugin`)
@@ -137,7 +137,10 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Open and link PRs from the editor; a CI step that collects every repo's outbound lines
 
 ## M9 — More adapters + GitHub
-- [ ] `codemap-adapter-elixir` (`mix xref`)
-- [ ] `codemap-adapter-python` (`ast`)
+- [x] Contract: optional `line`, `needsBuild` for adapters that read compiled code (D30)
+- [x] `codemap-adapters` repo (D16): the Node and Ruby adapters moved there with their history, off this repo's map
+- [x] `codemap adapters install`; Codemap's installer no longer includes adapters
+- [x] Releases include the contract package, for the adapters repo's conformance tests
+- [ ] Publish the contract to npm, once others write adapters (`@codemap` is taken there; `codemap-contract` is free)
+- [ ] Python adapter (`grimp`), then Elixir (`mix xref`), Java, .NET, in `codemap-adapters`
 - [ ] GitHub Action: checks + before/after Mermaid PR comment
-- [ ] Move `adapters/node` to `codemap-adapter-node` once the contract is stable

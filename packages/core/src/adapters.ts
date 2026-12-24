@@ -29,6 +29,11 @@ function entryCommand(path: string): string[] {
   return /\.(c|m)?js$/.test(path) ? [process.execPath, path] : [path];
 }
 
+/** The adapter's entry inside its folder in the cache, if it's there. */
+export function adapterEntry(dir: string, name: string): string | undefined {
+  return [`bin/codemap-adapter-${name}`, "adapter.mjs", "adapter.js"].map((e) => join(dir, e)).find((p) => existsSync(p));
+}
+
 function fromCache(ref: AdapterRef): string[] | undefined {
   const dir = adapterCacheDir();
   if (!existsSync(dir)) return undefined;
@@ -38,11 +43,8 @@ function fromCache(ref: AdapterRef): string[] | undefined {
     .filter((v) => valid(v));
   const version = maxSatisfying(versions, ref.range ?? "*");
   if (!version) return undefined;
-  const base = join(dir, `${ref.name}@${version}`);
-  for (const entry of [`bin/codemap-adapter-${ref.name}`, "adapter.mjs", "adapter.js"]) {
-    if (existsSync(join(base, entry))) return entryCommand(join(base, entry));
-  }
-  return undefined;
+  const entry = adapterEntry(join(dir, `${ref.name}@${version}`), ref.name);
+  return entry ? entryCommand(entry) : undefined;
 }
 
 function onPath(name: string): string | undefined {

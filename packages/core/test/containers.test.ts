@@ -16,7 +16,7 @@ import { containerBrief, findContainer, loadBriefInput, systemBrief } from "../s
 import { execFileSync, spawnSync } from "node:child_process";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 
 describe("containers on fixtures/node-sample as is", async () => {
   const a = await analyze(fixture);
@@ -51,7 +51,7 @@ describe("virtual containers on a copy of fixtures/node-sample", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-containers-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     // Two virtual containers carved in this repo, and one other codebase.
     createComponent(root, { id: "commerce", label: "Commerce", container: true });
     createComponent(root, { id: "messaging", label: "Messaging", container: true });

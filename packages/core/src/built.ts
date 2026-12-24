@@ -1,7 +1,7 @@
 // Mark a planned component or an open goal built: the step that closes the loop, for any workflow.
 // Before this was a command, `/codemap:build` edited the frontmatter itself, so another workflow (a story
 // implementer, a spec tool) couldn't close a goal without knowing Codemap's file format.
-import { analyze } from "./analyze.js";
+import { analyze, edgeAt } from "./analyze.js";
 import { findComponent, loadBriefInput } from "./brief.js";
 import { changeGoals } from "./change.js";
 import { editGoal, finishChange, updateComponent } from "./edit.js";
@@ -64,7 +64,8 @@ export interface RemainingRef {
   to: string;
   via?: string;
   from: string;
-  line: number;
+  /** Absent when the adapter's tool doesn't report lines. */
+  line?: number;
   target: string;
 }
 
@@ -99,7 +100,7 @@ export function removalRefs(component: Pick<Component, "id" | "lines">, goal: st
 
 /** Why `ref` can't be marked built while `refs` remain: the components still used, and where. */
 export function stillUsedMessage(ref: string, refs: RemainingRef[]): string {
-  const shown = refs.slice(0, 20).map((r) => `${r.from}:${r.line} → ${r.target}`);
+  const shown = refs.slice(0, 20).map((r) => `${edgeAt(r)} → ${r.target}`);
   return (
     `${ref} isn't marked built: the code still uses ${[...new Set(refs.map((r) => r.to))].join(", ")}, which the goal removes (${refs.length} reference${refs.length === 1 ? "" : "s"}):\n  ` +
     shown.join("\n  ") +

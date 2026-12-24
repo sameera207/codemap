@@ -1,8 +1,8 @@
 codemap: 1
 map_root: docs/arch
 adapters:
-  # The workspace build, so tests exercise the current adapter.
+  # The released adapter this repo pins in its package.json.
   - name: node
-    command: node ../../adapters/node/dist/cli.js
+    command: node ../../node_modules/codemap-adapter-node/adapter.mjs
 include:
   - "src/**"

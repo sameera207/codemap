@@ -8,7 +8,7 @@ import { buildGraph, goalMerges, nowAnalysis, pairLines } from "../src/renderer/
 import type { EditorState } from "../src/shared/state.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 
 // A goal planned on a line that already works: one edge on the canvas, with the goal as a chip.
 describe("goals on a line that already works", () => {
@@ -18,7 +18,7 @@ describe("goals on a line that already works", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-goal-lines-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     editGoal(root, "orders", { add: { text: "Refund cancelled orders", id: "refunds" } });
     connectComponents(root, { from: "orders", to: "payments", via: "ChargeCustomer", goal: "refunds", note: "Refunds a cancelled order" });
     a = await analyze(root);
@@ -65,7 +65,7 @@ describe("a goal that removes a line", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-removal-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     planRemoval(root, { from: "orders", to: "payments", via: "ChargeCustomer" }, { add: { text: "Charge through a queue", id: "queue-charges" } });
     a = await analyze(root);
   });

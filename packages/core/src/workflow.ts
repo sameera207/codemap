@@ -367,7 +367,7 @@ const MAX_PROBLEMS = 10;
 export async function checkChanged(root: string, base?: string): Promise<CheckResult> {
   const files = changedFiles(root, base);
   if (!files.length) return { check: "changed", ok: true, problems: [] };
-  const a = await analyze(root, { files });
+  const a = await analyze(root, { files, unbuilt: !base });
   const errors = a.findings.filter((f) => f.severity === "error");
   const problems = errors.slice(0, MAX_PROBLEMS).map((f) => `[${f.check}] ${f.message}`);
   if (errors.length > MAX_PROBLEMS) problems.push(`… and ${errors.length - MAX_PROBLEMS} more (run \`codemap check --changed\`)`);

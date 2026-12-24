@@ -2,7 +2,7 @@ codemap: 1
 name: AdapterContract
 component: contract
 direction: inbound
-version: 1.0.0
+version: 1.1.0
 implemented_by:
   node: "packages/contract/src/index.ts"
 operations:
@@ -12,6 +12,7 @@ operations:
       contract: int
       language: string
       commands: list<string>
+      needsBuild: { type: bool, optional: true }
   - name: edges
     input:
       root: string
@@ -30,7 +31,7 @@ types:
     to: { type: string, optional: true }
     package: { type: string, optional: true }
     kind: string
-    line: int
+    line: { type: int, optional: true }
   Signature:
     name: string
     arity: int

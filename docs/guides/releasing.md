@@ -19,7 +19,7 @@ curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/instal
 export PATH="$HOME/.codemap/bin:$PATH"   # add to ~/.zshrc
 ```
 
-This installs the CLI, the Node adapter, `Codemap.app`, the updater, and the plugin (it runs
+This installs the CLI, `Codemap.app`, the updater, and the plugin (it runs
 `claude plugin marketplace add ~/.codemap/plugin` and `claude plugin install codemap@codemap`).
 Start a new Claude Code session to load the plugin. Running it again reinstalls the latest release.
 
@@ -36,7 +36,7 @@ The updater is `~/.codemap/update.mjs` (source: `scripts/release/update.mjs`). T
 
 An update reads the latest release's `latest.json` and downloads the `codemap-<version>-darwin-arm64.tar.gz`
 it names, both with curl from the public release assets. It then swaps in
-the CLI, adapter, app, plugin and updater, and refreshes the plugin with
+the CLI, app, plugin and updater, and refreshes the plugin with
 `claude plugin marketplace update codemap` + `claude plugin update codemap@codemap`. The new plugin
 takes effect in new sessions.
 
@@ -77,8 +77,11 @@ asks, cancels a run still waiting for a runner, publishes the release and checks
 run is already building, it stops and leaves that run to finish. Don't re-run the workflow afterwards: it would
 replace the published files with a new build.
 
-The Node adapter keeps its own version. Bump `adapters/node/package.json` by hand when its output
-changes, so repos that pin `node@^x` keep resolving.
+Adapters are released from [codemap-adapters](https://github.com/sameera207/codemap-adapters), each with its own
+version. A Codemap release doesn't include or update them, and leaves the ones already installed alone. The Node
+adapter this repo's own tests and checks use is pinned in the root `package.json`.
+
+Each release also has `codemap-contract-<version>.tgz`, which the adapters repo tests against.
 
 ## Testing locally
 
@@ -105,11 +108,10 @@ the `codemap` marketplace points at your checkout.
 
 ```
 codemap-<version>-darwin-arm64/
-  manifest.json              version, platform, adapter versions, commit
+  manifest.json              version, platform, commit
   update.mjs                 installer/updater
   bin/codemap.mjs            CLI (one esbuild bundle)
-  adapters/node@<v>/adapter.mjs
-  adapters/ruby@<v>/bin/codemap-adapter-ruby, lib/   runs on the machine's Ruby (prism 1.0+)
+  adapters/                  empty: updaters up to 0.3.4 expect the folder
   editor/Codemap.app         Electron app (main bundled with esbuild, ad-hoc signed)
   plugin/                    one-plugin marketplace: .claude-plugin/marketplace.json + codemap/
 ```

@@ -11,7 +11,7 @@ import { pushApart } from "../src/renderer/pushApart.js";
 import type { EditorState } from "../src/shared/state.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 const opts = { showLibraryUse: false };
 
 describe("pushApart", () => {
@@ -62,7 +62,7 @@ describe("the system canvas, with containers expanded in place", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-canvas-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     createComponent(root, { id: "commerce", label: "Commerce", container: true });
     moveComponent(root, "orders", "commerce");
     moveComponent(root, "payments", "commerce");
@@ -178,7 +178,7 @@ describe("a connection between two virtual containers", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-connect-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     createComponent(root, { id: "core", label: "Core", container: true, status: "planned" });
     createComponent(root, { id: "model-port", label: "Model port", container: true, status: "planned" });
     connectComponents(root, { from: "core", to: "model-port", note: "Core asks for a completion" });

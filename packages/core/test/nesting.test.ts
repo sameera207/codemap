@@ -10,7 +10,7 @@ import { nestingDepth, nestingFindings, nestingParent, parentLine, tooDeep } fro
 import type { CodeMap, Component } from "../src/types.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 
 const c = (id: string, extra: Partial<Component> = {}) => ({ id, label: id, kind: "module", covers: [], ports: [], file: `docs/arch/${id}.md`, extra: {}, ...extra }) as unknown as Component;
 // commerce is a container; payments has a nested refunds; orders has a nested fulfilment.
@@ -71,7 +71,7 @@ describe("nesting on a copy of fixtures/node-sample", () => {
     root = mkdtempSync(join(tmpdir(), "codemap-nesting-"));
     cpSync(fixture, root, { recursive: true });
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 

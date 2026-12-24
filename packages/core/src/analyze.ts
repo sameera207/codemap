@@ -19,7 +19,7 @@ export interface ObservedLine {
   count: number;
   /** True when a line allows it. */
   declared: boolean;
-  refs: { from: string; to: string; line: number; kind: Edge["kind"] }[];
+  refs: { from: string; to: string; line?: number; kind: Edge["kind"] }[];
 }
 
 export interface AdapterStatus {
@@ -62,6 +62,16 @@ export interface AnalyzeOptions {
   strict?: boolean;
   /** Fetch the maps of other repos this one links to before checking those lines (`codemap check --fetch`). */
   fetch?: boolean;
+  /**
+   * The code was just edited and may not be built (hooks, `--changed` without a base): leave out adapters that read
+   * compiled output, which would report on the last build instead.
+   */
+  unbuilt?: boolean;
+}
+
+/** Where a reference is: `file:line`, or just the file when the adapter's tool doesn't report lines. */
+export function edgeAt(e: Pick<Edge, "from" | "line">): string {
+  return e.line ? `${e.from}:${e.line}` : e.from;
 }
 
 function lineAllows(map: CodeMap, from: string, to: string): boolean {
@@ -86,15 +96,17 @@ async function collectEdges(
   config: Config,
   scope: string[] | undefined,
   findings: Finding[],
-): Promise<{ edges: Edge[]; adapters: AdapterStatus[] }> {
+  unbuilt: boolean,
+): Promise<{ edges: Edge[]; adapters: AdapterStatus[]; unbuiltSkips: string[] }> {
   const edges: Edge[] = [];
   const adapters: AdapterStatus[] = [];
+  const unbuiltSkips: string[] = [];
   for (const ref of config.adapters) {
     const resolved = resolveAdapter(root, ref);
     if (!resolved) {
       const error = `adapter ${ref.name}${ref.range ? `@${ref.range}` : ""} is not installed`;
       adapters.push({ name: ref.name, error });
-      findings.push({ check: "adapter", severity: "warning", message: `${error}; reference checks for it were skipped` });
+      findings.push({ check: "adapter", severity: "warning", message: `${error}, so references it reports weren't checked; run \`codemap adapters install\`` });
       continue;
     }
     const adapter = new Adapter(resolved, root);
@@ -109,6 +121,10 @@ async function collectEdges(
         files = files.filter((f) => exts.some((e) => f.endsWith(e)));
       }
       if (files && files.length === 0) continue;
+      if (unbuilt && status.describe.needsBuild) {
+        unbuiltSkips.push(ref.name);
+        continue;
+      }
       edges.push(...(await adapter.edges(files)));
     } catch (e) {
       status.error = (e as Error).message;
@@ -120,7 +136,7 @@ async function collectEdges(
   } else if (!adapters.some((p) => p.describe?.commands.includes("edges"))) {
     findings.push({ check: "skipped", severity: "warning", message: "no adapter serves `edges`; boundary checks skipped" });
   }
-  return { edges, adapters };
+  return { edges, adapters, unbuiltSkips };
 }
 
 /**
@@ -146,7 +162,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
 
   findings.push(...nestingFindings(map));
 
-  const { edges, adapters } = await collectEdges(root, config, scope, findings);
+  const { edges, adapters, unbuiltSkips } = await collectEdges(root, config, scope, findings, opts.unbuilt ?? false);
   const byId = new Map(map.components.map((b) => [b.id, b]));
   const observed = new Map<string, ObservedLine>();
   const externals = map.components.filter((b) => b.kind === "external");
@@ -172,10 +188,10 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
           check: "external",
           severity: "error",
           file: e.from,
-          line: e.line,
+          line: e.line || undefined,
           component: fromComponent,
           target: ext.id,
-          message: `${e.from}:${e.line} imports ${e.package}, which only ${adapter ?? ext.id} may use (${ext.id})`,
+          message: `${edgeAt(e)} imports ${e.package}, which only ${adapter ?? ext.id} may use (${ext.id})`,
         });
       }
       continue;
@@ -189,7 +205,7 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
     const key = `${fromComponent}\0${toComponent}`;
     const o = observed.get(key) ?? { from: fromComponent, to: toComponent, count: 0, declared, refs: [] };
     o.count++;
-    o.refs.push({ from: e.from, to: e.to!, line: e.line, kind: e.kind });
+    o.refs.push({ from: e.from, to: e.to!, line: e.line || undefined, kind: e.kind });
     observed.set(key, o);
 
     if (byId.get(fromComponent)!.kind === "library" && target.kind === "module") {
@@ -197,10 +213,10 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         check: "library",
         severity: "error",
         file: e.from,
-        line: e.line,
+        line: e.line || undefined,
         component: fromComponent,
         target: toComponent,
-        message: `${e.from}:${e.line} references ${e.to}: library ${fromComponent} may not depend on module ${toComponent}`,
+        message: `${edgeAt(e)} references ${e.to}: library ${fromComponent} may not depend on module ${toComponent}`,
       });
     } else if (!declared) {
       // Nested components link through their parents (D26), so name the line to draw at that level.
@@ -209,10 +225,10 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
         check: "boundary",
         severity: "error",
         file: e.from,
-        line: e.line,
+        line: e.line || undefined,
         component: fromComponent,
         target: toComponent,
-        message: `${e.from}:${e.line} references ${e.to}, but there is no line ${want.from} → ${want.to}`,
+        message: `${edgeAt(e)} references ${e.to}, but there is no line ${want.from} → ${want.to}`,
       });
     }
   }
@@ -239,6 +255,15 @@ export async function analyze(root: string, opts: AnalyzeOptions = {}): Promise<
       const dragons = f.component ? byId.get(f.component)?.dragons : false;
       if (f.severity === "warning" && !dragons) f.severity = "error";
     }
+  }
+
+  // After the strict pass: nobody can fix this by editing, so it never fails an edit-time check.
+  for (const name of unbuiltSkips) {
+    findings.push({
+      check: "skipped",
+      severity: "warning",
+      message: `adapter ${name} reads compiled code, which may be older than these edits, so its references weren't checked; build, then run \`codemap check\``,
+    });
   }
 
   // After the strict pass: findings about another repo choose their own severity (spec §4.1).

@@ -7,7 +7,7 @@ interface Props {
   /** The line that works today. */
   line: Line;
   /** The code that uses it: each reference along it. */
-  refs: { from: string; to: string; line: number; kind: string }[];
+  refs: { from: string; to: string; line?: number; kind: string }[];
   onClose(): void;
   onPlanned(goal: string): void;
 }

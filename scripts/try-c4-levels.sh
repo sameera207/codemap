@@ -41,8 +41,8 @@ if [[ -e "$DEMO" ]]; then
 fi
 cp -R "$ROOT/fixtures/node-sample" "$DEMO"
 touch "$DEMO/.codemap-c4-demo"
-# The fixture's adapter path is relative to this checkout; point it at the built adapter.
-sed -i.bak "s#node ../../adapters/node/dist/cli.js#node $ROOT/adapters/node/dist/cli.js#" "$DEMO/.codemap/config.yaml" && rm "$DEMO/.codemap/config.yaml.bak"
+# The fixture's adapter path is relative to this checkout; point it at the installed one.
+sed -i.bak "s#node ../../node_modules/codemap-adapter-node/adapter.mjs#node $ROOT/node_modules/codemap-adapter-node/adapter.mjs#" "$DEMO/.codemap/config.yaml" && rm "$DEMO/.codemap/config.yaml.bak"
 
 # Carve: a Commerce container holding Orders and Payments, with Refunds nested in Payments. Legacy,
 # Notifications and Shared stay in Ungrouped; Stripe stays an external beside them.
