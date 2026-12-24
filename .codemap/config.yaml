@@ -7,6 +7,5 @@ strict: false
 include:
   - "packages/**"
   - "apps/**"
-  - "adapters/**"
 exclude:
   - "fixtures/**"

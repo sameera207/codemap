@@ -160,7 +160,6 @@ docs/arch/
   contract/contract.md  covers: packages/contract/**
   plugin/plugin.md      covers: packages/plugin/**
   editor/editor.md      covers: apps/editor/**
-  adapters/node/node.md   covers: adapters/node/**
 .codemap/
   config.yaml           adapters: [node]
 ```

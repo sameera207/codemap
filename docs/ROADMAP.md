@@ -48,7 +48,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [x] `@codemap/contract`: JSON schemas for `describe`, `edges`, `signatures` (`routes`, `tables`, `messages` to come)
 - [x] Conformance suite (`codemap-conformance`: a sample project + expected output), runnable from any adapter's CI
 - [x] Adapter runner in core: spawn, timeout, validate, merge multi-adapter output
-- [x] `adapters/node`: `describe`, `edges` (TS compiler API), `signatures`
+- [x] Node adapter (now in `codemap-adapters`): `describe`, `edges` (TS compiler API), `signatures`
 
 ## M3 — Checks v1
 - [x] Boundary check (undeclared lines)
@@ -58,7 +58,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Baseline: `codemap baseline`, legacy violations don't fail
 - [x] Fixture repo: Node sample with known violations
 
-## M4 — Ruby adapter (`codemap-adapter-ruby`, moving to the `codemap-adapters` repo)
+## M4 — Ruby adapter (`codemap-adapter-ruby`, in the `codemap-adapters` repo)
 - [ ] Gem skeleton + executable `codemap-adapter-ruby`
 - [ ] Prism-based constant reference extraction
 - [ ] Zeitwerk resolution (autoload paths, namespaces → files)
@@ -138,8 +138,9 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M9 — More adapters + GitHub
 - [x] Contract: optional `line`, `needsBuild` for adapters that read compiled code (D30)
-- [ ] Publish `@codemap/contract` to npm, so the adapters repo can run the conformance suite
-- [ ] `codemap-adapters` repo (D16): move the Ruby adapter there with its history, and off this repo's map
-- [ ] Installers fetch the Ruby adapter from its releases instead of copying `adapters/ruby`
+- [x] `codemap-adapters` repo (D16): the Node and Ruby adapters moved there with their history, off this repo's map
+- [x] `codemap adapters install`; Codemap's installer no longer includes adapters
+- [x] Releases include the contract package, for the adapters repo's conformance tests
+- [ ] Publish the contract to npm, once others write adapters (`@codemap` is taken there; `codemap-contract` is free)
 - [ ] Python adapter (`grimp`), then Elixir (`mix xref`), Java, .NET, in `codemap-adapters`
 - [ ] GitHub Action: checks + before/after Mermaid PR comment

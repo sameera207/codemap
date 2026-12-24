@@ -23,7 +23,7 @@ import {
 } from "../src/workflow.js";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 let root: string;
 
 function design() {
@@ -45,7 +45,7 @@ beforeEach(() => {
   cpSync(fixture, root, { recursive: true });
   // The copy lives elsewhere: point the adapter at the workspace build.
   const cfg = join(root, ".codemap/config.yaml");
-  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

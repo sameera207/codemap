@@ -626,12 +626,15 @@ codemap-adapter-<lang> messages --root <dir>
 | **Ruby** | Constant references resolved to files via Zeitwerk conventions (Prism parser) | No `require`s in Rails. Must handle Rails magic: `has_many`/`belongs_to`/`has_one` → model constants, `constantize`, `send` (best-effort, flagged). Optional precise mode: generate temporary Packwerk `package.yml` from the map, run `packwerk check`, map back. |
 | **Elixir** | `mix xref graph --format json` (Mix 1.19+) | File-level compile/runtime deps for free, without lines. |
 | **Python** | `grimp`, installed with import-linter | Every import with its line; module names are mapped to files. |
-| **Node/TS** | TS compiler API | Ships with Codemap, from this repo (`adapters/node`). |
+| **Node/TS** | TS compiler API | Every import with its line, resolved through each package's tsconfig. |
 
 ### 8.3 Distribution
-- Ruby → gem, Elixir → Hex/escript, Python → PyPI, Node → npm, or GitHub release binaries.
-- The plugin's adapter manager installs into a global cache `~/.codemap/adapters/<lang>@<version>/`,
-  shared across repos; each repo pins versions in `.codemap/config.yaml`.
+- Adapters are released from the `codemap-adapters` repo (D16), whose `index.json` lists each version with its
+  download, checksum and contract version. Codemap's own installer includes none.
+- `codemap adapters install` puts the newest version each repo's `.codemap/config.yaml` allows into a global cache,
+  `~/.codemap/adapters/<lang>@<version>/`, shared across repos. Naming adapters (`install node ruby@^0.1`) works
+  outside a repo too. A download that doesn't match its checksum isn't installed. `CODEMAP_ADAPTERS_INDEX` (a URL or
+  a file) replaces the index, for a mirror.
 - Each adapter's CI runs the `@codemap/contract` conformance suite, `codemap-conformance` (see `packages/contract/README.md`).
 
 ---
@@ -654,7 +657,8 @@ codemap diff [ref]        # semantic map diff vs a git ref
 codemap approve <Port>    # bump version + update ports.lock
 codemap baseline          # freeze current violations
 codemap plan              # print/emit the pending change plan
-codemap adapters install    # install adapters listed in config
+codemap adapters install [<name>[@<range>]...]
+                          # download the adapters listed in config, or the ones named (§8.3)
 codemap brief <c> --internal [--depth <n|files>] [--grouping <file> [--write]]
                           # structure inside a component from its references (hubs, loops, layers,
                           # entry points, tests), by folder past 60 code files (--depth to change);

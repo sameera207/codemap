@@ -14,6 +14,7 @@ export { GENERATED_END, GENERATED_START, extractGenerated, replaceGenerated, spl
 export { isAncestor, matcher, related, resolveOwnership, type Ownership } from "./ownership.js";
 export { MAX_NESTING, nestingDepth, nestingFindings, nestingParent, parentLine, parentOf, tooDeep } from "./nesting.js";
 export { Adapter, AdapterError, adapterCacheDir, resolveAdapter, type ResolvedAdapter } from "./adapters.js";
+export { installAdapters, type InstallResult } from "./install.js";
 export { mermaidFindings, renderChange, renderChangeGoals, renderComponent, renderMap, renderSystem, writeRendered, type RenderedFile } from "./render.js";
 export { analyze, whichComponent, type Analysis, type AnalyzeOptions, type ObservedLine, type AdapterStatus } from "./analyze.js";
 export { commonFolder, componentStructure, coversForFiles, folderView, FOLDER_VIEW_OVER, groupingBrief, groupingClean, isTestFile, structureBrief, tryGrouping, type ComponentStructure, type FileFacts, type FileRef, type FolderNode, type FolderView, type GroupSpec, type GroupingResult } from "./structure.js";

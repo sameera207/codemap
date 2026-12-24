@@ -18,6 +18,7 @@
   "devDependencies": {
     "@changesets/cli": "^2.27.0",
     "@types/node": "^22",
+    "codemap-adapter-node": "https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz",
     "esbuild": "^0.24",
     "turbo": "^2.1.0",
     "typescript": "^5.6.0",

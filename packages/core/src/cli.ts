@@ -8,11 +8,12 @@ import { changeBrief, changeDoc, changeExport, componentBrief, containerBrief, f
 import { changeGoals, designSnapshot, designSummary, type DesignSnapshot } from "./change.js";
 import { createChange, editNote, finishChange, updateChange, writeGrouping, type NoteEdit } from "./edit.js";
 import { loadMap } from "./map.js";
-import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, hasStateDir, loadConfig, STATE_DIR } from "./config.js";
+import { CONFIG_FILE, EDITOR_DESCRIBE_FILE, EDITOR_DESCRIBED_FILE, EDITOR_DONE_FILE, EDITOR_FOCUS_FILE, EDITOR_PID_FILE, EDITOR_WAITING_FILE, findRepoRoot, hasStateDir, loadConfig, parseAdapterRef, STATE_DIR } from "./config.js";
 import { BaseRefError, changedFiles, toPosix } from "./files.js";
 import { markBuilt, NotBuiltError, NotesChoiceError } from "./built.js";
 import { CHECKS, checkChanged, checkPlanArchitecture, checkTaskComponents, describeWhen, loadWorkflow, promptEvents, runSteps, workflowHook, type CheckName, type CheckResult, type HookMode, type WorkflowEvent } from "./workflow.js";
 import { resolveAdapter } from "./adapters.js";
+import { installAdapters } from "./install.js";
 import { renderMap, writeRendered } from "./render.js";
 import { initMap, remoteTarget } from "./codebases.js";
 import { approveUse } from "./crossrepo.js";
@@ -107,6 +108,9 @@ Commands:
     hook <mode>        for the Claude Code plugin: read hook input on stdin, print the hook's output
                        (prompt, pre, post, stop)
   adapters           Show configured adapters and where they resolve
+    install [<name>[@<range>]...]
+                       download the adapters in .codemap/config.yaml, or the ones named, into
+                       ~/.codemap/adapters (the newest version allowed; run it again to upgrade)
   init               Create .codemap/config.yaml and docs/arch/system.md
   open [id]          Launch the editor for this repo (or bring it forward if it's open), on a container or component
     --level 2          open on the containers view
@@ -273,7 +277,42 @@ async function map(args: Args): Promise<number> {
   return 0;
 }
 
-function adapters(args: Args): number {
+async function installCommand(args: Args, names: string[]): Promise<number> {
+  const root = flag(args, "repo") ? repoRoot(args) : findRepoRoot();
+  const configured = root ? loadConfig(root).adapters : [];
+  if (!names.length && !root) {
+    console.error("codemap: not in a Codemap repo; name the adapters to install, like `codemap adapters install node`");
+    return 2;
+  }
+  // One named without a range follows the repo's.
+  const refs = names.length
+    ? names.map((n) => configured.find((c) => c.name === n && !c.command) ?? parseAdapterRef(n))
+    : configured.filter((c) => !c.command);
+  if (!refs.length) {
+    console.log("nothing to install: no adapters in .codemap/config.yaml, or only ones with their own command");
+    return 0;
+  }
+  try {
+    const results = await installAdapters(refs);
+    for (const r of results) {
+      if (r.status === "failed") console.error(`✖ ${r.name}: ${r.detail}`);
+      else console.log(`✔ ${r.name}@${r.version} ${r.status === "present" ? "is already installed" : `installed in ${r.detail}`}`);
+    }
+    const unlisted = root ? results.filter((r) => r.status !== "failed" && !configured.some((c) => c.name === r.name)) : [];
+    for (const r of unlisted) console.log(`  to use it here, add \`- ${r.name}@^${r.version}\` under adapters: in ${CONFIG_FILE}`);
+    return results.some((r) => r.status === "failed") ? 1 : 0;
+  } catch (e) {
+    console.error(`codemap: ${(e as Error).message}`);
+    return 1;
+  }
+}
+
+async function adapters(args: Args): Promise<number> {
+  if (args.positional[0] === "install") return installCommand(args, args.positional.slice(1));
+  if (args.positional.length) {
+    console.error("usage: codemap adapters [install [<name>[@<range>]...]]");
+    return 2;
+  }
   const root = repoRoot(args);
   const config = loadConfig(root);
   if (!config.adapters.length) console.log("no adapters configured");
@@ -288,6 +327,8 @@ function adapters(args: Args): number {
 function init(args: Args): number {
   const root = resolve(flag(args, "repo") ?? ".");
   for (const f of initMap(root)) console.log(f === CONFIG_FILE ? `created ${f}` : `rendered ${f}`);
+  const missing = loadConfig(root).adapters.filter((ref) => !resolveAdapter(root, ref));
+  if (missing.length) console.log(`next: \`codemap adapters install\` (${missing.map((m) => m.name).join(", ")}), so checks can read your code`);
   return 0;
 }
 

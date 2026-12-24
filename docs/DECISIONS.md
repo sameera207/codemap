@@ -95,21 +95,23 @@ handling; optional precise mode via generated temporary Packwerk config.
 **Why:** One developer works across Ruby, Elixir, Python and Node repos; polyglot repos need
 several adapters at once.
 
-### D16. Monorepo for core + plugin + editor + Node adapter; other adapters in one shared repo
-**Decision:** This repo (pnpm + Turborepo + Changesets) holds `core`, `contract`, `plugin`,
-`editor` and the Node adapter, which ships with Codemap. Every other adapter (Ruby, Python, Elixir, …) lives in
-one shared repo, `codemap-adapters`, each released on its own. They aren't on this repo's map: that
-repo has its own, with lines to the contract's port here (D29).
+### D16. Monorepo for core + plugin + editor + contract; every adapter in one shared repo
+**Decision:** This repo (pnpm + Turborepo + Changesets) holds `core`, `contract`, `plugin` and `editor`. Every
+adapter (Node, Ruby, then Python, Elixir, …) lives in one shared repo,
+[`codemap-adapters`](https://github.com/sameera207/codemap-adapters), each released on its own. They aren't on this
+repo's map. Codemap's installer includes none of them: `codemap adapters install` downloads the ones a repo lists,
+from that repo's releases, found through its `index.json` and checked against the checksum there.
 **Why:** Plugin and editor must ship as one unit with the core they were built against;
-atomic format changes. Codemap already runs on Node, so the Node adapter needs no other toolchain; the others
-bring theirs, and would bring it into this repo's build and tests.
-**Mitigation:** Explicit contract version; the contract is published so the adapters repo can depend on it;
-the conformance suite runs in that repo's CI.
+atomic format changes. Adapters bring their language's toolchain, which has no place in this repo's build and tests,
+and nobody should get adapters for languages they don't use.
+**Mitigation:** Explicit contract version, also in the index, so an adapter that needs a newer Codemap isn't
+installed. Each Codemap release includes the contract package, whose conformance suite runs in the adapters repo's CI.
+**This repo's own tests and checks** use the released Node adapter, a dev dependency pinned in the root `package.json`.
 **Rejected (2026-12-24):** A repo per language, as first decided. Adapters are thin (D30), too small to each
 carry their own CI, releases and issues, and a contract change can be made and tested across all of them in one
 pull request. The cost is a CI that needs every language installed. Anyone can still publish an adapter from
-their own repo: the contract is all it needs.
-**Until it moves:** the Ruby adapter is still in `adapters/ruby`.
+their own repo: the contract is all it needs. Also rejected: keeping Node here and shipping it with Codemap, since
+it would be the one adapter built, released and installed differently.
 
 ### D17. Core in TypeScript
 **Decision:** `@codemap/core` is TypeScript, shared by the Electron editor and the plugin.
@@ -301,7 +303,7 @@ keep up with their languages. Judging in core keeps one set of rules (boundaries
 for every language, and gives the canvas every reference, not only the violations. In the project, the team
 controls the tool's version and CI gets the same one.
 **Tried (2026-12-24):** import-linter's engine, `grimp`, gives every import with its line. dependency-cruiser
-found the same file references as our Node adapter, but has no line numbers and leaves workspace packages pointing at
+found the same file references as the Node adapter, but has no line numbers and leaves workspace packages pointing at
 `dist/`. ArchUnit needs compiled classes and misses references to inlined constants, which `jdeps` sees.
 Packwerk needs a Rails app that boots, and only sees references between packages, which are folders. NetArchTest names
 the failing types and nothing else.

@@ -9,7 +9,7 @@ const hook = fileURLToPath(new URL("../scripts/workflow-hook.mjs", import.meta.u
 const context = fileURLToPath(new URL("../scripts/context-hook.mjs", import.meta.url));
 const fixture = fileURLToPath(new URL("../../../fixtures/node-sample", import.meta.url));
 const cli = fileURLToPath(new URL("../../core/dist/cli.js", import.meta.url));
-const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
 let root: string;
 const session = (n: string) => `wf-${process.pid}-${Date.now()}-${n}`;
 
@@ -26,7 +26,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "codemap-wf-hook-"));
   cpSync(fixture, root, { recursive: true });
   const cfg = join(root, ".codemap/config.yaml");
-  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

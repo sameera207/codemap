@@ -106,7 +106,7 @@ async function collectEdges(
     if (!resolved) {
       const error = `adapter ${ref.name}${ref.range ? `@${ref.range}` : ""} is not installed`;
       adapters.push({ name: ref.name, error });
-      findings.push({ check: "adapter", severity: "warning", message: `${error}; reference checks for it were skipped` });
+      findings.push({ check: "adapter", severity: "warning", message: `${error}, so references it reports weren't checked; run \`codemap adapters install\`` });
       continue;
     }
     const adapter = new Adapter(resolved, root);

@@ -114,7 +114,7 @@ step(`Publishing ${tag}`);
 for (const r of checkGitHub()) {
   run("gh", ["run", "cancel", String(r.databaseId)]);
 }
-run("gh", ["release", "create", tag, tarball, join(out, "install.sh"), join(out, "latest.json"), "--title", `Codemap ${version}`, "--generate-notes", "--verify-tag"]);
+run("gh", ["release", "create", tag, tarball, join(out, `codemap-contract-${version}.tgz`), join(out, "install.sh"), join(out, "latest.json"), "--title", `Codemap ${version}`, "--generate-notes", "--verify-tag"]);
 
 step("Reading it back");
 const dl = mkdtempSync(join(tmpdir(), "codemap-publish-"));

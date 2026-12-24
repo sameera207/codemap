@@ -120,10 +120,10 @@ describe("planned connections", () => {
 });
 
 describe("a goal that removes a line that works today", () => {
-  const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+  const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
   const withAdapter = () => {
     const config = join(root, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
   };
   const line = { from: "orders", to: "payments", via: "ChargeCustomer" };
 

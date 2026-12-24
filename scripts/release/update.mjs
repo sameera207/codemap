@@ -184,11 +184,7 @@ function installPackage(tarball) {
     mkdirSync(join(HOME, "bin"), { recursive: true });
     swap(join(pkg, "bin", "codemap.mjs"), join(HOME, "bin", "codemap.mjs"));
     writeFileSync(join(HOME, "bin", "codemap"), '#!/bin/sh\nexec node "$(dirname "$0")/codemap.mjs" "$@"\n', { mode: 0o755 });
-    // Adapters: versioned folders, so older ones that a repo pins keep working.
-    for (const a of readdirSync(join(pkg, "adapters"))) {
-      mkdirSync(join(HOME, "adapters"), { recursive: true });
-      swap(join(pkg, "adapters", a), join(HOME, "adapters", a));
-    }
+    // Adapters aren't in the package: `codemap adapters install` puts them in ~/.codemap/adapters, left as it is here.
     // Editor
     mkdirSync(join(HOME, "editor"), { recursive: true });
     swap(join(pkg, "editor", "Codemap.app"), join(HOME, "editor", "Codemap.app"));

@@ -107,14 +107,15 @@ curl -fsSL https://github.com/sameera207/codemap/releases/latest/download/instal
 echo 'export PATH="$HOME/.codemap/bin:$PATH"' >> ~/.zshrc
 ```
 
-This installs the CLI, the editor, the Node and Ruby adapters and the Claude Code plugin into
-`~/.codemap`, and keeps them up to date. Start a new Claude Code session to load the plugin.
+This installs the CLI, the editor and the Claude Code plugin into `~/.codemap`, and keeps them up to date.
+Start a new Claude Code session to load the plugin.
 
 ## Use it in a repo
 
 ```sh
 cd your-repo
 codemap init      # or /codemap:init in Claude Code: proposes a first map from your code
+codemap adapters install   # the language adapters your repo uses, so checks can read its code
 codemap open      # look at the map in the editor
 codemap check     # run the checks yourself
 ```
@@ -144,29 +145,18 @@ the rest.
 ## Languages
 
 Checks read your code through a language **adapter**. `codemap init` picks them from the repo and pins
-them in `.codemap/config.yaml`; a repo can use several.
+them in `.codemap/config.yaml`; a repo can use several. `codemap adapters install` downloads them into
+`~/.codemap/adapters`, shared by all your repos. Run it again to upgrade, and in CI before `codemap check`:
+without its adapter, a language's references aren't checked, which is only a warning.
 
 | Language | Picked when the repo has | What it follows |
 |---|---|---|
 | Node / TypeScript | `package.json` | imports, `require()`, dynamic `import()`, re-exports |
 | Ruby / Rails | `Gemfile` | constant references (resolved like Ruby and Zeitwerk do), Rails associations, `require` |
 
-The Ruby adapter runs on your Ruby and needs prism 1.0+ (`gem install prism` on Ruby 3.3). It comes
-with the install above, and is also a gem for projects that pin tools in their Gemfile:
-
-```ruby
-group :development do
-  gem "codemap-adapter-ruby", require: false
-end
-```
-
-```yaml
-# .codemap/config.yaml
-adapters:
-  - { name: ruby, command: "bundle exec codemap-adapter-ruby" }
-```
-
-See [adapters/ruby](adapters/ruby/README.md) for what it reports.
+The Ruby adapter runs on your Ruby and needs prism 1.0+ (`gem install prism` on Ruby 3.3). Adapters live in
+[codemap-adapters](https://github.com/sameera207/codemap-adapters), with what each one reports and how to add a
+language.
 
 ## Learn more
 
@@ -197,8 +187,6 @@ pnpm install:local     # install this checkout into ~/.codemap (the hooks use it
 | `packages/contract` | Language adapter schema and conformance suite |
 | `packages/plugin` | Claude Code plugin: architecture skill, hooks, commands |
 | `apps/editor` | Electron editor |
-| `adapters/node` | Reference Node adapter |
-| `adapters/ruby` | Ruby/Rails adapter (Prism), shipped as the `codemap-adapter-ruby` gem and with Codemap installs |
 | `fixtures/` | Sample repos for end-to-end tests |
 
 To try the plugin from a checkout, run `/plugin marketplace add <path to your checkout>`, then

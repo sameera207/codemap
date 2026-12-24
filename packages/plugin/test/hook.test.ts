@@ -46,7 +46,7 @@ describe("check hook", () => {
 
 describe("stop hook: verify where changes landed", () => {
   let repo: string;
-  const adapter = fileURLToPath(new URL("../../../adapters/node/dist/cli.js", import.meta.url));
+  const adapter = fileURLToPath(new URL("../../../node_modules/codemap-adapter-node/adapter.mjs", import.meta.url));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore" });
   const stop = () => {
     const r = spawnSync(process.execPath, [hook, "stop"], {
@@ -61,7 +61,7 @@ describe("stop hook: verify where changes landed", () => {
     repo = mkdtempSync(join(tmpdir(), "codemap-stop-"));
     cpSync(fixture, repo, { recursive: true });
     const config = join(repo, ".codemap/config.yaml");
-    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../adapters/node/dist/cli.js", `node ${adapter}`));
+    writeFileSync(config, readFileSync(config, "utf8").replace("node ../../node_modules/codemap-adapter-node/adapter.mjs", `node ${adapter}`));
     git("init", "-q");
     git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");

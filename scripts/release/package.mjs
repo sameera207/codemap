@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Build the release package for this machine: `node scripts/release/package.mjs` (after `pnpm build`).
 // Writes to out/release/:
-//   codemap-<version>-<platform>.tar.gz   CLI, Node and Ruby adapters, Codemap.app, plugin and updater
+//   codemap-<version>-<platform>.tar.gz   CLI, Codemap.app, plugin and updater
+//   codemap-contract-<version>.tgz         the adapter contract and its conformance suite, for adapter repos
 //   install.sh                            first-time installer (downloads the latest package with curl)
 //   latest.json                           { version, assets } so the folder works as CODEMAP_RELEASE_DIR
 import { execFileSync } from "node:child_process";
@@ -16,13 +17,10 @@ const read = (p) => JSON.parse(readFileSync(join(repo, p), "utf8"));
 const run = (cmd, args, cwd = repo) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 
 const version = read("packages/core/package.json").version;
-const adapterVersion = read("adapters/node/package.json").version;
-// The gem's version.rb is the Ruby adapter's source of truth.
-const rubyVersion = readFileSync(join(repo, "adapters/ruby/lib/codemap/adapter/ruby/version.rb"), "utf8").match(/VERSION = "([^"]+)"/)[1];
 const pluginVersion = read("packages/plugin/.claude-plugin/plugin.json").version;
 if (pluginVersion !== version) throw new Error(`plugin.json is ${pluginVersion}, core is ${version}: run the release script to bump both`);
 
-run("pnpm", ["--filter", "@codemap/core", "--filter", "@codemap/adapter-node", "run", "bundle"]);
+run("pnpm", ["--filter", "@codemap/core", "run", "bundle"]);
 run("pnpm", ["--filter", "@codemap/editor", "run", "package:app"]);
 
 const name = `codemap-${version}-${platform}`;
@@ -33,16 +31,8 @@ mkdirSync(pkg, { recursive: true });
 mkdirSync(join(pkg, "bin"));
 copyFileSync(join(repo, "packages/core/bundle/codemap.mjs"), join(pkg, "bin/codemap.mjs"));
 
-const adapter = join(pkg, "adapters", `node@${adapterVersion}`);
-mkdirSync(adapter, { recursive: true });
-copyFileSync(join(repo, "adapters/node/bundle/adapter.mjs"), join(adapter, "adapter.mjs"));
-
-// The Ruby adapter runs on the machine's Ruby (with prism 1.0+): its executable in bin/, next to lib/.
-const rubyAdapter = join(pkg, "adapters", `ruby@${rubyVersion}`);
-mkdirSync(join(rubyAdapter, "bin"), { recursive: true });
-cpSync(join(repo, "adapters/ruby/lib"), join(rubyAdapter, "lib"), { recursive: true });
-copyFileSync(join(repo, "adapters/ruby/exe/codemap-adapter-ruby"), join(rubyAdapter, "bin/codemap-adapter-ruby"));
-chmodSync(join(rubyAdapter, "bin/codemap-adapter-ruby"), 0o755);
+// Adapters are installed from their own repo (D16). Updaters up to 0.3.4 list this folder, so it stays, empty.
+mkdirSync(join(pkg, "adapters"));
 
 mkdirSync(join(pkg, "editor"));
 // cp -R keeps the framework symlinks inside the .app (cpSync would follow some of them).
@@ -61,13 +51,14 @@ writeFileSync(join(plugin, ".claude-plugin/marketplace.json"), `${JSON.stringify
 copyFileSync(join(repo, "scripts/release/update.mjs"), join(pkg, "update.mjs"));
 writeFileSync(
   join(pkg, "manifest.json"),
-  `${JSON.stringify({ version, platform, adapters: { node: adapterVersion, ruby: rubyVersion }, commit: gitSha(), builtAt: new Date().toISOString() }, null, 2)}\n`,
+  `${JSON.stringify({ version, platform, commit: gitSha(), builtAt: new Date().toISOString() }, null, 2)}\n`,
 );
 
 const tarball = `${name}.tar.gz`;
 run("tar", ["-czf", join(out, tarball), "-C", join(out, "stage"), name]);
 rmSync(join(out, "stage"), { recursive: true, force: true });
 
+run("pnpm", ["pack", "--pack-destination", out], join(repo, "packages/contract"));
 copyFileSync(join(repo, "scripts/release/install.sh"), join(out, "install.sh"));
 chmodSync(join(out, "install.sh"), 0o755);
 writeFileSync(join(out, "latest.json"), `${JSON.stringify({ version, assets: { [platform]: tarball } }, null, 2)}\n`);

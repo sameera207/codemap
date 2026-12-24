@@ -14,6 +14,9 @@ importers:
       '@types/node':
         specifier: ^22
         version: 22.20.7
+      codemap-adapter-node:
+        specifier: https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz
+        version: https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz
       esbuild:
         specifier: ^0.24
         version: 0.24.2
@@ -26,21 +29,6 @@ importers:
       vitest:
         specifier: ^2
         version: 2.1.9(@types/node@22.20.7)
-
-  adapters/node:
-    dependencies:
-      '@codemap/contract':
-        specifier: workspace:^
-        version: link:../../packages/contract
-      typescript:
-        specifier: ^5.6
-        version: 5.9.3
-
-  adapters/ruby:
-    devDependencies:
-      '@codemap/contract':
-        specifier: workspace:^
-        version: link:../../packages/contract
 
   apps/editor:
     dependencies:
@@ -102,9 +90,6 @@ importers:
         specifier: ^2
         version: 2.9.1
     devDependencies:
-      '@codemap/adapter-node':
-        specifier: workspace:^
-        version: link:../../adapters/node
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
@@ -1036,6 +1021,11 @@ packages:
 
   clone-response@1.0.3:
     resolution: {integrity: sha512-ROoL94jJH2dUVML2Y/5PEDNaSHgeOdSDicUyS7izcF63G6sTc/FTjLub4b8Il9S8S0beOfYt0TaA5qvFK+w0wA==}
+
+  codemap-adapter-node@https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz:
+    resolution: {tarball: https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz}
+    version: 0.1.0
+    hasBin: true
 
   commander@9.5.0:
     resolution: {integrity: sha512-KRs7WVDKg86PWiuAqhDrAQnTXZKraVcCc6vFdL14qrZ/DcWwuRo7VoiYXalXO7S5GKpqYiVEwCbgFDfxNHKJBQ==}
@@ -2777,6 +2767,8 @@ snapshots:
   clone-response@1.0.3:
     dependencies:
       mimic-response: 1.0.1
+
+  codemap-adapter-node@https://github.com/sameera207/codemap-adapters/releases/download/node-v0.1.0/codemap-adapter-node-0.1.0.tgz: {}
 
   commander@9.5.0: {}
 

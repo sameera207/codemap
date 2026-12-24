@@ -5,9 +5,8 @@
 //   3. bumps the version everywhere it's written (core, contract, editor, plugin, plugin.json, version.ts)
 //   4. commits "Release vX.Y.Z", tags vX.Y.Z and pushes both
 // The tag push starts .github/workflows/release.yml, which builds the package and publishes the
-// GitHub release that installed clients update from. Each adapter keeps its own version:
-// bump adapters/node/package.json (and adapters/ruby/lib/codemap/adapter/ruby/version.rb for the Ruby
-// adapter) by hand when its output changes.
+// GitHub release that installed clients update from. Adapters are released from their own repo,
+// codemap-adapters.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
