@@ -46,7 +46,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M2 — Contract + reference Node adapter
 - [x] `@codemap/contract`: JSON schemas for `describe`, `edges`, `signatures` (`routes`, `tables`, `messages` to come)
-- [ ] Conformance suite (fixtures + expected outputs), runnable from any adapter's CI
+- [x] Conformance suite (`codemap-conformance`: a sample project + expected output), runnable from any adapter's CI
 - [x] Adapter runner in core: spawn, timeout, validate, merge multi-adapter output
 - [x] `adapters/node`: `describe`, `edges` (TS compiler API), `signatures`
 
@@ -65,7 +65,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 - [ ] Rails associations (`has_many`, `belongs_to`, `has_one`, `through`)
 - [ ] Flag unresolvable dynamic dispatch (`send`, `constantize`)
 - [ ] `signatures` (method name, arity, kwargs)
-- [ ] Passes `@codemap/contract` conformance in CI
+- [x] Passes the `@codemap/contract` conformance suite (`pnpm test`)
 - [ ] **Milestone demo:** observe + baseline on the real monolith
 
 ## M5 — Claude Code plugin (`@codemap/plugin`)
@@ -138,7 +138,7 @@ editing in the editor, `plan.json` handoff, MCP server.
 
 ## M9 — More adapters + GitHub
 - [x] Contract: optional `line`, `needsBuild` for adapters that read compiled code (D30)
-- [ ] Publish `@codemap/contract`, with the conformance suite (M2)
+- [ ] Publish `@codemap/contract` to npm, so the adapters repo can run the conformance suite
 - [ ] `codemap-adapters` repo (D16): move the Ruby adapter there with its history, and off this repo's map
 - [ ] Installers fetch the Ruby adapter from its releases instead of copying `adapters/ruby`
 - [ ] Python adapter (`grimp`), then Elixir (`mix xref`), Java, .NET, in `codemap-adapters`

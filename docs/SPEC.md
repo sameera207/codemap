@@ -632,7 +632,7 @@ codemap-adapter-<lang> messages --root <dir>
 - Ruby → gem, Elixir → Hex/escript, Python → PyPI, Node → npm, or GitHub release binaries.
 - The plugin's adapter manager installs into a global cache `~/.codemap/adapters/<lang>@<version>/`,
   shared across repos; each repo pins versions in `.codemap/config.yaml`.
-- Each adapter's CI runs the `@codemap/contract` conformance suite.
+- Each adapter's CI runs the `@codemap/contract` conformance suite, `codemap-conformance` (see `packages/contract/README.md`).
 
 ---
 

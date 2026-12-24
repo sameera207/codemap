@@ -7,13 +7,16 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
+    "./conformance": "./dist/conformance.js",
     "./schemas/*": "./schemas/*"
   },
   "files": [
     "dist",
-    "schemas",
-    "conformance"
+    "schemas"
   ],
+  "bin": {
+    "codemap-conformance": "./dist/conformance-cli.js"
+  },
   "scripts": {
     "build": "tsc -p .",
     "test": "vitest run"

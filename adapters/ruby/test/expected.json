@@ -1,0 +1,29 @@
+{
+  "root": "fixtures/rails_app",
+  "edges": [
+    {"from":"app/controllers/orders_controller.rb","to":"app/controllers/application_controller.rb","kind":"constant","line":1},
+    {"from":"app/controllers/orders_controller.rb","to":"app/models/order.rb","kind":"constant","line":3},
+    {"from":"app/controllers/orders_controller.rb","to":"app/services/billing/charge.rb","kind":"constant","line":4},
+    {"from":"app/controllers/orders_controller.rb","to":"app/services/billing/charge.rb","kind":"constant","line":5},
+    {"from":"app/models/billing/account.rb","to":"app/models/application_record.rb","kind":"constant","line":2},
+    {"from":"app/models/billing/account.rb","to":"app/models/order.rb","kind":"constant","line":3},
+    {"from":"app/models/line_item.rb","to":"app/models/application_record.rb","kind":"constant","line":1},
+    {"from":"app/models/line_item.rb","to":"app/models/order.rb","kind":"constant","line":2},
+    {"from":"app/models/order.rb","to":"app/models/application_record.rb","kind":"constant","line":1},
+    {"from":"app/models/order.rb","to":"app/models/concerns/auditable.rb","kind":"constant","line":2},
+    {"from":"app/models/order.rb","to":"app/models/line_item.rb","kind":"constant","line":4},
+    {"from":"app/models/order.rb","to":"app/models/tag.rb","kind":"constant","line":5},
+    {"from":"app/models/order.rb","to":"app/models/billing/account.rb","kind":"constant","line":6},
+    {"from":"app/models/tag.rb","to":"app/models/application_record.rb","kind":"constant","line":1},
+    {"from":"app/services/billing/charge.rb","to":"app/services/billing/gateway.rb","kind":"constant","line":9},
+    {"from":"app/services/billing/charge.rb","to":"app/models/billing/account.rb","kind":"constant","line":15},
+    {"from":"config/initializers/setup.rb","to":"lib/money_format.rb","kind":"require","line":1},
+    {"from":"lib/tasks/report.rake","to":"lib/money_format.rb","kind":"require","line":1},
+    {"from":"lib/tasks/report.rake","package":"csv","kind":"package","line":2},
+    {"from":"lib/tasks/report.rake","to":"app/models/order.rb","kind":"constant","line":5},
+    {"from":"lib/tasks/report.rake","to":"lib/money_format.rb","kind":"constant","line":5}
+  ],
+  "signatures": [
+    {"file":"app/services/billing/charge.rb","symbol":"Billing::Charge","signatures":[{"name":"for","params":[{"name":"order","kind":"req"}],"arity":1},{"name":"new","params":[{"name":"order","kind":"req"},{"name":"gateway","kind":"key"}],"arity":1},{"name":"call","params":[{"name":"amount","kind":"req"},{"name":"currency","kind":"opt"},{"name":"rest","kind":"rest"},{"name":"idempotency_key","kind":"keyreq"},{"name":"retries","kind":"key"},{"name":"opts","kind":"keyrest"},{"name":"block","kind":"block"}],"arity":1}]}
+  ]
+}

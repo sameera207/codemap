@@ -72,6 +72,6 @@ mode through Packwerk.
 
 ```sh
 ruby -Ilib -Itest -e 'Dir["test/**/*_test.rb"].each { |f| require File.expand_path(f) }'
-pnpm --filter @codemap/adapter-ruby test   # the same, plus the contract check against @codemap/contract
+pnpm --filter @codemap/adapter-ruby test   # the same, plus the @codemap/contract conformance suite
 gem build codemap-adapter-ruby.gemspec
 ```
