@@ -270,7 +270,8 @@ export function initMap(root: string): string[] {
   if (!existsSync(configPath)) {
     mkdirSync(join(root, STATE_DIR), { recursive: true });
     // Adapters for the languages the repo shows (D15).
-    const adapters = [...(existsSync(join(root, "package.json")) ? ["node@^0.1"] : []), ...(existsSync(join(root, "Gemfile")) ? ["ruby@^0.1"] : [])];
+    const signs = { node: ["package.json"], python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile"], ruby: ["Gemfile"] };
+    const adapters = Object.entries(signs).flatMap(([name, files]) => (files.some((f) => existsSync(join(root, f))) ? [`${name}@^0.1`] : []));
     writeFileSync(configPath, `codemap: 1\nmap_root: docs/arch\nadapters:\n${adapters.map((p) => `  - ${p}\n`).join("") || "  []\n"}strict: false\n`);
     written.push(CONFIG_FILE);
   }

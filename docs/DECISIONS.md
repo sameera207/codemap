@@ -312,7 +312,12 @@ into every tool's rule language, several can't express covers that cut across fo
 can't draw what the code does. Also rejected: using a team's own config for the tool, whose excludes would
 silently hide references.
 **So:** Node stays on the TypeScript compiler API, already an existing tool. Ruby keeps its Prism-based extraction,
-as Packwerk doesn't fit. Python comes first, on `grimp`.
+as Packwerk doesn't fit.
+**Python uses `ast`, not `grimp`** (changed while building it, 2026-12-24). `grimp` fails for the whole project when one file
+has a syntax error, which is normal mid-edit, and skips folders without an `__init__.py` inside a package (39 of
+Flask's 175 internal imports). `ast` is the parser in Python's standard library, so there's still no parser to
+maintain, only the step from module names to files, and nothing for the user to install. It finds every import
+`grimp` does in Django, Flask, SQLAlchemy and Celery.
 
 ---
 
